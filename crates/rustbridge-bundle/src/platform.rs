@@ -27,6 +27,12 @@ pub enum Platform {
     WindowsX86_64,
     /// Windows on ARM64.
     WindowsAarch64,
+    /// FreeBSD on x86_64 (amd64).
+    #[serde(rename = "freebsd-x86_64")]
+    FreebsdX86_64,
+    /// FreeBSD on ARM64.
+    #[serde(rename = "freebsd-aarch64")]
+    FreebsdAarch64,
     /// WebAssembly component for WASI 0.2 (bundle format 1.2).
     #[serde(rename = "wasm32-wasip2")]
     Wasm32Wasip2,
@@ -46,6 +52,8 @@ impl Platform {
             ("macos", "aarch64") => Some(Self::DarwinAarch64),
             ("windows", "x86_64") => Some(Self::WindowsX86_64),
             ("windows", "aarch64") => Some(Self::WindowsAarch64),
+            ("freebsd", "x86_64") => Some(Self::FreebsdX86_64),
+            ("freebsd", "aarch64") => Some(Self::FreebsdAarch64),
             _ => None,
         }
     }
@@ -60,6 +68,8 @@ impl Platform {
             Self::DarwinAarch64 => "darwin-aarch64",
             Self::WindowsX86_64 => "windows-x86_64",
             Self::WindowsAarch64 => "windows-aarch64",
+            Self::FreebsdX86_64 => "freebsd-x86_64",
+            Self::FreebsdAarch64 => "freebsd-aarch64",
             Self::Wasm32Wasip2 => "wasm32-wasip2",
         }
     }
@@ -74,6 +84,8 @@ impl Platform {
             "darwin-aarch64" => Some(Self::DarwinAarch64),
             "windows-x86_64" => Some(Self::WindowsX86_64),
             "windows-aarch64" => Some(Self::WindowsAarch64),
+            "freebsd-x86_64" => Some(Self::FreebsdX86_64),
+            "freebsd-aarch64" => Some(Self::FreebsdAarch64),
             "wasm32-wasip2" => Some(Self::Wasm32Wasip2),
             _ => None,
         }
@@ -83,7 +95,9 @@ impl Platform {
     #[must_use]
     pub fn library_extension(&self) -> &'static str {
         match self {
-            Self::LinuxX86_64 | Self::LinuxAarch64 => "so",
+            Self::LinuxX86_64 | Self::LinuxAarch64 | Self::FreebsdX86_64 | Self::FreebsdAarch64 => {
+                "so"
+            }
             Self::DarwinX86_64 | Self::DarwinAarch64 => "dylib",
             Self::WindowsX86_64 | Self::WindowsAarch64 => "dll",
             Self::Wasm32Wasip2 => "wasm",
@@ -94,7 +108,9 @@ impl Platform {
     #[must_use]
     pub fn library_prefix(&self) -> &'static str {
         match self {
-            Self::LinuxX86_64 | Self::LinuxAarch64 => "lib",
+            Self::LinuxX86_64 | Self::LinuxAarch64 | Self::FreebsdX86_64 | Self::FreebsdAarch64 => {
+                "lib"
+            }
             Self::DarwinX86_64 | Self::DarwinAarch64 => "lib",
             Self::WindowsX86_64 | Self::WindowsAarch64 | Self::Wasm32Wasip2 => "",
         }
@@ -130,6 +146,8 @@ impl Platform {
             Self::DarwinAarch64 => "aarch64-apple-darwin",
             Self::WindowsX86_64 => "x86_64-pc-windows-msvc",
             Self::WindowsAarch64 => "aarch64-pc-windows-msvc",
+            Self::FreebsdX86_64 => "x86_64-unknown-freebsd",
+            Self::FreebsdAarch64 => "aarch64-unknown-freebsd",
             Self::Wasm32Wasip2 => "wasm32-wasip2",
         }
     }
@@ -151,6 +169,8 @@ impl Platform {
             Self::DarwinAarch64,
             Self::WindowsX86_64,
             Self::WindowsAarch64,
+            Self::FreebsdX86_64,
+            Self::FreebsdAarch64,
             Self::Wasm32Wasip2,
         ]
     }
@@ -165,6 +185,8 @@ impl Platform {
             Self::DarwinAarch64,
             Self::WindowsX86_64,
             Self::WindowsAarch64,
+            Self::FreebsdX86_64,
+            Self::FreebsdAarch64,
         ]
     }
 }
@@ -228,13 +250,13 @@ mod tests {
     }
 
     #[test]
-    fn Platform___all___returns_seven_platforms() {
-        assert_eq!(Platform::all().len(), 7);
+    fn Platform___all___returns_nine_platforms() {
+        assert_eq!(Platform::all().len(), 9);
     }
 
     #[test]
     fn Platform___native___excludes_wasm() {
-        assert_eq!(Platform::native().len(), 6);
+        assert_eq!(Platform::native().len(), 8);
         assert!(Platform::native().iter().all(Platform::is_native));
     }
 
@@ -247,6 +269,28 @@ mod tests {
         assert_eq!(Platform::Wasm32Wasip2.library_name("app"), "app.wasm");
         assert_eq!(Platform::Wasm32Wasip2.rust_target(), "wasm32-wasip2");
         assert!(!Platform::Wasm32Wasip2.is_native());
+    }
+
+    #[test]
+    fn Platform___freebsd___round_trips_and_formats_as_unix() {
+        let x86 = Platform::parse("freebsd-x86_64");
+        let arm = Platform::parse("freebsd-aarch64");
+
+        assert_eq!(x86, Some(Platform::FreebsdX86_64));
+        assert_eq!(arm, Some(Platform::FreebsdAarch64));
+        assert_eq!(
+            Platform::FreebsdX86_64.library_name("myplugin"),
+            "libmyplugin.so"
+        );
+        assert_eq!(
+            Platform::FreebsdAarch64.rust_target(),
+            "aarch64-unknown-freebsd"
+        );
+        assert!(Platform::FreebsdX86_64.is_native());
+        assert_eq!(
+            serde_json::to_string(&Platform::FreebsdX86_64).unwrap(),
+            "\"freebsd-x86_64\""
+        );
     }
 
     #[test]

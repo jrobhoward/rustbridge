@@ -11,6 +11,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ## [Unreleased]
 
 ### Added
+- **Rust**: FreeBSD platforms in `rustbridge-bundle`: `freebsd-x86_64` and `freebsd-aarch64` (`Platform::FreebsdX86_64`, `FreebsdAarch64`, detected by `Platform::current`, `lib{name}.so`). Platform keys are strings in the manifest, so loaders that predate them skip such entries and the bundle format version is unchanged. The Java, C#, Python, Go and Erlang loaders do not detect FreeBSD yet
 - **Rust**: Bundle format 1.2 in `rustbridge-bundle`: a `wasm32-wasip2` platform for WebAssembly components, an optional `component: { world }` on variants, and top-level extension sections that round-trip instead of being dropped (`Manifest::extensions`, `extension`, `set_extension`, `BundleBuilder::with_extension`). Native bundles are still written as 1.0, so existing loaders in every ecosystem keep working
 - **Rust**: A signed `files` checksum map in 1.2 manifests: `BundleBuilder::add_checksummed_bytes` records a file's SHA-256, and `BundleLoader::read_file_verified` reads it back checked. Files outside `lib/` and `schema/` (an app's data files) can now be verified as far as the manifest's signature
 - **Rust**: `BundleBuilder::add_component` / `add_component_variant` add a component with its checksum and signature and raise the bundle to 1.2

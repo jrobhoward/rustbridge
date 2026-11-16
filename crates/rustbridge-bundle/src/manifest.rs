@@ -1125,7 +1125,7 @@ mod tests {
         }
 
         assert!(manifest.validate().is_ok());
-        assert_eq!(manifest.supported_platforms().len(), 7);
+        assert_eq!(manifest.supported_platforms().len(), Platform::all().len());
     }
 
     #[test]

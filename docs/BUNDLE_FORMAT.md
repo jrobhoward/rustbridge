@@ -398,10 +398,12 @@ Platform keys follow the pattern: `{os}-{arch}`
 | macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` | M1/M2/M3 Macs |
 | Windows x64 | `windows-x86_64` | `{name}.dll` | No `lib` prefix |
 | Windows ARM64 | `windows-aarch64` | `{name}.dll` | Surface Pro X, etc. |
+| FreeBSD x86_64 | `freebsd-x86_64` | `lib{name}.so` | Detected and loaded by the Rust crates only |
+| FreeBSD ARM64 | `freebsd-aarch64` | `lib{name}.so` | Detected and loaded by the Rust crates only |
 
 ### Library Naming Conventions
 
-- **Unix** (Linux, macOS): Libraries use `lib` prefix: `libmyplugin.so`, `libmyplugin.dylib`
+- **Unix** (Linux, macOS, FreeBSD): Libraries use `lib` prefix: `libmyplugin.so`, `libmyplugin.dylib`
 - **Windows**: No prefix: `myplugin.dll`
 
 ### Platform Detection
