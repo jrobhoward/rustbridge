@@ -57,7 +57,7 @@ flowchart TB
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.90.0 (Edition 2024) |
+| Rust | 1.93.1 (Edition 2024) |
 | Java (FFM) | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.10+ |

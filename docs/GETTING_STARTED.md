@@ -152,7 +152,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "1.0"
+rustbridge-consumer = "2.0"
 ```
 
 Update `src/main.rs`:
@@ -262,7 +262,7 @@ rustbridge new my-plugin --all              # Rust + all consumers
 
 | Template  | Description                       | Requirements |
 |-----------|-----------------------------------|--------------|
-| rust      | Rust plugin                       | Rust 1.90+   |
+| rust      | Rust plugin                       | Rust 1.93.1+ |
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
 | csharp    | C# consumer                       | .NET 8.0+    |

@@ -239,16 +239,16 @@ jobs:
 
   # Minimum Supported Rust Version check
   msrv:
-    name: MSRV (Rust 1.90)
+    name: MSRV (Rust 1.93.1)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust 1.90
+      - name: Install Rust 1.93.1
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.90"
+          toolchain: "1.93.1"
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2

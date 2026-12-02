@@ -6,7 +6,7 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
-use syn::{Attribute, Fields, Item, Type};
+use syn::{Attribute, Fields, Item, PointerMutability, Type};
 
 /// Type mapping from Rust to C
 struct TypeMapping {
@@ -248,7 +248,7 @@ fn rust_type_to_c(ty: &Type) -> Option<String> {
         }
         Type::Ptr(ptr) => {
             let elem_type = rust_type_to_c(&ptr.elem)?;
-            if ptr.mutability.is_some() {
+            if matches!(ptr.mutability, PointerMutability::Mut(_)) {
                 Some(format!("{elem_type}*"))
             } else {
                 Some(format!("const {elem_type}*"))

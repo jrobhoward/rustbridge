@@ -19,13 +19,64 @@ impl Plugin for TestPlugin {
     ) -> PluginResult<Vec<u8>> {
         if type_tag == "echo" {
             Ok(payload.to_vec())
-        } else if type_tag == "slow" {
-            // Sleep to simulate a slow request
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            Ok(payload.to_vec())
         } else {
             Err(PluginError::UnknownMessageType(type_tag.to_string()))
         }
+    }
+
+    async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        Ok(())
+    }
+}
+
+/// A plugin whose `"gated"` requests wait inside the handler until the test
+/// releases them, so a test knows exactly how many calls hold a concurrency
+/// permit instead of sleeping and hoping.
+///
+/// `PluginHandle::call` takes its permit before the handler runs, so once a
+/// call reaches `entered` it holds one. `call_sync` runs the handler on the
+/// calling thread, so the blocking `Barrier::wait` stalls only that caller.
+struct GatedPlugin {
+    entered: Arc<std::sync::Barrier>,
+    release: Arc<std::sync::Barrier>,
+}
+
+/// Barriers for `held` gated calls: the test waits on `entered` until every
+/// call is inside the handler, then on `release` to let them finish.
+struct Gate {
+    entered: Arc<std::sync::Barrier>,
+    release: Arc<std::sync::Barrier>,
+}
+
+impl GatedPlugin {
+    fn new(held: usize) -> (Self, Gate) {
+        let entered = Arc::new(std::sync::Barrier::new(held + 1));
+        let release = Arc::new(std::sync::Barrier::new(held + 1));
+        let plugin = Self {
+            entered: entered.clone(),
+            release: release.clone(),
+        };
+        (plugin, Gate { entered, release })
+    }
+}
+
+#[async_trait]
+impl Plugin for GatedPlugin {
+    async fn on_start(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        Ok(())
+    }
+
+    async fn handle_request(
+        &self,
+        _ctx: &PluginContext,
+        type_tag: &str,
+        payload: &[u8],
+    ) -> PluginResult<Vec<u8>> {
+        if type_tag == "gated" {
+            self.entered.wait();
+            self.release.wait();
+        }
+        Ok(payload.to_vec())
     }
 
     async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
@@ -176,24 +227,17 @@ fn concurrency_limit___exceeded___returns_error() {
         max_concurrent_ops: 2,
         ..Default::default()
     };
-    let handle = Arc::new(PluginHandle::new(Box::new(TestPlugin), config).unwrap());
+    let (plugin, gate) = GatedPlugin::new(2);
+    let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();
-
-    // Spawn 2 concurrent blocking calls
     let h1 = handle.clone();
     let h2 = handle.clone();
-    let h3 = handle.clone();
+    let t1 = std::thread::spawn(move || h1.call("gated", b"1"));
+    let t2 = std::thread::spawn(move || h2.call("gated", b"2"));
+    gate.entered.wait();
 
-    let t1 = std::thread::spawn(move || h1.call("slow", b"1"));
-    let t2 = std::thread::spawn(move || h2.call("slow", b"2"));
-
-    // Give threads time to acquire permits
-    std::thread::sleep(std::time::Duration::from_millis(10));
-
-    // Third call should be rejected
-    let result3 = h3.call("slow", b"3");
-
-    // Wait for threads
+    let result3 = handle.call("gated", b"3");
+    gate.release.wait();
     let result1 = t1.join().unwrap();
     let result2 = t2.join().unwrap();
 
@@ -259,25 +303,23 @@ fn rejected_request_count___incremented___on_limit_exceeded() {
         max_concurrent_ops: 1,
         ..Default::default()
     };
-    let handle = Arc::new(PluginHandle::new(Box::new(TestPlugin), config).unwrap());
+    let (plugin, gate) = GatedPlugin::new(1);
+    let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();
-
-    // Start a blocking call in another thread
     let h1 = handle.clone();
-    let t1 = std::thread::spawn(move || h1.call("slow", b"1"));
+    let t1 = std::thread::spawn(move || h1.call("gated", b"1"));
+    gate.entered.wait();
 
-    // Give thread time to acquire permit
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    let results: Vec<_> = (0..5).map(|_| handle.call("echo", b"test")).collect();
+    gate.release.wait();
+    let held = t1.join().unwrap();
 
-    // Try multiple concurrent calls (should be rejected)
-    for _ in 0..5 {
-        let result = handle.call("echo", b"test");
-        assert!(matches!(result, Err(PluginError::TooManyRequests)));
-    }
-
-    // Wait for the blocking call to complete
-    t1.join().unwrap().unwrap();
-
+    assert!(held.is_ok());
+    assert!(
+        results
+            .iter()
+            .all(|r| matches!(r, Err(PluginError::TooManyRequests)))
+    );
     assert_eq!(handle.rejected_request_count(), 5);
     handle.shutdown(1000).unwrap();
 }

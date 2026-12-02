@@ -41,17 +41,19 @@
 mod error;
 mod manifest;
 mod platform;
+mod signing;
 
 pub mod builder;
 pub mod loader;
 
 pub use builder::BundleBuilder;
-pub use error::BundleError;
+pub use error::{ArchiveError, BundleError};
 pub use loader::BundleLoader;
 pub use manifest::{
     BuildInfo, GitInfo, Manifest, PlatformInfo, PluginInfo, Sbom, SchemaInfo, VariantInfo,
 };
 pub use platform::Platform;
+pub use signing::SigningKey;
 
 /// Result type for bundle operations.
 pub type BundleResult<T> = Result<T, BundleError>;

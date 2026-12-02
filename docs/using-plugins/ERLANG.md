@@ -9,7 +9,7 @@ This guide walks you through using rustbridge plugins from Erlang/OTP using the 
   erl -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().' -noshell
   ```
 - **rebar3** - The standard Erlang build tool
-- **Rust toolchain** - Required to compile the port driver binary (>= 1.90.0)
+- **Rust toolchain** - Required to compile the port driver binary (>= 1.93.1)
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 
 ## Installation

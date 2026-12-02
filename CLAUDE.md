@@ -56,7 +56,7 @@ python -m pytest tests/test_log_level.py::test_log_level___debug___has_correct_v
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.90.0 (Edition 2024) |
+| Rust | 1.93.1 (Edition 2024) |
 | Java | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.10+ |
@@ -234,7 +234,7 @@ cargo new my-consumer
 cd my-consumer
 
 # Add dependency to Cargo.toml
-# rustbridge-consumer = "1.0"
+# rustbridge-consumer = "2.0"
 
 # Build and run
 cargo build --release

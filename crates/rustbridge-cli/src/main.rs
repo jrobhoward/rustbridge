@@ -8,6 +8,11 @@
 //! - `rustbridge pack` - Auto-detect and bundle a plugin from the current directory
 //! - `rustbridge promote` - Slim a dev bundle to a signed release bundle
 
+// clap turns the argument doc comments into `--help` text, which is plain
+// text: placeholders like `<name>` and bare URLs are meant literally, and
+// backticks or angle brackets added for rustdoc would show up in the help.
+#![allow(rustdoc::invalid_html_tags, rustdoc::bare_urls)]
+
 use clap::{Parser, Subcommand};
 
 mod bundle;

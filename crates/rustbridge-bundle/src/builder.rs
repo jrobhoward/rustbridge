@@ -2,8 +2,8 @@
 //!
 //! The [`BundleBuilder`] provides a fluent API for creating `.rbp` bundle archives.
 
-use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
-use minisign::SecretKey;
+use crate::error::archive_error;
+use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform, SigningKey};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Write;
@@ -30,7 +30,7 @@ use zip::write::SimpleFileOptions;
 pub struct BundleBuilder {
     manifest: Manifest,
     files: Vec<BundleFile>,
-    signing_key: Option<(String, SecretKey)>, // (public_key_base64, secret_key)
+    signing_key: Option<SigningKey>,
 }
 
 /// A file to include in the bundle.
@@ -58,12 +58,12 @@ impl BundleBuilder {
     /// The secret key will be used to sign all library files and the manifest.
     /// The corresponding public key will be embedded in the manifest.
     ///
-    /// # Arguments
-    /// * `public_key_base64` - The public key in base64 format (from the .pub file)
-    /// * `secret_key` - The secret key for signing
-    pub fn with_signing_key(mut self, public_key_base64: String, secret_key: SecretKey) -> Self {
-        self.manifest.set_public_key(public_key_base64.clone());
-        self.signing_key = Some((public_key_base64, secret_key));
+    /// Build the key with [`SigningKey::from_minisign`].
+    #[must_use]
+    pub fn with_signing_key(mut self, key: SigningKey) -> Self {
+        self.manifest
+            .set_public_key(key.public_key_base64().to_string());
+        self.signing_key = Some(key);
         self
     }
 
@@ -381,36 +381,39 @@ impl BundleBuilder {
 
         // Write manifest.json
         let manifest_json = self.manifest.to_json()?;
-        zip.start_file(MANIFEST_FILE, options)?;
+        zip.start_file(MANIFEST_FILE, options)
+            .map_err(archive_error)?;
         zip.write_all(manifest_json.as_bytes())?;
 
         // Sign and write manifest.json.minisig if signing is enabled
-        if let Some((ref _public_key, ref secret_key)) = self.signing_key {
-            let signature = sign_data(secret_key, manifest_json.as_bytes())?;
-            zip.start_file(format!("{MANIFEST_FILE}.minisig"), options)?;
+        if let Some(key) = &self.signing_key {
+            let signature = sign_data(key, manifest_json.as_bytes())?;
+            zip.start_file(format!("{MANIFEST_FILE}.minisig"), options)
+                .map_err(archive_error)?;
             zip.write_all(signature.as_bytes())?;
         }
 
         // Write all other files
         for bundle_file in &self.files {
-            zip.start_file(&bundle_file.archive_path, options)?;
+            zip.start_file(&bundle_file.archive_path, options)
+                .map_err(archive_error)?;
             zip.write_all(&bundle_file.contents)?;
 
             // Sign library files if signing is enabled
-            if let Some((ref _public_key, ref secret_key)) = self.signing_key {
+            if let Some(key) = &self.signing_key {
                 // Sign library files (in lib/ or bridge/ directory)
                 if bundle_file.archive_path.starts_with("lib/")
                     || bundle_file.archive_path.starts_with("bridge/")
                 {
-                    let signature = sign_data(secret_key, &bundle_file.contents)?;
+                    let signature = sign_data(key, &bundle_file.contents)?;
                     let sig_path = format!("{}.minisig", bundle_file.archive_path);
-                    zip.start_file(&sig_path, options)?;
+                    zip.start_file(&sig_path, options).map_err(archive_error)?;
                     zip.write_all(signature.as_bytes())?;
                 }
             }
         }
 
-        zip.finish()?;
+        zip.finish().map_err(archive_error)?;
 
         Ok(())
     }
@@ -534,10 +537,12 @@ fn detect_schema_format(filename: &str) -> String {
 /// Sign data using a minisign secret key.
 ///
 /// Returns the signature in minisign format (base64-encoded).
-fn sign_data(secret_key: &SecretKey, data: &[u8]) -> BundleResult<String> {
+fn sign_data(key: &SigningKey, data: &[u8]) -> BundleResult<String> {
     let signature_box = minisign::sign(
         None, // No public key needed for signing
-        secret_key, data, None, // No trusted comment
+        key.secret_key(),
+        data,
+        None, // No trusted comment
         None, // No untrusted comment
     )
     .map_err(|e| BundleError::Io(std::io::Error::other(format!("Failed to sign data: {e}"))))?;

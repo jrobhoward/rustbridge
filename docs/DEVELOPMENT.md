@@ -4,7 +4,7 @@ This guide is for **contributors** who want to build and develop rustbridge from
 
 ## Prerequisites
 
-- Rust 1.90+ installed
+- Rust 1.93.1+ installed
 - Java 21+ (for Java/Kotlin), .NET 8.0+ (for C#), Python 3.10+ (for Python)
 - Go 1.21+ (for Go), Erlang/OTP 27+ (for Erlang)
 

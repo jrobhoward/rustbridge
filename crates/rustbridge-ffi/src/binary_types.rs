@@ -201,7 +201,7 @@ impl RbBytes {
         Some(unsafe { slice::from_raw_parts(self.data, self.len as usize) })
     }
 
-    /// Convert to a Vec<u8> (copies data)
+    /// Convert to a `Vec<u8>` (copies data)
     ///
     /// # Safety
     ///
@@ -350,7 +350,7 @@ impl RbBytesOwned {
         }
     }
 
-    /// Create from a Vec<u8> (takes ownership)
+    /// Create from a `Vec<u8>` (takes ownership)
     pub fn from_vec(mut v: Vec<u8>) -> Self {
         let len = v.len();
         let capacity = v.capacity();

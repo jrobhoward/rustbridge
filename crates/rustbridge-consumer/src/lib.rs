@@ -80,7 +80,7 @@ mod ffi_bindings;
 mod loader;
 mod plugin;
 
-pub use error::{ConsumerError, ConsumerResult};
+pub use error::{ConsumerError, ConsumerResult, LibraryLoadError};
 pub use loader::{LogCallbackFn, NativePluginLoader};
 pub use plugin::NativePlugin;
 

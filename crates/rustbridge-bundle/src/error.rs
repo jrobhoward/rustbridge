@@ -1,9 +1,16 @@
 //! Error types for bundle operations.
 
+use std::error::Error as StdError;
+use std::fmt;
+
 use thiserror::Error;
 
 /// Errors that can occur during bundle operations.
+///
+/// New variants may be added in a minor release, so a `match` on this type
+/// needs a wildcard arm.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum BundleError {
     /// I/O error during file operations.
     #[error("I/O error: {0}")]
@@ -13,9 +20,9 @@ pub enum BundleError {
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 
-    /// ZIP archive error.
+    /// Error reading or writing the bundle's ZIP container.
     #[error("Archive error: {0}")]
-    Zip(#[from] zip::result::ZipError),
+    Zip(ArchiveError),
 
     /// Manifest validation error.
     #[error("Invalid manifest: {0}")]
@@ -60,6 +67,42 @@ pub enum BundleError {
     /// No public key available for verification.
     #[error("No public key available for signature verification")]
     NoPublicKey,
+
+    /// A signing key could not be read or decrypted.
+    #[error("Invalid signing key: {0}")]
+    InvalidSigningKey(String),
+}
+
+/// An error from the ZIP library that reads and writes bundles.
+///
+/// Opaque on purpose: the ZIP library's own error type is not part of this
+/// crate's API, so upgrading that library is not a breaking change here. The
+/// message is available through [`Display`](fmt::Display), and the underlying
+/// error through [`std::error::Error::source`].
+#[derive(Debug)]
+pub struct ArchiveError {
+    inner: zip::result::ZipError,
+}
+
+impl fmt::Display for ArchiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.inner, f)
+    }
+}
+
+impl StdError for ArchiveError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        Some(&self.inner)
+    }
+}
+
+/// Converts a ZIP library error into a [`BundleError`].
+///
+/// Deliberately not a `From` impl: a public `impl From<zip::result::ZipError>
+/// for BundleError` would put the ZIP library's type back into this crate's
+/// API. Use as `.map_err(archive_error)?`.
+pub(crate) fn archive_error(err: zip::result::ZipError) -> BundleError {
+    BundleError::Zip(ArchiveError { inner: err })
 }
 
 #[cfg(test)]
@@ -153,5 +196,16 @@ mod tests {
         let err = BundleError::SchemaMismatch("checksums differ".to_string());
 
         assert_eq!(err.to_string(), "Schema mismatch: checksums differ");
+    }
+
+    #[test]
+    fn BundleError___zip___displays_message_and_keeps_source() {
+        let err = archive_error(zip::result::ZipError::FileNotFound);
+
+        assert!(err.to_string().starts_with("Archive error: "));
+        let BundleError::Zip(archive) = &err else {
+            panic!("expected BundleError::Zip, got {err:?}");
+        };
+        assert!(StdError::source(archive).is_some());
     }
 }

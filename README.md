@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jrobhoward/rustbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/jrobhoward/rustbridge/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE-MIT)
-[![Rust](https://img.shields.io/badge/rust-1.90%2B-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.93.1%2B-orange.svg)](https://www.rust-lang.org)
 [![Java](https://img.shields.io/badge/java-21%2B-red.svg)](https://openjdk.org)
 [![.NET](https://img.shields.io/badge/.NET-8.0%2B-purple.svg)](https://dotnet.microsoft.com)
 [![Python](https://img.shields.io/badge/python-3.10%2B-green.svg)](https://www.python.org)
@@ -186,7 +186,7 @@ first plugin and call it from Java
 | Kotlin   | 2.0+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
 | C#       | .NET 8.0+ | [docs/using-plugins/CSHARP.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/CSHARP.md)     |
 | Python   | 3.10+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
-| Rust     | 1.90+     | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
+| Rust     | 1.93.1+   | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
 | Go       | 1.21+     | [docs/using-plugins/GO.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/GO.md) (Tier 2)    |
 | Erlang   | OTP 27+   | [docs/using-plugins/ERLANG.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/ERLANG.md) (Tier 2) |
 

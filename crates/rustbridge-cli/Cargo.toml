@@ -16,7 +16,6 @@ path = "src/main.rs"
 
 [dependencies]
 rustbridge-bundle = { workspace = true }
-rustbridge-core = { workspace = true }
 clap = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }
@@ -26,15 +25,13 @@ anyhow = { workspace = true }
 syn = { workspace = true }
 quote = { workspace = true }
 cc = "1.2"
-minisign = "0.9"
+minisign = "0.10"
 rpassword = "7.4"
 tempfile = "3.26"
-dirs = "6.0"
 walkdir = "2"
 yansi = { version = "1.0", features = ["detect-tty"] }
 
 [dev-dependencies]
-filetime = "0.2"
 
 # CLI binary - explicitly configure lints (can't override workspace lints)
 # Allow unwrap/expect since CLI binaries can panic with clear error messages

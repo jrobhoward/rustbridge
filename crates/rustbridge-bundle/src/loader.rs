@@ -3,6 +3,7 @@
 //! The [`BundleLoader`] provides functionality to load and extract plugin bundles.
 
 use crate::builder::verify_sha256;
+use crate::error::archive_error;
 use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
 use std::fs::{self, File};
 use std::io::Read;
@@ -34,7 +35,7 @@ impl BundleLoader {
     pub fn open<P: AsRef<Path>>(path: P) -> BundleResult<Self> {
         let path = path.as_ref();
         let file = File::open(path)?;
-        let mut archive = ZipArchive::new(file)?;
+        let mut archive = ZipArchive::new(file).map_err(archive_error)?;
 
         // Read and parse manifest
         let manifest = {
@@ -242,10 +243,14 @@ impl BundleLoader {
     }
 
     /// List all files in the bundle.
+    ///
+    /// An entry whose name cannot be decoded is left out; it could not be
+    /// opened by name either.
     #[must_use]
     pub fn list_files(&self) -> Vec<String> {
         (0..self.archive.len())
-            .filter_map(|i| self.archive.name_for_index(i).map(String::from))
+            .filter_map(|i| self.archive.name_for_index(i)?.ok())
+            .map(String::from)
             .collect()
     }
 

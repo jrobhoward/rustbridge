@@ -10,17 +10,57 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## 2026-12-01 — Rust 2.0.0
+
+**Published:** Rust crates 2.0.0 (crates.io), rustbridge-cli 2.0.0
+
+A major version for the Rust crates only, so the `zip` advisories below could
+be fixed: they are fixed only in `zip` 9, and `rustbridge-bundle` 1.x exposed
+`zip`'s error type in its public API. The same release takes the other
+incidental pre-1.0 types out of the public API (`libloading`'s error in
+`ConsumerError`, `minisign`'s secret key in `BundleBuilder`, a
+`tracing-subscriber` handle in `ReloadHandle`), so new majors of those
+dependencies are no longer breaking here. Plugins built with Rust 1.x
+and 2.0.0 are interchangeable: the C ABI and the `.rbp` bundle format are
+unchanged, and no other ecosystem needs a release (the Erlang port driver
+gains only a wildcard `match` arm and a refreshed lock file).
+
+### Breaking
+- **Rust**: The minimum supported Rust version rises from 1.90 to 1.93.1, for every crate and the Erlang port driver (`serial_test` 4, below, needs it; Cargo refuses an older toolchain with a message naming 1.93.1). Rust plugins and consumers built with 2.0.0 need Rust 1.93.1 or later
+- **Rust**: `rustbridge_bundle::BundleError` is now `#[non_exhaustive]`; a `match` on it needs a wildcard arm
+- **Rust**: `BundleError::Zip` now holds an opaque `rustbridge_bundle::ArchiveError` instead of `zip::result::ZipError`, and `BundleError` no longer implements `From<zip::result::ZipError>`. The message is unchanged (`Archive error: …`); the `zip` error is still reachable through `std::error::Error::source`. Upgrading `zip` is no longer a breaking change for `rustbridge-bundle`
+- **Rust**: `rustbridge_consumer::ConsumerError` is now `#[non_exhaustive]`; a `match` on it needs a wildcard arm
+- **Rust**: `ConsumerError::LibraryLoad` now holds an opaque `rustbridge_consumer::LibraryLoadError` instead of `libloading::Error`, and `ConsumerError` no longer implements `From<libloading::Error>`. The message is unchanged (`failed to load library: …`), a missing required symbol still reports as `LibraryLoad`, and the `libloading` error is reachable through `std::error::Error::source`. Upgrading `libloading` is no longer a breaking change for `rustbridge-consumer`
+- **Rust**: `BundleBuilder::with_signing_key` takes a `rustbridge_bundle::SigningKey` instead of a public-key string and a `minisign::SecretKey`. Build one with `SigningKey::from_minisign(secret_key_file_contents, password, public_key_base64)`, which decrypts the key and reports a bad file or password as the new `BundleError::InvalidSigningKey`. `SigningKey`'s `Debug` output shows the public key only. Upgrading `minisign` is no longer a breaking change for `rustbridge-bundle`
+- **Rust**: `rustbridge_logging::ReloadHandle::set_handle` is crate-private. It took a `tracing_subscriber` reload handle and was only ever called by `init_logging`; `ReloadHandle::global()` and `reload_level` are unchanged
+- **Rust**: All crates move to 2.0.0 in lock-step (see [docs/VERSIONING.md](./docs/VERSIONING.md)). Code that does not match on `BundleError`/`ConsumerError` or convert `zip`/`libloading` errors into them needs only the version requirement changed; code that calls `with_signing_key` changes as above
+
 ### Security
+- **Rust**: Update `zip` 8.2 → 9.9 for RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0546, -0547 and -0548. Most concern `ZipArchive::extract` and `ZipStreamReader`, which `rustbridge-bundle` does not call (it reads entries by name and writes with `ZipWriter`), and the AES issue needs password-based reads, which it does not do; but every downstream `cargo deny`/`cargo audit` flagged `rustbridge-bundle`
+- **Rust**: `zstd` 0.13.3 → 0.14 (via `zip` 9) for RUSTSEC-2026-0391, -0398, -0403 and -0410
+- **Rust**: Update `tokio` 1.50.0 → 1.54.1 for RUSTSEC-2026-0386 (`AsyncFd` constructors violate I/O safety; rustbridge does not use `AsyncFd`)
 - **Rust**: Update `anyhow` 1.0.102 → 1.0.104 for unsoundness in `Error::downcast_mut()` (RUSTSEC advisory; `rustbridge-cli` does not call `downcast_mut`, so there was no practical exposure)
 - **Rust**: Update `crossbeam-epoch` 0.9.18 → 0.9.20 for invalid pointer dereference in the `fmt::Pointer` impl for `Atomic`/`Shared` (RUSTSEC-2026-0204; reached only via `criterion`, a dev-dependency)
 
 ### Fixed
+- **Rust**: Fix flaky concurrency-limit tests in `rustbridge-ffi`, which slept 10 ms and assumed the other threads' calls had taken their permits by then; a test plugin now holds those calls at a barrier inside the handler
 - **Rust**: Fix flaky `ffi_log_callback` tests in `rustbridge-consumer` caused by shared global state race condition
 - **Build**: Remove committed `.cargo/config.toml` pinning the `aarch64-unknown-linux-gnu` linker to `aarch64-linux-gnu-gcc`. Cargo applies a `[target.<triple>]` block whenever that triple is built — including natively on ARM64 Linux, where the cross wrapper is absent — so the config broke native ARM64 builds (Graviton, ARM CI runners, ARM64 containers)
 - **Build**: `scripts/build-linux-bundle.sh` no longer writes the cross-linker into the repository's `.cargo/config.toml`; it sets `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER` on the ARM64 build only
 - **Docs**: Cross-compilation tutorial taught the same pattern to plugin authors; it now scopes the linker to the cross build and explains why a committed config breaks native ARM64 consumers
 
 ### Changed
+- **Rust**: Update `minisign` 0.9 → 0.10 (`rustbridge-bundle`, `rustbridge-cli`). Signatures keep the same format (prehashed Ed25519, 74 bytes; the format tests are unchanged and pass), so the Java, C#, Python, Go and Erlang loaders verify them as before
+- **Rust**: Update `base64` 0.22 → 0.23 (a `rustbridge-bundle` dev-dependency) and `serial_test` 3 → 4 (a `rustbridge-consumer` dev-dependency, which needs Rust 1.93.1)
+- **Rust**: Update `syn` 2 → 3 and `darling` 0.23 → 0.24 (`rustbridge-macros`, `rustbridge-cli`). Neither type reaches the public API: `rustbridge-macros` is a proc-macro crate and `rustbridge-cli` a binary. The macros generate the same code
+- **Docs**: Fix rustdoc invalid-HTML warnings (`Vec<u8>`, `Option<T>` in doc comments, which docs.rs would have rendered as tags); `rustbridge-cli`'s `--help` text keeps its literal `<name>` placeholders and URLs
+- **Rust**: `rustbridge new` scaffolds Rust plugins with `rustbridge = "2.0"`; docs and tutorials reference the 2.0 crates
+- **Rust**: `BundleLoader::list_files` leaves out an entry whose name cannot be decoded (`zip` 9 decodes names lazily); such an entry could not be opened by name either
+- **Build**: Refresh `Cargo.lock` to the newest versions compatible with Rust 1.93.1, and the Erlang port driver's lock file with it (this also replaces the yanked `pin-project-lite` 0.2.18)
+- **Build**: Mark the `hello-plugin` and `variant-log-plugin` examples `publish = false`; they were never meant for crates.io
+- **Build**: Remove unused dependencies reported by Cargo 1.100 (`dirs` and `rustbridge-core` from `rustbridge-cli`, `uuid` from `hello-plugin`, `filetime` from `rustbridge-cli`'s dev-dependencies, and the unused `uuid` and `rustbridge-consumer` workspace entries)
+- **Build**: `rustbridge-transport` benchmarks use `std::hint::black_box` instead of the deprecated `criterion::black_box`, so `cargo clippy --all-targets` is clean; `rustbridge-cli` tests set file times with `std::fs::File::set_times` instead of the deprecated `filetime::set_file_mtime`
+- **Erlang**: The port driver maps any `ConsumerError` variant added later to error code 11 (internal) until it is given its own code
 - **CI**: Add `linux-aarch64` (`ubuntu-24.04-arm`) and `windows-aarch64` (`windows-11-arm`) to the Rust test matrix. Architecture coverage matters for an FFI project — `c_char` is signed on x86_64 and unsigned on aarch64. Note `darwin-x86_64` remains uncovered — `macos-latest` is Apple silicon, and no Intel macOS runner is currently in the matrix
 - **CI**: Add weekly (Mondays 06:00 UTC) and manual `workflow_dispatch` triggers. An advisory can be published against an unchanged dependency, and the five external toolchains drift between releases, so the tree can go red with no commit
 - **Build**: Harden `deny.toml` — pin the six supported target triples to match the `Platform` enum, enable `unmaintained` advisories for workspace dependencies (previously disabled entirely), raise the licence-detection confidence threshold to 0.93, and deny wildcard version requirements. The one non-permissive allowance, `MPL-2.0` (via `option-ext`), now records why it is acceptable

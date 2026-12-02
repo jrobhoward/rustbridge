@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Rust using the `rustb
 
 ## Prerequisites
 
-- **Rust 1.90 or later** - Edition 2024
+- **Rust 1.93.1 or later** - Edition 2024
   ```bash
-  rustc --version  # Should be >= 1.90.0
+  rustc --version  # Should be >= 1.93.1
   ```
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 
@@ -26,7 +26,7 @@ Add `rustbridge-consumer` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "1.0"
+rustbridge-consumer = "2.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ```

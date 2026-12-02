@@ -56,7 +56,7 @@ This directory contains the technical documentation for rustbridge.
 | Kotlin | [KOTLIN.md](./using-plugins/KOTLIN.md) | Java 21+, Kotlin 2.0+ |
 | C# | [CSHARP.md](./using-plugins/CSHARP.md) | .NET 8.0+ |
 | Python | [PYTHON.md](./using-plugins/PYTHON.md) | Python 3.10+ |
-| Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.90+ |
+| Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.93.1+ |
 | Go | [GO.md](./using-plugins/GO.md) | Go 1.21+ (Tier 2) |
 | Erlang | [ERLANG.md](./using-plugins/ERLANG.md) | Erlang/OTP 27+ (Tier 2) |
 
@@ -87,7 +87,7 @@ Step-by-step tutorials for common tasks:
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.90.0 (Edition 2024) |
+| Rust | 1.93.1 (Edition 2024) |
 | Java | 21+ (22+ recommended for FFM) |
 | .NET | 8.0+ |
 | Python | 3.10+ |

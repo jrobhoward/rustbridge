@@ -25,8 +25,13 @@ impl ReloadHandle {
         INSTANCE.get_or_init(ReloadHandle::new)
     }
 
-    /// Set the reload handle (called during initialization)
-    pub fn set_handle(&self, handle: reload::Handle<LevelFilter, tracing_subscriber::Registry>) {
+    /// Set the reload handle (called by [`init_logging`](crate::init_logging)).
+    ///
+    /// Crate-private so `tracing_subscriber`'s types stay out of the public API.
+    pub(crate) fn set_handle(
+        &self,
+        handle: reload::Handle<LevelFilter, tracing_subscriber::Registry>,
+    ) {
         *self.handle.lock() = Some(handle);
     }
 

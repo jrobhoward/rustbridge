@@ -10,7 +10,7 @@ This guide covers loading and using rustbridge plugins from your application. Ch
 | **Java** | [JAVA_FFM.md](./JAVA_FFM.md) | Java 21+ | FFM-based loader |
 | **C#** | [CSHARP.md](./CSHARP.md) | .NET 8.0+ | P/Invoke-based loader |
 | **Python** | [PYTHON.md](./PYTHON.md) | Python 3.10+ | ctypes-based loader |
-| **Rust** | [RUST.md](./RUST.md) | Rust 1.90+ | `rustbridge-consumer` crate |
+| **Rust** | [RUST.md](./RUST.md) | Rust 1.93.1+ | `rustbridge-consumer` crate |
 | **Go** | [GO.md](./GO.md) | Go 1.21+ | CGo + dlopen (Tier 2) |
 | **Erlang** | [ERLANG.md](./ERLANG.md) | Erlang/OTP 27+ | Port-based architecture (Tier 2) |
 

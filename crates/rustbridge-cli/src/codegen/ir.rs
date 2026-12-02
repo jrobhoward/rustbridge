@@ -84,7 +84,7 @@ pub struct Field {
     /// Documentation comments.
     pub docs: Vec<String>,
 
-    /// Whether this field is optional (Option<T>).
+    /// Whether this field is optional (`Option<T>`).
     pub optional: bool,
 
     /// Serde rename attribute, if present.
@@ -118,7 +118,7 @@ pub enum FieldType {
     /// Vector/array type.
     Vec(Box<FieldType>),
 
-    /// Optional type (Option<T>).
+    /// Optional type (`Option<T>`).
     Option(Box<FieldType>),
 
     /// Custom type (struct/enum).

@@ -1,14 +1,22 @@
 //! Error types for the consumer crate.
 
+use std::error::Error as StdError;
+use std::fmt;
+
 use rustbridge_core::LifecycleState;
 use thiserror::Error;
 
 /// Errors that can occur when loading or calling plugins.
+///
+/// New variants may be added in a minor release, so a `match` on this type
+/// needs a wildcard arm.
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum ConsumerError {
-    /// Failed to load the shared library.
+    /// Failed to load the shared library, or to resolve a required symbol in
+    /// it.
     #[error("failed to load library: {0}")]
-    LibraryLoad(#[from] libloading::Error),
+    LibraryLoad(LibraryLoadError),
 
     /// Plugin initialization failed.
     #[error("plugin initialization failed: {0}")]
@@ -50,6 +58,39 @@ pub enum ConsumerError {
 /// Result type for consumer operations.
 pub type ConsumerResult<T> = Result<T, ConsumerError>;
 
+/// An error from the dynamic-loading library that opens plugin libraries.
+///
+/// Opaque on purpose: the dynamic-loading library's own error type is not
+/// part of this crate's API, so upgrading that library is not a breaking
+/// change here. The message is available through
+/// [`Display`](fmt::Display), and the underlying error through
+/// [`std::error::Error::source`].
+#[derive(Debug)]
+pub struct LibraryLoadError {
+    inner: libloading::Error,
+}
+
+impl fmt::Display for LibraryLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.inner, f)
+    }
+}
+
+impl StdError for LibraryLoadError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        Some(&self.inner)
+    }
+}
+
+/// Converts a dynamic-loading error into a [`ConsumerError`].
+///
+/// Deliberately not a `From` impl: a public `impl From<libloading::Error>
+/// for ConsumerError` would put the dynamic-loading library's type back into
+/// this crate's API. Use as `.map_err(library_load_error)?`.
+pub(crate) fn library_load_error(err: libloading::Error) -> ConsumerError {
+    ConsumerError::LibraryLoad(LibraryLoadError { inner: err })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(non_snake_case)]
@@ -62,9 +103,13 @@ mod tests {
         let lib_result: Result<libloading::Library, _> =
             unsafe { libloading::Library::new("/nonexistent/library.so") };
 
-        let err = ConsumerError::from(lib_result.unwrap_err());
+        let err = library_load_error(lib_result.unwrap_err());
 
         assert!(err.to_string().contains("failed to load library"));
+        let ConsumerError::LibraryLoad(load) = &err else {
+            panic!("expected ConsumerError::LibraryLoad, got {err:?}");
+        };
+        assert!(StdError::source(load).is_some());
     }
 
     #[test]

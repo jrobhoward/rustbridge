@@ -66,7 +66,7 @@ Or manually in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "1.0"
+rustbridge-consumer = "2.0"
 ```
 
 **Note**: Rust consumers must be created as separate projects with `cargo new` to avoid Cargo workspace conflicts.

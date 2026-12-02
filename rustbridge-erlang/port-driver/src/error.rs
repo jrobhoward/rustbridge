@@ -59,5 +59,8 @@ fn consumer_error_code(err: &ConsumerError) -> u32 {
         ConsumerError::Io(_) => 11,
         ConsumerError::Serialization(_) => 5,
         ConsumerError::Bundle(_) => 11,
+        // `ConsumerError` is `#[non_exhaustive]`: a variant added later
+        // reports as an internal error until it is given its own code here.
+        _ => 11,
     }
 }

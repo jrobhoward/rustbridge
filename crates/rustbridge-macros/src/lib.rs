@@ -177,10 +177,7 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
         let type_path: syn::Path = {
             let mut path = factory_path.path.clone();
             path.segments.pop(); // Remove "create"
-            // Remove trailing punctuation if present
-            if let Some(pair) = path.segments.pop() {
-                path.segments.push(pair.into_value());
-            }
+            path.segments.pop_punct(); // and the `::` before it
             path
         };
 

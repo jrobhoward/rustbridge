@@ -10,7 +10,11 @@
 //! - **Medium**: ~1KB (user records, API entities)
 //! - **Large**: ~100KB (batch queries, data exports)
 
-use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
+#![allow(clippy::unwrap_used)] // benchmarks, like tests, may unwrap
+
+use std::hint::black_box;
+
+use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use serde::{Deserialize, Serialize};
 
 // ============================================================================

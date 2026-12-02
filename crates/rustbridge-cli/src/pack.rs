@@ -541,8 +541,20 @@ mod tests {
     #![allow(non_snake_case)]
 
     use super::*;
-    use std::fs;
+    use std::fs::{self, FileTimes};
+    use std::time::{Duration, SystemTime};
     use tempfile::TempDir;
+
+    fn unix_time(secs: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    fn set_mtime(path: impl AsRef<Path>, time: SystemTime) -> std::io::Result<()> {
+        fs::File::options()
+            .write(true)
+            .open(path)?
+            .set_times(FileTimes::new().set_modified(time))
+    }
 
     fn write_cargo_toml(dir: &Path, content: &str) {
         fs::write(dir.join("Cargo.toml"), content).unwrap();
@@ -778,8 +790,6 @@ crate-type = ["cdylib"]
 
     #[test]
     fn staleness___library_older_than_source___prints_warning() {
-        use filetime::FileTime;
-
         let temp = TempDir::new().unwrap();
 
         // Create project structure
@@ -793,11 +803,11 @@ crate-type = ["cdylib"]
         fs::write(&lib_path, "fake lib").unwrap();
 
         // Set lib to be old (year 2020), source to be new (year 2025)
-        let old_time = FileTime::from_unix_time(1_577_836_800, 0); // 2020-01-01
-        let new_time = FileTime::from_unix_time(1_737_849_600, 0); // 2025-01-26
+        let old_time = unix_time(1_577_836_800); // 2020-01-01
+        let new_time = unix_time(1_737_849_600); // 2025-01-26
 
-        filetime::set_file_mtime(&lib_path, old_time).unwrap();
-        filetime::set_file_mtime(src_dir.join("lib.rs"), new_time).unwrap();
+        set_mtime(&lib_path, old_time).unwrap();
+        set_mtime(src_dir.join("lib.rs"), new_time).unwrap();
 
         // The function prints to stderr via eprintln!, so we verify
         // the staleness condition is detected by checking timestamps directly
@@ -815,8 +825,6 @@ crate-type = ["cdylib"]
 
     #[test]
     fn staleness___library_newer_than_source___no_warning() {
-        use filetime::FileTime;
-
         let temp = TempDir::new().unwrap();
 
         // Create project structure
@@ -830,12 +838,12 @@ crate-type = ["cdylib"]
         fs::write(&lib_path, "fake lib").unwrap();
 
         // Set source to be old, lib to be new
-        let old_time = FileTime::from_unix_time(1_577_836_800, 0); // 2020-01-01
-        let new_time = FileTime::from_unix_time(1_737_849_600, 0); // 2025-01-26
+        let old_time = unix_time(1_577_836_800); // 2020-01-01
+        let new_time = unix_time(1_737_849_600); // 2025-01-26
 
-        filetime::set_file_mtime(src_dir.join("lib.rs"), old_time).unwrap();
-        filetime::set_file_mtime(temp.path().join("Cargo.toml"), old_time).unwrap();
-        filetime::set_file_mtime(&lib_path, new_time).unwrap();
+        set_mtime(src_dir.join("lib.rs"), old_time).unwrap();
+        set_mtime(temp.path().join("Cargo.toml"), old_time).unwrap();
+        set_mtime(&lib_path, new_time).unwrap();
 
         // Verify the condition: lib should be newer than all sources
         let lib_mtime = fs::metadata(&lib_path).unwrap().modified().unwrap();
@@ -852,8 +860,6 @@ crate-type = ["cdylib"]
 
     #[test]
     fn staleness___no_src_directory___no_warning() {
-        use filetime::FileTime;
-
         let temp = TempDir::new().unwrap();
 
         // Create project with Cargo.toml but no src/ directory
@@ -864,8 +870,8 @@ crate-type = ["cdylib"]
 
         // Set lib to be old so Cargo.toml alone could trigger a warning,
         // but the point is the function should not panic without src/
-        let old_time = FileTime::from_unix_time(1_577_836_800, 0);
-        filetime::set_file_mtime(&lib_path, old_time).unwrap();
+        let old_time = unix_time(1_577_836_800);
+        set_mtime(&lib_path, old_time).unwrap();
 
         // Call the function (should not panic even without src/ directory)
         check_library_staleness(temp.path(), &lib_path, "Release");

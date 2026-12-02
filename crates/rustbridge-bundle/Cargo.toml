@@ -17,11 +17,11 @@ thiserror = { workspace = true }
 zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
-minisign = "0.9"
+minisign = "0.10"
 
 [dev-dependencies]
 tempfile = "3.26"
-base64 = "0.22"
+base64 = "0.23"
 
 [lints]
 workspace = true

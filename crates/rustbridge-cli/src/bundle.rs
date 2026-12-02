@@ -3,8 +3,8 @@
 //! Creates, combines, slims, and extracts `.rbp` bundles.
 
 use anyhow::{Context, Result};
-use minisign::{SecretKey, SecretKeyBox};
-use rustbridge_bundle::{BundleBuilder, BundleLoader, Manifest, Platform};
+use minisign::SecretKeyBox;
+use rustbridge_bundle::{BundleBuilder, BundleLoader, Manifest, Platform, SigningKey};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -43,10 +43,10 @@ pub fn create(
     if let Some(key_path) = sign_key_path {
         println!("  Loading signing key: {key_path}");
 
-        let (public_key, secret_key) = load_signing_key(&key_path)
+        let signing_key = load_signing_key(&key_path)
             .with_context(|| format!("Failed to load signing key from {key_path}"))?;
 
-        builder = builder.with_signing_key(public_key, secret_key);
+        builder = builder.with_signing_key(signing_key);
         println!("  Bundle will be signed");
     }
 
@@ -274,9 +274,9 @@ pub fn combine(
     // Load signing key if provided
     if let Some(key_path) = &sign_key_path {
         println!("  Loading signing key: {key_path}");
-        let (public_key, secret_key) = load_signing_key(key_path)
+        let signing_key = load_signing_key(key_path)
             .with_context(|| format!("Failed to load signing key from {key_path}"))?;
-        builder = builder.with_signing_key(public_key, secret_key);
+        builder = builder.with_signing_key(signing_key);
     }
 
     // Track platforms already added to detect conflicts
@@ -488,9 +488,9 @@ pub fn slim(
     // Load signing key if provided
     if let Some(key_path) = &sign_key_path {
         println!("  Loading signing key: {key_path}");
-        let (public_key, secret_key) = load_signing_key(key_path)
+        let signing_key = load_signing_key(key_path)
             .with_context(|| format!("Failed to load signing key from {key_path}"))?;
-        builder = builder.with_signing_key(public_key, secret_key);
+        builder = builder.with_signing_key(signing_key);
     }
 
     // Filter and copy platforms/variants
@@ -898,13 +898,12 @@ fn chrono_lite_now() -> String {
 /// Load a signing key from a file.
 ///
 /// Prompts the user for the password to decrypt the key.
-/// Returns (public_key_base64, secret_key).
-fn load_signing_key(key_path: &str) -> Result<(String, SecretKey)> {
+fn load_signing_key(key_path: &str) -> Result<SigningKey> {
     // Read the secret key file
     let key_str = fs::read_to_string(key_path).context("Failed to read key file")?;
 
-    // Parse as secret key box
-    let secret_key_box = SecretKeyBox::from_string(&key_str).context("Invalid key file format")?;
+    // Check the format before prompting for a password
+    SecretKeyBox::from_string(&key_str).context("Invalid key file format")?;
 
     // Read the public key file (same path with .pub extension)
     // Minisign .pub format is two lines:
@@ -925,11 +924,8 @@ fn load_signing_key(key_path: &str) -> Result<(String, SecretKey)> {
     let password = rpassword::read_password().context("Failed to read password")?;
 
     // Decrypt the key
-    let secret_key = secret_key_box
-        .into_secret_key(Some(password))
-        .map_err(|_| anyhow::anyhow!("Invalid password or corrupted key file"))?;
-
-    Ok((public_key, secret_key))
+    SigningKey::from_minisign(&key_str, Some(password), public_key)
+        .map_err(|_| anyhow::anyhow!("Invalid password or corrupted key file"))
 }
 
 #[cfg(test)]

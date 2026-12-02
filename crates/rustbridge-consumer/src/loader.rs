@@ -1,6 +1,6 @@
 //! Plugin loader for dynamically loading rustbridge plugins.
 
-use crate::error::{ConsumerError, ConsumerResult};
+use crate::error::{ConsumerError, ConsumerResult, library_load_error};
 use crate::ffi_bindings::{
     FfiPluginHandle, LogCallback, PluginCallFn, PluginCallRawFn, PluginCreateFn,
     PluginFreeBufferFn, PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn,
@@ -129,20 +129,43 @@ impl NativePluginLoader {
 
         // Load the shared library
         // SAFETY: We're loading a shared library which requires unsafe
-        let library = unsafe { Library::new(path) }?;
+        let library = unsafe { Library::new(path) }.map_err(library_load_error)?;
 
         // Load required symbols
-        let plugin_create: PluginCreateFn = unsafe { *library.get(b"plugin_create\0")? };
-        let plugin_init: PluginInitFn = unsafe { *library.get(b"plugin_init\0")? };
-        let plugin_call: PluginCallFn = unsafe { *library.get(b"plugin_call\0")? };
-        let plugin_shutdown: PluginShutdownFn = unsafe { *library.get(b"plugin_shutdown\0")? };
-        let plugin_get_state: PluginGetStateFn = unsafe { *library.get(b"plugin_get_state\0")? };
-        let plugin_get_rejected_count: PluginGetRejectedCountFn =
-            unsafe { *library.get(b"plugin_get_rejected_count\0")? };
-        let plugin_set_log_level: PluginSetLogLevelFn =
-            unsafe { *library.get(b"plugin_set_log_level\0")? };
-        let plugin_free_buffer: PluginFreeBufferFn =
-            unsafe { *library.get(b"plugin_free_buffer\0")? };
+        let plugin_create: PluginCreateFn = unsafe {
+            *library
+                .get(b"plugin_create\0")
+                .map_err(library_load_error)?
+        };
+        let plugin_init: PluginInitFn =
+            unsafe { *library.get(b"plugin_init\0").map_err(library_load_error)? };
+        let plugin_call: PluginCallFn =
+            unsafe { *library.get(b"plugin_call\0").map_err(library_load_error)? };
+        let plugin_shutdown: PluginShutdownFn = unsafe {
+            *library
+                .get(b"plugin_shutdown\0")
+                .map_err(library_load_error)?
+        };
+        let plugin_get_state: PluginGetStateFn = unsafe {
+            *library
+                .get(b"plugin_get_state\0")
+                .map_err(library_load_error)?
+        };
+        let plugin_get_rejected_count: PluginGetRejectedCountFn = unsafe {
+            *library
+                .get(b"plugin_get_rejected_count\0")
+                .map_err(library_load_error)?
+        };
+        let plugin_set_log_level: PluginSetLogLevelFn = unsafe {
+            *library
+                .get(b"plugin_set_log_level\0")
+                .map_err(library_load_error)?
+        };
+        let plugin_free_buffer: PluginFreeBufferFn = unsafe {
+            *library
+                .get(b"plugin_free_buffer\0")
+                .map_err(library_load_error)?
+        };
 
         // Load optional binary transport symbols
         let plugin_call_raw: Option<PluginCallRawFn> =

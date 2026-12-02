@@ -5,13 +5,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
 rustbridge = { workspace = true }
-uuid = { workspace = true }
 
 # Serde is needed as a direct dependency because derive macros expand to
 # code that references ::serde:: directly

@@ -13,9 +13,9 @@ This demonstrates the core concepts: message types, request handling, and cross-
 
 ## Prerequisites
 
-- **Rust 1.90.0+** (2024 edition required)
+- **Rust 1.93.1+** (2024 edition required)
   ```bash
-  rustc --version  # Should be >= 1.90.0
+  rustc --version  # Should be >= 1.93.1
   ```
   Install or update: https://rustup.rs/
 
@@ -57,12 +57,12 @@ crate-type = ["cdylib"]  # Required for FFI
 
 [dependencies]
 # rustbridge dependencies
-rustbridge-core = "1.0"
-rustbridge-transport = "1.0"
-rustbridge-ffi = "1.0"
-rustbridge-runtime = "1.0"
-rustbridge-logging = "1.0"
-rustbridge-macros = "1.0"
+rustbridge-core = "2.0"
+rustbridge-transport = "2.0"
+rustbridge-ffi = "2.0"
+rustbridge-runtime = "2.0"
+rustbridge-logging = "2.0"
+rustbridge-macros = "2.0"
 
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }

@@ -15,7 +15,7 @@ Thank you for your interest in contributing to rustbridge! This document provide
 
 ### Prerequisites
 
-- **Rust**: Edition 2024, MSRV 1.90.0
+- **Rust**: Edition 2024, MSRV 1.93.1
 - **Java**: JDK 21+ (FFM)
 - **C#**: .NET 8.0+
 - **Python**: 3.10+

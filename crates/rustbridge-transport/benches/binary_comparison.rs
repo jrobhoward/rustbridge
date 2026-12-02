@@ -11,7 +11,11 @@
 //!
 //! The binary path avoids all serialization overhead but requires fixed-size buffers.
 
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+#![allow(clippy::unwrap_used)] // benchmarks, like tests, may unwrap
+
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
 use serde::{Deserialize, Serialize};
 
 // ============================================================================

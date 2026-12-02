@@ -18,7 +18,7 @@ Edit `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge = "1.0"
+rustbridge = "2.0"
 serde = { version = "1.0", features = ["derive"] }
 regex = "1.10"
 
