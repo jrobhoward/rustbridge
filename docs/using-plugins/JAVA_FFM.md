@@ -282,7 +282,7 @@ tasks.withType<JavaExec> {
 ```java
 import io.github.jrobhoward.rustbridge.*;
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 public class CalculatorExample {
     record AddRequest(long a, long b) {}

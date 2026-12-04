@@ -307,7 +307,7 @@ Check each pinned version against the OSV database (public package names only):
 
 ```bash
 curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
-  {"package":{"ecosystem":"Maven","name":"com.fasterxml.jackson.core:jackson-databind"},"version":"<pinned>"},
+  {"package":{"ecosystem":"Maven","name":"tools.jackson.core:jackson-databind"},"version":"<pinned>"},
   {"package":{"ecosystem":"NuGet","name":"NSec.Cryptography"},"version":"<pinned>"},
   {"package":{"ecosystem":"PyPI","name":"pynacl"},"version":"<floor>"},
   {"package":{"ecosystem":"Go","name":"golang.org/x/crypto"},"version":"<pinned>"}]}'

@@ -46,8 +46,8 @@ Replace the entire contents of `src/main/kotlin/com/example/Main.kt` with:
 ```kotlin
 package com.example
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.Plugin

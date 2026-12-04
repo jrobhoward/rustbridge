@@ -1,8 +1,8 @@
 package io.github.jrobhoward.rustbridge.ffm;
 
 import io.github.jrobhoward.rustbridge.*;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -122,13 +122,13 @@ public class FfmPlugin implements Plugin {
         String requestJson;
         try {
             requestJson = OBJECT_MAPPER.writeValueAsString(request);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to serialize request", e);
         }
         String responseJson = call(typeTag, requestJson);
         try {
             return OBJECT_MAPPER.readValue(responseJson, responseType);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to deserialize response", e);
         }
     }

@@ -35,6 +35,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Erlang**: `start_link_bundle` now verifies signatures by default, and always takes an options map: use `start_link_bundle(Path, Config, Opts)` or `start_link_bundle(Name, Path, Config, Opts)`. To load a bundle without verifying it, pass `#{verify_signatures => false}`
 - **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 - **Java/Kotlin**: `rustbridge-kotlin` needs Kotlin 2.3 or later (was 2.2)
+- **Java/Kotlin**: Uses Jackson 3 instead of Jackson 2, so `JsonMapper.getInstance()` returns a `tools.jackson.databind.ObjectMapper`, and code compiled against the Kotlin extensions must be recompiled. The JSON sent to plugins has not changed. If your code uses Jackson 2 through rustbridge, add it as a dependency or move to Jackson 3 (`com.fasterxml.jackson` becomes `tools.jackson`, except for the annotations)
 - **Python**: Python 3.11 or later is required. Python 3.10 is out of support
 - **Go**: The module is now `github.com/jrobhoward/rustbridge/rustbridge-go`, so that `go get` works. Under the old name, `github.com/jrobhoward/rustbridge-go`, it could not be installed
 - **Go**: Go 1.26 or later is required, by the current `golang.org/x/crypto`. Security scanners flag the version used before, although the affected parts were not used
@@ -42,7 +43,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Changed
 - **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
 - **Java/Kotlin**: Signatures are verified with the JDK's Ed25519 instead of `net.i2p.crypto:eddsa`, which is unmaintained and accepts altered copies of a valid signature (signature malleability)
-- **Java/Kotlin**: Updated dependencies, including Jackson 2.18.12 and Bouncy Castle 1.87, which fix published security advisories
+- **Java/Kotlin**: Updated dependencies, including Jackson and Bouncy Castle, which fix published security advisories
 - **C#**: The packages now include builds for .NET 10 as well as .NET 8, and use newer versions of NSec
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 

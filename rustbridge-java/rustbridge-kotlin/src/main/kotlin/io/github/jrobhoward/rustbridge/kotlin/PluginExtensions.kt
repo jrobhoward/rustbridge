@@ -2,9 +2,10 @@
 
 package io.github.jrobhoward.rustbridge.kotlin
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.kotlinModule
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.Plugin
 import io.github.jrobhoward.rustbridge.PluginException
 
@@ -12,9 +13,10 @@ import io.github.jrobhoward.rustbridge.PluginException
  * Shared Jackson ObjectMapper configured for Kotlin.
  */
 @PublishedApi
-internal val objectMapper = jacksonObjectMapper().apply {
-    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-}
+internal val objectMapper = JsonMapper.builderWithJackson2Defaults()
+    .addModule(kotlinModule())
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    .build()
 
 /**
  * Call the plugin with a typed request and response using reified generics.

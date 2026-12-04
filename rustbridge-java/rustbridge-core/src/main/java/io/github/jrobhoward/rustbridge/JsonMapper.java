@@ -1,7 +1,7 @@
 package io.github.jrobhoward.rustbridge;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Centralized ObjectMapper configuration for rustbridge.
@@ -11,8 +11,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * instances and ensures consistent JSON serialization behavior across the library.
  */
 public final class JsonMapper {
-    private static final ObjectMapper INSTANCE = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    // Jackson 3 has other defaults, which would change the JSON that plugins receive
+    private static final ObjectMapper INSTANCE = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .build();
 
     private JsonMapper() {
         // Utility class, no instantiation

@@ -1,9 +1,9 @@
 package io.github.jrobhoward.rustbridge;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,7 +37,7 @@ public class ResponseEnvelope {
     public static @NotNull ResponseEnvelope fromJson(@NotNull String json) {
         try {
             return OBJECT_MAPPER.readValue(json, ResponseEnvelope.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to parse response envelope", e);
         }
     }
@@ -59,7 +59,7 @@ public class ResponseEnvelope {
     public @Nullable String getPayloadJson() {
         try {
             return payload != null ? OBJECT_MAPPER.writeValueAsString(payload) : null;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to serialize payload", e);
         }
     }
@@ -74,7 +74,7 @@ public class ResponseEnvelope {
     public <T> @Nullable T getPayload(@NotNull Class<T> type) {
         try {
             return payload != null ? OBJECT_MAPPER.treeToValue(payload, type) : null;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to deserialize payload", e);
         }
     }

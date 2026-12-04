@@ -54,8 +54,8 @@ data class PluginConfig(
 Add an extension function that handles serialization:
 
 ```kotlin
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.Plugin
 
 val mapper = jacksonObjectMapper()
@@ -137,8 +137,8 @@ Here's the complete file:
 package com.example
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.LogCallback
 import io.github.jrobhoward.rustbridge.LogLevel
@@ -264,7 +264,7 @@ try {
 } catch (e: PluginException) {
     // Plugin returned an error (e.g., invalid regex)
     println("Plugin error: ${e.message}")
-} catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+} catch (e: tools.jackson.core.JacksonException) {
     // JSON serialization/deserialization failed
     println("JSON error: ${e.message}")
 }
