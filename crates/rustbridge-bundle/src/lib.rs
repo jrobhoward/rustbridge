@@ -48,7 +48,7 @@ pub mod loader;
 
 pub use builder::BundleBuilder;
 pub use error::{ArchiveError, BundleError};
-pub use loader::BundleLoader;
+pub use loader::{BundleLoader, SignatureCheck};
 pub use manifest::{
     BuildInfo, GitInfo, Manifest, PlatformInfo, PluginInfo, Sbom, SchemaInfo, VariantInfo,
 };

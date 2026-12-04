@@ -9,7 +9,7 @@
 #![allow(clippy::unwrap_used)]
 
 use rustbridge_consumer::{
-    ConsumerError, LifecycleState, LogLevel, NativePluginLoader, PluginConfig,
+    ConsumerError, LifecycleState, LogLevel, NativePluginLoader, PluginConfig, SignatureCheck,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -752,8 +752,7 @@ fn NativePluginLoader___load_bundle_with_verification___no_verify___loads_plugin
         &bundle_path,
         &PluginConfig::default(),
         None,
-        false, // no signature verification
-        None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -777,8 +776,7 @@ fn NativePluginLoader___load_bundle_with_verification___nonexistent___returns_er
         "/nonexistent/bundle.rbp",
         &PluginConfig::default(),
         None,
-        false,
-        None,
+        SignatureCheck::Skip,
     );
 
     assert!(result.is_err());

@@ -10,6 +10,28 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
+/// How to check a bundle's signatures.
+///
+/// Only [`TrustedKey`](Self::TrustedKey) shows who made the bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SignatureCheck<'a> {
+    /// Require signatures made with this minisign public key (base64).
+    ///
+    /// The host must get the key from somewhere other than the bundle, such as
+    /// its own configuration.
+    TrustedKey(&'a str),
+
+    /// Require signatures that match the key stored in the bundle itself.
+    ///
+    /// This detects accidental corruption, but not tampering: anyone can change
+    /// a bundle, sign it with their own key and store that key in it.
+    EmbeddedKeyIntegrityOnly,
+
+    /// Do not check signatures.
+    Skip,
+}
+
 /// Loader for plugin bundles.
 ///
 /// # Example
@@ -274,100 +296,83 @@ impl BundleLoader {
 
     /// Verify the manifest signature.
     ///
-    /// Returns Ok(()) if verification succeeds, or an error if it fails.
-    /// If no public key is available, returns `BundleError::NoPublicKey`.
-    pub fn verify_manifest_signature(&mut self) -> BundleResult<()> {
-        self.verify_manifest_signature_with_key(None)
-    }
-
-    /// Verify the manifest signature with an optional key override.
-    ///
-    /// # Arguments
-    ///
-    /// * `public_key_override` - If provided, use this key instead of the manifest's key
-    pub fn verify_manifest_signature_with_key(
-        &mut self,
-        public_key_override: Option<&str>,
-    ) -> BundleResult<()> {
-        // Clone the public key to avoid borrow issues
-        let public_key = public_key_override
-            .map(String::from)
-            .or_else(|| self.manifest.public_key.clone())
-            .ok_or(BundleError::NoPublicKey)?;
-
-        // Read manifest data
+    /// Always succeeds for [`SignatureCheck::Skip`].
+    pub fn verify_manifest_signature(&mut self, check: SignatureCheck<'_>) -> BundleResult<()> {
+        let Some(public_key) = self.key_for(check)? else {
+            return Ok(());
+        };
         let manifest_data = self.read_file(MANIFEST_FILE)?;
-
-        // Read signature
-        let sig_path = format!("{MANIFEST_FILE}.minisig");
-        let sig_data = self.read_file(&sig_path)?;
-        let signature = String::from_utf8(sig_data).map_err(|e| {
-            BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
-        })?;
-
-        // Verify
-        verify_minisign_signature(&public_key, &manifest_data, &signature)
+        self.verify_file_signature(MANIFEST_FILE, &manifest_data, &public_key)
     }
 
     /// Verify a library signature.
+    ///
+    /// Always succeeds for [`SignatureCheck::Skip`].
     ///
     /// # Arguments
     ///
     /// * `library_path` - Path to the library within the bundle
     /// * `library_data` - The library file contents
+    /// * `check` - Which key the signature must match
     pub fn verify_library_signature(
         &mut self,
         library_path: &str,
         library_data: &[u8],
+        check: SignatureCheck<'_>,
     ) -> BundleResult<()> {
-        self.verify_library_signature_with_key(library_path, library_data, None)
+        let Some(public_key) = self.key_for(check)? else {
+            return Ok(());
+        };
+        self.verify_file_signature(library_path, library_data, &public_key)
     }
 
-    /// Verify a library signature with an optional key override.
-    pub fn verify_library_signature_with_key(
-        &mut self,
-        library_path: &str,
-        library_data: &[u8],
-        public_key_override: Option<&str>,
-    ) -> BundleResult<()> {
-        // Clone the public key to avoid borrow issues
-        let public_key = public_key_override
-            .map(String::from)
-            .or_else(|| self.manifest.public_key.clone())
-            .ok_or(BundleError::NoPublicKey)?;
+    /// The key to verify signatures with, or `None` to skip verification.
+    fn key_for(&self, check: SignatureCheck<'_>) -> BundleResult<Option<String>> {
+        match check {
+            SignatureCheck::TrustedKey(key) => Ok(Some(key.to_string())),
+            SignatureCheck::EmbeddedKeyIntegrityOnly => self
+                .manifest
+                .public_key
+                .clone()
+                .map(Some)
+                .ok_or(BundleError::NoPublicKey),
+            SignatureCheck::Skip => Ok(None),
+        }
+    }
 
-        // Read signature
-        let sig_path = format!("{library_path}.minisig");
-        let sig_data = self.read_file(&sig_path)?;
+    /// Verify `data` against the `.minisig` file stored next to `path`.
+    fn verify_file_signature(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        public_key: &str,
+    ) -> BundleResult<()> {
+        let sig_data = self.read_file(&format!("{path}.minisig"))?;
         let signature = String::from_utf8(sig_data).map_err(|e| {
             BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
         })?;
 
-        // Verify
-        verify_minisign_signature(&public_key, library_data, &signature)
+        verify_minisign_signature(public_key, data, &signature)
     }
 
     /// Extract and verify a library for a platform.
     ///
-    /// This method extracts the library and verifies both the checksum and signature.
+    /// Verifies the signatures of the manifest and the library as `check` says,
+    /// and always verifies the library's checksum. Nothing is written to
+    /// `output_dir` if verification fails.
     ///
     /// # Arguments
     ///
     /// * `platform` - Target platform
     /// * `output_dir` - Directory to extract to
-    /// * `verify_signature` - Whether to verify the signature
-    /// * `public_key_override` - Optional public key override
+    /// * `check` - Which key the signatures must match
     pub fn extract_library_verified<P: AsRef<Path>>(
         &mut self,
         platform: Platform,
         output_dir: P,
-        verify_signature: bool,
-        public_key_override: Option<&str>,
+        check: SignatureCheck<'_>,
     ) -> BundleResult<PathBuf> {
-        // Verify manifest signature first if requested
-        if verify_signature {
-            self.verify_manifest_signature_with_key(public_key_override)?;
-        }
+        self.verify_manifest_signature(check)?;
 
         let output_dir = output_dir.as_ref();
 
@@ -403,10 +408,7 @@ impl BundleLoader {
             });
         }
 
-        // Verify library signature if requested
-        if verify_signature {
-            self.verify_library_signature_with_key(&library_path, &contents, public_key_override)?;
-        }
+        self.verify_library_signature(&library_path, &contents, check)?;
 
         // Create output directory
         fs::create_dir_all(output_dir)?;

@@ -338,29 +338,24 @@ if rejected_count > 0 {
 
 ## Signature Verification
 
-For production use, verify bundle signatures:
+For production use, load only bundles signed with a key you trust:
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{NativePluginLoader, PluginConfig, SignatureCheck};
 
-// Load with signature verification (recommended for production)
 let plugin = NativePluginLoader::load_bundle_with_verification(
     "my-plugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // no log callback
-    true,   // verify signatures
-    None,   // use manifest's public key
-)?;
-
-// Or with a specific public key
-let plugin = NativePluginLoader::load_bundle_with_verification(
-    "my-plugin-1.0.0.rbp",
-    &PluginConfig::default(),
-    None,
-    true,
-    Some("RWS..."),  // override public key
+    SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
+
+Get the key from the plugin's publisher, not from the bundle.
+`SignatureCheck::EmbeddedKeyIntegrityOnly` checks against the key stored in the
+bundle, which detects corruption but not tampering. `load_bundle` and
+`load_bundle_with_config` do not check signatures. See the
+[trust model](../BUNDLE_FORMAT.md#trust-model).
 
 ## Plugin Lifecycle
 

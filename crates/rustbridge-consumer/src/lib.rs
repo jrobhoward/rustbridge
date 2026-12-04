@@ -47,15 +47,14 @@
 //! # Loading with Signature Verification
 //!
 //! ```ignore
-//! use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+//! use rustbridge_consumer::{NativePluginLoader, PluginConfig, SignatureCheck};
 //!
-//! // Load with signature verification (recommended for production)
+//! // Load only if signed with a key you trust (recommended for production)
 //! let plugin = NativePluginLoader::load_bundle_with_verification(
 //!     "my-plugin-1.0.0.rbp",
 //!     &PluginConfig::default(),
 //!     None,   // no log callback
-//!     true,   // verify signatures
-//!     None,   // use manifest's public key
+//!     SignatureCheck::TrustedKey("RWS..."),
 //! )?;
 //! ```
 //!
@@ -85,12 +84,13 @@ pub use loader::{LogCallbackFn, NativePluginLoader};
 pub use plugin::NativePlugin;
 
 // Re-export commonly used types from dependencies
+pub use rustbridge_bundle::SignatureCheck;
 pub use rustbridge_core::{LifecycleState, LogLevel, PluginConfig, PluginError};
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
         ConsumerError, ConsumerResult, LifecycleState, LogCallbackFn, LogLevel, NativePlugin,
-        NativePluginLoader, PluginConfig,
+        NativePluginLoader, PluginConfig, SignatureCheck,
     };
 }

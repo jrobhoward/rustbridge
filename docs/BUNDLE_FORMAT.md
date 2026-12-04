@@ -379,7 +379,7 @@ This checksum is computed by hashing the concatenation of all schema file checks
 | `schema_checksum` | string | Combined hash of schema files |
 | `notices` | string | Path to third-party license notices file |
 | `license_file` | string | Path to the plugin's own license file |
-| `public_key` | string | Minisign public key for signature verification |
+| `public_key` | string | Minisign public key the bundle was signed with (not proof of who signed it, see [Trust Model](#trust-model)) |
 | `api` | object | API metadata including message definitions |
 | `schemas` | object | Schema file references |
 | `bridges` | object | Bridge libraries |
@@ -423,7 +423,7 @@ String platformKey = String.format("%s-%s",
 
 ## Code Signing (Optional)
 
-Bundles support code signing using [minisign](https://jedisct1.github.io/minisign/) for authenticity verification.
+Bundles support code signing using [minisign](https://jedisct1.github.io/minisign/) to show who made a bundle and that it has not been changed.
 
 ### Signature Files
 
@@ -442,13 +442,23 @@ When signing is used, the `public_key` field in the manifest contains the minisi
 }
 ```
 
-### Verification Modes
+### Trust Model
 
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| **Strict** | All signatures must be present and valid | Production |
-| **Warn** | Log warnings if signatures missing | Development |
-| **Skip** | Ignore signatures entirely | Testing |
+To know who made a bundle, the host must verify it with a public key it got from
+somewhere other than the bundle, such as the publisher's website or the host's own
+configuration.
+
+The `public_key` in the manifest cannot be used for this. Anyone can change a bundle,
+sign it with their own key and put that key in the manifest. Verifying against it only
+detects accidental corruption.
+
+The Rust loader makes the choice explicit with `SignatureCheck`:
+
+| Value | Accepts |
+|-------|---------|
+| `TrustedKey(key)` | Bundles signed with `key` |
+| `EmbeddedKeyIntegrityOnly` | Bundles signed with any key, if they are not corrupted |
+| `Skip` | Any bundle, signed or not |
 
 ### Creating Signed Bundles
 

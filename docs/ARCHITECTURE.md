@@ -611,8 +611,7 @@ let plugin = NativePluginLoader::load_bundle_with_verification(
     "myplugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // log callback
-    true,   // verify signatures
-    None,   // use manifest's public key
+    SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
 

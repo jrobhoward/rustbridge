@@ -8,7 +8,7 @@ use crate::ffi_bindings::{
 };
 use crate::plugin::NativePlugin;
 use libloading::Library;
-use rustbridge_bundle::BundleLoader;
+use rustbridge_bundle::{BundleLoader, SignatureCheck};
 use rustbridge_core::{LogLevel, PluginConfig};
 use std::ffi::c_char;
 use std::path::Path;
@@ -396,8 +396,7 @@ impl NativePluginLoader {
             Some(extract_dir),
             config,
             log_callback,
-            false,
-            None,
+            SignatureCheck::Skip,
         )
     }
 
@@ -408,8 +407,7 @@ impl NativePluginLoader {
     /// * `bundle_path` - Path to the .rbp bundle file
     /// * `config` - Plugin configuration
     /// * `log_callback` - Optional callback to receive log messages
-    /// * `verify_signatures` - Whether to verify minisign signatures
-    /// * `public_key_override` - Optional public key to use instead of manifest's key
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
@@ -419,25 +417,16 @@ impl NativePluginLoader {
     ///     "my-plugin-1.0.0.rbp",
     ///     &PluginConfig::default(),
     ///     None,
-    ///     true,  // verify signatures
-    ///     None,  // use manifest's public key
+    ///     SignatureCheck::TrustedKey("RWS..."),
     /// )?;
     /// ```
     pub fn load_bundle_with_verification<P: AsRef<Path>>(
         bundle_path: P,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
-        verify_signatures: bool,
-        public_key_override: Option<&str>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_verified(
-            bundle_path,
-            None::<&Path>,
-            config,
-            log_callback,
-            verify_signatures,
-            public_key_override,
-        )
+        Self::load_bundle_verified(bundle_path, None::<&Path>, config, log_callback, check)
     }
 
     /// Internal method to load a bundle with all options.
@@ -446,8 +435,7 @@ impl NativePluginLoader {
         extract_dir: Option<Q>,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
-        verify_signatures: bool,
-        public_key_override: Option<&str>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
         let bundle_path = bundle_path.as_ref();
         debug!("Loading bundle from: {}", bundle_path.display());
@@ -487,17 +475,7 @@ impl NativePluginLoader {
             }
         };
 
-        // Extract with or without verification
-        let lib_path = if verify_signatures {
-            loader.extract_library_verified(
-                platform,
-                &extract_dir_path,
-                true,
-                public_key_override,
-            )?
-        } else {
-            loader.extract_library_for_current_platform(&extract_dir_path)?
-        };
+        let lib_path = loader.extract_library_verified(platform, &extract_dir_path, check)?;
 
         debug!("Extracted library to: {}", lib_path.display());
 

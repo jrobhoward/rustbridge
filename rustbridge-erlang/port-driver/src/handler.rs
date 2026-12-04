@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use rustbridge_consumer::{LogCallbackFn, NativePluginLoader};
+use rustbridge_consumer::{LogCallbackFn, NativePluginLoader, SignatureCheck};
 use rustbridge_core::{LogLevel, PluginConfig};
 
 use crate::error::PortError;
@@ -94,20 +94,18 @@ impl Handler {
 
         let config = parse_config(config_value)?;
         let log_callback = self.make_log_callback();
-        let verify = verify_signatures.unwrap_or(false);
-
-        let plugin = if verify {
-            NativePluginLoader::load_bundle_with_verification(
-                path,
-                &config,
-                Some(log_callback),
-                true,
-                public_key.as_deref(),
-            )?
-        } else {
-            NativePluginLoader::load_bundle_with_config(path, &config, Some(log_callback))?
+        let check = match (verify_signatures.unwrap_or(false), &public_key) {
+            (false, _) => SignatureCheck::Skip,
+            (true, Some(key)) => SignatureCheck::TrustedKey(key),
+            (true, None) => SignatureCheck::EmbeddedKeyIntegrityOnly,
         };
 
+        let plugin = NativePluginLoader::load_bundle_with_verification(
+            path,
+            &config,
+            Some(log_callback),
+            check,
+        )?;
         self.plugin = Some(plugin);
 
         Ok(Response::ok(id, serde_json::json!(true)))

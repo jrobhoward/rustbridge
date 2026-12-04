@@ -140,10 +140,7 @@ Consumers need your public key to verify bundles. Options:
 
 ### 1. Embedded in Bundle
 
-The public key is stored in `manifest.json`. Consumers either:
-
-- Trust the first bundle they receive
-- Compare `manifest.json`'s key against a public or out-of-band key
+The public key is stored in `manifest.json`. On its own it does not show who made the bundle, because anyone can re-sign a bundle and replace the key. Consumers need to get your key another way, as described below.
 
 ### 2. Out-of-Band Distribution
 

@@ -1,7 +1,11 @@
 #![allow(non_snake_case)]
 
 use super::*;
+use crate::{BundleBuilder, BundleLoader, Manifest, Platform, SignatureCheck};
 use minisign::KeyPair;
+use std::fs;
+use std::path::Path;
+use tempfile::TempDir;
 
 fn encrypted_key_file(password: &str) -> (String, String) {
     let KeyPair { pk, sk } =
@@ -47,36 +51,126 @@ fn SigningKey___debug___omits_secret_key() {
     assert!(!debug.contains("secret_key"));
 }
 
-#[test]
-fn SigningKey___signed_bundle___verifies_with_embedded_key() {
-    use crate::{BundleBuilder, BundleLoader, Manifest, Platform};
-    use std::fs;
+const LIBRARY: &str = "lib/linux-x86_64/release/libtest.so";
 
-    let temp = tempfile::TempDir::new().unwrap();
+/// Write a bundle signed with a new key, and return it with that key.
+fn signed_bundle(dir: &Path) -> (BundleLoader, String) {
+    let lib_path = dir.join("libtest.so");
+    fs::write(&lib_path, b"fake library").unwrap();
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let public_key = pk.to_base64();
+    let bundle_path = dir.join("signed.rbp");
+    BundleBuilder::new(Manifest::new("test", "1.0.0"))
+        .with_signing_key(SigningKey::from_parts(public_key.clone(), sk))
+        .add_library(Platform::LinuxX86_64, &lib_path)
+        .unwrap()
+        .write(&bundle_path)
+        .unwrap();
+    (BundleLoader::open(&bundle_path).unwrap(), public_key)
+}
+
+fn other_key() -> String {
+    KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk
+        .to_base64()
+}
+
+#[test]
+fn BundleLoader___signed_bundle___embeds_public_key() {
+    let temp = TempDir::new().unwrap();
+
+    let (loader, public_key) = signed_bundle(temp.path());
+
+    assert_eq!(loader.public_key(), Some(public_key.as_str()));
+    assert!(loader.has_signatures());
+}
+
+#[test]
+fn BundleLoader___trusted_key_signed_bundle___extracts_library() {
+    let temp = TempDir::new().unwrap();
+    let (mut loader, public_key) = signed_bundle(temp.path());
+
+    let path = loader
+        .extract_library_verified(
+            Platform::LinuxX86_64,
+            temp.path().join("out"),
+            SignatureCheck::TrustedKey(&public_key),
+        )
+        .unwrap();
+
+    assert_eq!(fs::read(path).unwrap(), b"fake library");
+}
+
+#[test]
+fn BundleLoader___bundle_signed_by_another_key___is_rejected_and_not_extracted() {
+    let temp = TempDir::new().unwrap();
+    let (mut loader, _) = signed_bundle(temp.path());
+    let trusted = other_key();
+    let out = temp.path().join("out");
+
+    let result = loader.extract_library_verified(
+        Platform::LinuxX86_64,
+        &out,
+        SignatureCheck::TrustedKey(&trusted),
+    );
+
+    assert!(matches!(
+        result,
+        Err(BundleError::SignatureVerificationFailed(_))
+    ));
+    assert!(!out.exists());
+}
+
+#[test]
+fn BundleLoader___embedded_key_integrity_only___accepts_any_signer() {
+    let temp = TempDir::new().unwrap();
+    let (mut loader, _) = signed_bundle(temp.path());
+
+    let result = loader.verify_manifest_signature(SignatureCheck::EmbeddedKeyIntegrityOnly);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn BundleLoader___tampered_library___fails_both_key_checks() {
+    let temp = TempDir::new().unwrap();
+    let (mut loader, public_key) = signed_bundle(temp.path());
+
+    let trusted = loader.verify_library_signature(
+        LIBRARY,
+        b"tampered",
+        SignatureCheck::TrustedKey(&public_key),
+    );
+    let embedded = loader.verify_library_signature(
+        LIBRARY,
+        b"tampered",
+        SignatureCheck::EmbeddedKeyIntegrityOnly,
+    );
+
+    assert!(trusted.is_err());
+    assert!(embedded.is_err());
+}
+
+#[test]
+fn BundleLoader___unsigned_bundle___only_passes_when_skipped() {
+    let temp = TempDir::new().unwrap();
     let lib_path = temp.path().join("libtest.so");
     fs::write(&lib_path, b"fake library").unwrap();
-    let (key_file, public_key) = encrypted_key_file("hunter2");
-    let key = SigningKey::from_minisign(&key_file, Some("hunter2".to_string()), public_key.clone())
-        .unwrap();
-    let bundle_path = temp.path().join("signed.rbp");
-
+    let bundle_path = temp.path().join("unsigned.rbp");
     BundleBuilder::new(Manifest::new("test", "1.0.0"))
-        .with_signing_key(key)
         .add_library(Platform::LinuxX86_64, &lib_path)
         .unwrap()
         .write(&bundle_path)
         .unwrap();
     let mut loader = BundleLoader::open(&bundle_path).unwrap();
+    let key = other_key();
 
-    assert_eq!(loader.public_key(), Some(public_key.as_str()));
-    assert!(loader.has_signatures());
-    loader.verify_manifest_signature().unwrap();
-    loader
-        .verify_library_signature("lib/linux-x86_64/release/libtest.so", b"fake library")
-        .unwrap();
-    assert!(
-        loader
-            .verify_library_signature("lib/linux-x86_64/release/libtest.so", b"tampered")
-            .is_err()
-    );
+    let trusted = loader.verify_manifest_signature(SignatureCheck::TrustedKey(&key));
+    let embedded = loader.verify_manifest_signature(SignatureCheck::EmbeddedKeyIntegrityOnly);
+    let skipped = loader.verify_manifest_signature(SignatureCheck::Skip);
+
+    assert!(matches!(trusted, Err(BundleError::MissingFile(_))));
+    assert!(matches!(embedded, Err(BundleError::NoPublicKey)));
+    assert!(skipped.is_ok());
 }
