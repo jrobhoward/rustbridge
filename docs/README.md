@@ -53,7 +53,7 @@ This directory contains the technical documentation for rustbridge.
 | Language | Guide | Requirements |
 |----------|-------|--------------|
 | Java | [JAVA_FFM.md](./using-plugins/JAVA_FFM.md) | Java 21+ |
-| Kotlin | [KOTLIN.md](./using-plugins/KOTLIN.md) | Java 21+, Kotlin 2.0+ |
+| Kotlin | [KOTLIN.md](./using-plugins/KOTLIN.md) | Java 21+, Kotlin 2.3+ |
 | C# | [CSHARP.md](./using-plugins/CSHARP.md) | .NET 8.0+ |
 | Python | [PYTHON.md](./using-plugins/PYTHON.md) | Python 3.10+ |
 | Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.93.1+ |

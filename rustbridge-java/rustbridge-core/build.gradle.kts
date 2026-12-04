@@ -3,10 +3,10 @@ plugins {
 }
 
 dependencies {
-    api("com.fasterxml.jackson.core:jackson-databind:2.18.2")
-    api("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
-    api("org.jetbrains:annotations:26.0.1") // Null-safety annotations
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1") // BLAKE2b for minisign prehashing
+    api("com.fasterxml.jackson.core:jackson-databind:2.18.12")
+    api("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.12")
+    api("org.jetbrains:annotations:26.1.0") // Null-safety annotations
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87") // BLAKE2b for minisign prehashing
 }
 
 java {

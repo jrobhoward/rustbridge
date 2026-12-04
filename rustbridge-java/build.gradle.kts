@@ -63,10 +63,10 @@ subprojects {
     }
 
     dependencies {
-        implementation("org.slf4j:slf4j-api:2.0.9")
-        testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
+        implementation("org.slf4j:slf4j-api:2.0.20")
+        testImplementation("org.junit.jupiter:junit-jupiter:5.14.5")
         testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-        testRuntimeOnly("org.slf4j:slf4j-simple:2.0.9")
+        testRuntimeOnly("org.slf4j:slf4j-simple:2.0.20")
     }
 
     if (isPublished) {

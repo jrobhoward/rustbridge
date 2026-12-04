@@ -4,7 +4,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ## Prerequisites
 
-- **Kotlin 2.0+** - For Java 21+ support
+- **Kotlin 2.3+**
 - **Java 21+** - Required for FFM
 - **Gradle** - For dependency management
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
@@ -33,7 +33,7 @@ dependencies {
     implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
     implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
     implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:1.0.0")  // Kotlin extensions
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.12")
 
     // Optional: for coroutine support
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")

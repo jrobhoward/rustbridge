@@ -4,6 +4,8 @@ import io.github.jrobhoward.rustbridge.PluginConfig
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 

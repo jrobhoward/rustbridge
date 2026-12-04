@@ -20,7 +20,7 @@ dependencies {
     implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
 
     // JSON serialization
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.12")
 
     testImplementation(kotlin("test"))
 }
