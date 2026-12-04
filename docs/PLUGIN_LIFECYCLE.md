@@ -362,7 +362,7 @@ rustbridge itself cleans up all framework-managed state during shutdown:
 
 - The plugin handle is removed from the global handle manager
 - FFI log callbacks are deregistered
-- Binary message handlers are cleared (thread-local)
+- Binary message handlers are cleared once the last plugin instance is gone (process-global, shared by all instances)
 - The tracing subscriber's reload handle persists (process-global, safe)
 
 ⚠️ **Known limitations:**
@@ -477,7 +477,7 @@ The framework uses these globals (you don't need to manage them):
 
 1. **HANDLE_MANAGER** - Stores active plugin handles (managed by framework)
 2. **CALLBACK_MANAGER** - Manages FFI log callbacks (managed by framework)
-3. **BINARY_HANDLERS** - Thread-local binary handlers (cleared on shutdown)
+3. **BINARY_HANDLERS** - Binary handlers shared by all plugin instances (cleared when the last instance is gone)
 4. **ReloadHandle** - Tracing subscriber reload handle (persists across reloads)
 
 ## Resource Cleanup

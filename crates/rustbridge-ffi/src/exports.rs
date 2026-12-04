@@ -8,6 +8,7 @@ use crate::handle::{PluginHandle, PluginHandleManager};
 use crate::panic_guard::{catch_panic, catch_panic_or};
 use dashmap::DashMap;
 use once_cell::sync::OnceCell;
+use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{LogCallback, LogCallbackManager};
 use rustbridge_transport::ResponseEnvelope;
@@ -273,9 +274,6 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
         }
     };
 
-    // Clear binary handlers for this thread to avoid stale handlers on reload
-    clear_binary_handlers();
-
     // Unregister plugin from callback manager (decrements ref count)
     // The callback will only be cleared when the last plugin shuts down.
     // This allows multiple plugins to coexist and share the same callback.
@@ -380,7 +378,8 @@ pub type BinaryMessageHandler =
 ///
 /// This uses a thread-safe DashMap so handlers registered from the Tokio
 /// worker thread are visible when plugin_call_raw is called from the host
-/// language thread.
+/// language thread. It is shared by every plugin instance in the process and
+/// cleared when the last one goes away (see [`BinaryHandlerClaim`]).
 static BINARY_HANDLERS: OnceCell<DashMap<u32, BinaryMessageHandler>> = OnceCell::new();
 
 /// Get the binary handlers registry, initializing if needed
@@ -396,12 +395,33 @@ pub fn register_binary_handler(message_id: u32, handler: BinaryMessageHandler) {
     binary_handlers().insert(message_id, handler);
 }
 
-/// Clear all binary message handlers
+/// Number of live [`BinaryHandlerClaim`]s
+static BINARY_HANDLER_CLAIMS: Mutex<usize> = Mutex::new(0);
+
+/// A plugin instance's claim on the shared binary handler registry
 ///
-/// This should be called during plugin shutdown to ensure handlers
-/// don't persist across plugin reload cycles.
-pub(crate) fn clear_binary_handlers() {
-    binary_handlers().clear();
+/// Each `PluginHandle` holds one from before `on_start` runs until it is
+/// dropped. Dropping the last claim clears the registry, so handlers don't
+/// persist across plugin reload cycles.
+pub(crate) struct BinaryHandlerClaim(());
+
+impl BinaryHandlerClaim {
+    pub(crate) fn new() -> Self {
+        *BINARY_HANDLER_CLAIMS.lock() += 1;
+        Self(())
+    }
+}
+
+impl Drop for BinaryHandlerClaim {
+    fn drop(&mut self) {
+        // Clear under the lock: an instance starting on another thread either
+        // holds its claim already or registers its handlers after the clear.
+        let mut claims = BINARY_HANDLER_CLAIMS.lock();
+        *claims -= 1;
+        if *claims == 0 {
+            binary_handlers().clear();
+        }
+    }
 }
 
 /// Make a synchronous binary call to the plugin

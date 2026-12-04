@@ -492,7 +492,7 @@ The framework uses the following global state:
 
 1. **HANDLE_MANAGER** (`OnceCell<PluginHandleManager>`) - Stores active plugin handles in a DashMap
 2. **CALLBACK_MANAGER** (`OnceCell<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
-3. **BINARY_HANDLERS** (`thread_local! HashMap`) - Stores binary message handlers per thread
+3. **BINARY_HANDLERS** (`OnceCell<DashMap>`) - Stores binary message handlers, shared by all plugin instances
 4. **ReloadHandle** - Tracing subscriber filter reload handle
 
 ### Reload Safety Guarantees
@@ -500,12 +500,8 @@ The framework uses the following global state:
 **Automatic cleanup on shutdown:**
 - Plugin handles are removed from HANDLE_MANAGER when `plugin_shutdown()` is called
 - Log callback is cleared when the last plugin unregisters (ref count reaches 0)
-- Binary handlers are cleared on shutdown to prevent stale handlers
+- Binary handlers are cleared when the last plugin instance is gone, to prevent stale handlers
 - Reload handle persists across reloads (logging only initializes once per process)
-
-**Thread-local state:**
-- Binary handlers are cleared per-thread on shutdown
-- Each thread maintains its own handler registry
 
 ### Safe Global State Patterns for Plugin Authors
 

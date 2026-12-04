@@ -1,5 +1,6 @@
 //! Plugin handle management
 
+use crate::exports::BinaryHandlerClaim;
 use dashmap::DashMap;
 use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
@@ -74,6 +75,8 @@ pub struct PluginHandle {
     request_limiter: Option<Arc<tokio::sync::Semaphore>>,
     /// Counter for requests rejected due to concurrency limit
     rejected_requests: AtomicU64,
+    /// Keeps the shared binary handlers registered while this instance exists
+    _binary_handlers: BinaryHandlerClaim,
 }
 
 impl PluginHandle {
@@ -111,6 +114,7 @@ impl PluginHandle {
             id: RwLock::new(None),
             request_limiter,
             rejected_requests: AtomicU64::new(0),
+            _binary_handlers: BinaryHandlerClaim::new(),
         })
     }
 
