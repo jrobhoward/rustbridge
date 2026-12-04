@@ -1,90 +1,13 @@
 //! rustbridge-macros - Procedural macros for rustbridge plugins
 //!
 //! This crate provides:
-//! - `#[rustbridge_plugin]` - Mark a struct as a plugin implementation
-//! - `#[rustbridge_handler]` - Mark a method as a message handler
 //! - `#[derive(Message)]` - Derive message traits for request/response types
 //! - `rustbridge_entry!` - Generate the FFI entry point
 
 use darling::FromDeriveInput;
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{DeriveInput, ItemFn, parse_macro_input};
-
-/// Attribute for marking a struct as a rustbridge plugin
-///
-/// This generates the necessary boilerplate for implementing the Plugin trait
-/// and dispatching messages to handler methods.
-///
-/// # Example
-///
-/// ```ignore
-/// use rustbridge_macros::rustbridge_plugin;
-///
-/// #[rustbridge_plugin]
-/// struct MyPlugin {
-///     // plugin state
-/// }
-///
-/// impl MyPlugin {
-///     #[rustbridge_handler("user.create")]
-///     fn create_user(&self, req: CreateUserRequest) -> Result<CreateUserResponse, PluginError> {
-///         // handler implementation
-///     }
-/// }
-/// ```
-#[proc_macro_attribute]
-pub fn rustbridge_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(item as DeriveInput);
-    let name = &input.ident;
-
-    let expanded = quote! {
-        #input
-
-        impl #name {
-            /// Create a new plugin instance
-            pub fn new() -> Self {
-                Self::default()
-            }
-        }
-    };
-
-    TokenStream::from(expanded)
-}
-
-/// Attribute for marking a method as a message handler
-///
-/// The handler will be invoked when a message with the matching type tag is received.
-///
-/// # Example
-///
-/// ```ignore
-/// #[rustbridge_handler("user.create")]
-/// fn create_user(&self, req: CreateUserRequest) -> Result<CreateUserResponse, PluginError> {
-///     // ...
-/// }
-/// ```
-#[proc_macro_attribute]
-pub fn rustbridge_handler(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let type_tag = parse_macro_input!(attr as syn::LitStr);
-    let input = parse_macro_input!(item as ItemFn);
-
-    let fn_name = &input.sig.ident;
-    let fn_vis = &input.vis;
-    let fn_block = &input.block;
-    let fn_inputs = &input.sig.inputs;
-    let fn_output = &input.sig.output;
-
-    // Generate the handler with metadata
-    let expanded = quote! {
-        #fn_vis fn #fn_name(#fn_inputs) #fn_output {
-            const _TYPE_TAG: &str = #type_tag;
-            #fn_block
-        }
-    };
-
-    TokenStream::from(expanded)
-}
+use syn::{DeriveInput, parse_macro_input};
 
 /// Options for the Message derive macro
 #[derive(Debug, FromDeriveInput)]

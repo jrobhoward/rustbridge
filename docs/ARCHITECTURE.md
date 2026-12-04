@@ -117,7 +117,7 @@ flowchart BT
 | **rustbridge-runtime** | Async execution | `AsyncRuntime`, `AsyncBridge`, `ShutdownSignal` |
 | **rustbridge-logging** | Log forwarding | `init_logging`, `LogCallbackManager` |
 | **rustbridge-ffi** | C ABI exports | `FfiBuffer`, `PluginHandle`, `RbString`, `RbBytes`, FFI functions |
-| **rustbridge-macros** | Code generation | `#[rustbridge_plugin]`, `#[derive(Message)]`, `rustbridge_entry!` |
+| **rustbridge-macros** | Code generation | `#[derive(Message)]`, `rustbridge_entry!` |
 | **rustbridge-cli** | Build tooling | `new`, `bundle create/inspect/extract`, `keygen`, `generate-header` |
 | **rustbridge-bundle** | Bundle handling | `BundleBuilder`, `BundleLoader`, `Manifest`, minisign verification |
 | **rustbridge-consumer** | Rust consumer | `NativePluginLoader`, `NativePlugin`, bundle loading for Rust hosts |

@@ -88,7 +88,7 @@ pub use rustbridge_core::{
 };
 
 // Re-export macros
-pub use rustbridge_macros::{Message, rustbridge_entry, rustbridge_handler, rustbridge_plugin};
+pub use rustbridge_macros::{Message, rustbridge_entry};
 
 // Re-export FFI types
 pub use rustbridge_ffi::{FfiBuffer, PluginHandle, register_binary_handler};
@@ -125,7 +125,7 @@ pub mod __private {
 /// - Core traits: `Plugin`, `PluginFactory`
 /// - Core types: `PluginConfig`, `PluginContext`, `PluginError`, `PluginResult`
 /// - Lifecycle: `LifecycleState`, `LogLevel`
-/// - Macros: `Message`, `rustbridge_entry!`, `rustbridge_plugin`, `rustbridge_handler`
+/// - Macros: `Message`, `rustbridge_entry!`
 /// - Common deps: `async_trait`, `Serialize`, `Deserialize`
 pub mod prelude {
     // Core traits and types
@@ -135,7 +135,7 @@ pub mod prelude {
     };
 
     // Macros
-    pub use rustbridge_macros::{Message, rustbridge_entry, rustbridge_handler, rustbridge_plugin};
+    pub use rustbridge_macros::{Message, rustbridge_entry};
 
     // Serde derives (commonly needed for message types)
     pub use serde::{Deserialize, Serialize};
