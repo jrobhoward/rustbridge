@@ -31,7 +31,8 @@ pub type FfiPluginHandle = *mut c_void;
 /// Handle to the initialized plugin, or null on failure
 ///
 /// # Safety
-/// - `plugin_ptr` must be a valid pointer from `plugin_create`
+/// - `plugin_ptr` must be a valid pointer from `plugin_create`. This call takes ownership of
+///   it, even on failure, so it must not be used again
 /// - `config_json` must be valid for `config_len` bytes if not null
 /// - The log callback must remain valid for the lifetime of the plugin
 #[unsafe(no_mangle)]
@@ -63,6 +64,11 @@ unsafe fn plugin_init_impl(
         return ptr::null_mut();
     }
 
+    // Take ownership of the plugin, so that every early return drops it
+    // SAFETY: caller guarantees plugin_ptr is from plugin_create
+    let plugin: Box<Box<dyn rustbridge_core::Plugin>> =
+        unsafe { Box::from_raw(plugin_ptr as *mut Box<dyn rustbridge_core::Plugin>) };
+
     // Parse configuration FIRST (before initializing logging)
     let config = if config_json.is_null() || config_len == 0 {
         PluginConfig::default()
@@ -79,8 +85,8 @@ unsafe fn plugin_init_impl(
         }
     };
 
-    // Register plugin with callback manager (increments ref count)
-    LogCallbackManager::global().register_plugin(log_callback);
+    // Register plugin with callback manager, until init fails or the plugin shuts down
+    let log_registration = LogRegistration::new(log_callback);
 
     // Set the log level from config BEFORE initializing logging
     LogCallbackManager::global().set_level(config.log_level);
@@ -90,11 +96,6 @@ unsafe fn plugin_init_impl(
 
     // Install panic hook to log panics via FFI callback
     crate::panic_guard::install_panic_hook();
-
-    // Take ownership of the plugin
-    // SAFETY: caller guarantees plugin_ptr is from plugin_create
-    let plugin: Box<Box<dyn rustbridge_core::Plugin>> =
-        unsafe { Box::from_raw(plugin_ptr as *mut Box<dyn rustbridge_core::Plugin>) };
 
     // Create the handle
     let handle = match PluginHandle::new(*plugin, config) {
@@ -119,7 +120,39 @@ unsafe fn plugin_init_impl(
         h.set_id(id);
     }
 
+    log_registration.keep_until_shutdown();
+
     id as FfiPluginHandle
+}
+
+/// A plugin instance's registration with the log callback manager
+///
+/// Dropping it removes the host's log callback. The host may free the callback
+/// as soon as a failed `plugin_init` or any `plugin_shutdown` returns, so this
+/// must also happen when they return early or panic.
+struct LogRegistration(());
+
+impl LogRegistration {
+    fn new(log_callback: Option<LogCallback>) -> Self {
+        LogCallbackManager::global().register_plugin(log_callback);
+        Self(())
+    }
+
+    /// Leave the plugin registered; `plugin_shutdown` calls `resume` to end it
+    fn keep_until_shutdown(self) {
+        std::mem::forget(self);
+    }
+
+    /// Take back the registration of a plugin that is shutting down
+    fn resume() -> Self {
+        Self(())
+    }
+}
+
+impl Drop for LogRegistration {
+    fn drop(&mut self) {
+        LogCallbackManager::global().unregister_plugin();
+    }
 }
 
 /// Make a synchronous call to the plugin
@@ -265,21 +298,17 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
         None => return false,
     };
 
+    // Unregister from the callback manager on return, even if on_stop panics
+    let _log_registration = LogRegistration::resume();
+
     // Shutdown with default timeout
-    let result = match plugin_handle.shutdown(5000) {
+    match plugin_handle.shutdown(5000) {
         Ok(()) => true,
         Err(e) => {
             tracing::error!("Shutdown error: {}", e);
             false
         }
-    };
-
-    // Unregister plugin from callback manager (decrements ref count)
-    // The callback will only be cleared when the last plugin shuts down.
-    // This allows multiple plugins to coexist and share the same callback.
-    LogCallbackManager::global().unregister_plugin();
-
-    result
+    }
 }
 
 /// Set the log level for a plugin

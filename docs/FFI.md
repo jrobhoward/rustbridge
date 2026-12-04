@@ -142,7 +142,7 @@ FfiPluginHandle plugin_init(
 Initializes the plugin with configuration and starts its lifecycle.
 
 **Parameters:**
-- `plugin_ptr`: Plugin instance from `plugin_create`
+- `plugin_ptr`: Plugin instance from `plugin_create`. `plugin_init` takes ownership of it, even on failure: do not use it again
 - `config_json`: UTF-8 encoded JSON configuration, or `NULL` for defaults
 - `config_len`: Length of `config_json` in bytes
 - `log_callback`: Function to receive log messages, or `NULL`

@@ -499,7 +499,7 @@ The framework uses the following global state:
 
 **Automatic cleanup on shutdown:**
 - Plugin handles are removed from HANDLE_MANAGER when `plugin_shutdown()` is called
-- Log callback is cleared when the last plugin unregisters (ref count reaches 0)
+- Log callback is cleared whenever a plugin shuts down or fails to start, because the host may free it afterwards
 - Binary handlers are cleared when the last plugin instance is gone, to prevent stale handlers
 - Reload handle persists across reloads (logging only initializes once per process)
 
