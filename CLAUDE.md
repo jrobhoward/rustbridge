@@ -318,6 +318,8 @@ A hit does not mean the code is exploitable (the Go module imports only `blake2b
 
 The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/`, and every suite runs them (Erlang uses the Rust verifier).
 
+Also check when support ends for the version lines we are on, not only for advisories. Jackson is in the public Java/Kotlin API, so moving to its next major version needs a major release of ours: plan for it before support ends ([Jackson releases](https://github.com/FasterXML/jackson/wiki/Jackson-Releases)).
+
 ### 3. Runtime and toolchain floors
 
 Check each floor in the Version Requirements table against the vendor's support page, and check CI tests the currently supported releases:
@@ -353,6 +355,8 @@ Dated facts, to be re-verified rather than trusted:
 - Out of support: .NET 8 (since 2026-11-10), Python 3.10 (since 2026-10). Supported Go: 1.26, 1.27. Supported OTP: 27, 28, 29 (27 drops when OTP 30 ships, expected mid-2027). Java 21 still vendor-supported; current LTS is 25.
 - GitHub's Intel macOS runners are being wound down (macOS 15 image retires Fall 2027); `darwin-x86_64` has no CI coverage.
 - `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `dashmap` 7 was a release candidate; `async-trait` was still required for `dyn` async traits.
+- Jackson 3.1 is an LTS line, supported until at least February 2028.
+- `parking_lot` 0.13 needs Rust 1.95, and was left for when `dashmap` 7 is out.
 - Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04; not yet in the spec or the Rust crates.
 
 ## Documentation
@@ -370,3 +374,5 @@ Dated facts, to be re-verified rather than trusted:
 - [docs/ERROR_HANDLING.md](./docs/ERROR_HANDLING.md) - Error types and FFI error codes
 - [docs/DEBUGGING.md](./docs/DEBUGGING.md) - Debugging techniques
 - [docs/VERSIONING.md](./docs/VERSIONING.md) - Versioning policy and release process
+- [docs/UPGRADING.md](./docs/UPGRADING.md) - Moving from 1.x or 2.x to 3.0
+- [docs/ROADMAP.md](./docs/ROADMAP.md) - Ideas for later, including work left out of past maintenance passes

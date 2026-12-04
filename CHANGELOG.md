@@ -10,9 +10,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
-### Upgrading from 2.x
-- **Plugins**: change `rustbridge = "2.0"` to `"3.0"` and rebuild. Most plugins need no other change. The C ABI has not changed, so plugins built with 2.x still load in the new host packages, and new plugins in the old ones
-- **Hosts that load signed bundles**: pass the publisher's public key, or turn verification off. See the changes to bundle loading below
+See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins and applications.
 
 ### Breaking
 - **Rust**: These enums are now `#[non_exhaustive]`, so a `match` on them needs a wildcard arm: `PluginError`, `LifecycleState`, `LogLevel`, `CodecError`, `ResponseStatus` and `rustbridge_bundle::Platform`

@@ -6,9 +6,9 @@ This directory contains the technical documentation for rustbridge.
 
 | Document | Description |
 |----------|-------------|
-| [RELEASE_NOTES_1.0.md](./RELEASE_NOTES_1.0.md) | 1.0 release notes and feature overview |
 | [GETTING_STARTED.md](./GETTING_STARTED.md) | Quick start guide for new users |
 | [INSTALL.md](./INSTALL.md) | Installation instructions |
+| [UPGRADING.md](./UPGRADING.md) | Moving from 1.x or 2.x to 3.0 |
 | [CLI.md](./CLI.md) | CLI reference (`new`, `pack`, `promote`, `bundle`, `keygen`, `generate-header`) |
 | [creating-plugins/](./creating-plugins/README.md) | Guide to creating your first plugin |
 | [using-plugins/](./using-plugins/README.md) | Loading and using plugins from host languages |
@@ -32,6 +32,7 @@ This directory contains the technical documentation for rustbridge.
 | [ERROR_HANDLING.md](./ERROR_HANDLING.md) | Error types, codes, and handling patterns |
 | [DEBUGGING.md](./DEBUGGING.md) | Debugging techniques across FFI |
 | [BENCHMARK_RESULTS.md](./BENCHMARK_RESULTS.md) | Performance benchmarks |
+| [ROADMAP.md](./ROADMAP.md) | Ideas for later |
 
 ## Testing
 

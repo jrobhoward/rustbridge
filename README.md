@@ -88,18 +88,11 @@ rustbridge handles the messy bits. You get:
 
 ## Project Status
 
-Components planned for a 1.0 release:
+rustbridge is stable and in maintenance. I plan to update it two or three times a year, and sooner for security advisories or GitHub issues that need it.
 
-| Component         | Status      |
-|-------------------|-------------|
-| JSON Transport    | Stable      |
-| Plugin Lifecycle  | Stable      |
-| Bundle Format     | Stable      |
-| Java FFM Bindings | Stable      |
-| C# Bindings       | Stable      |
-| Python Bindings   | Stable      |
-| Binary Transport  | Stable      |
-| Documentation     | Stable      |
+- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 1.x or 2.x to 3.0
+- [Roadmap](https://github.com/jrobhoward/rustbridge/blob/main/docs/ROADMAP.md) — Ideas for later
+- [Support policy](https://github.com/jrobhoward/rustbridge/blob/main/docs/VERSIONING.md#support-policy) — Which versions get fixes
 
 ## The .rbp Bundle
 
