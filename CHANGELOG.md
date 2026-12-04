@@ -51,6 +51,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: Shutting down a plugin now waits up to 5 seconds for log callbacks that are still running. Previously a plugin could call the host's log callback after the host had freed it, if another thread was logging during shutdown
 - **Python**: Log callbacks no longer read past the end of the message in the plugin's memory. Messages containing a NUL character are no longer cut off
 - **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
 - **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected

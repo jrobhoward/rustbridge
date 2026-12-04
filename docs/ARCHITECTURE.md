@@ -815,19 +815,7 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 ### Callback Safety
 
-Log callbacks are cleared on plugin unregister to prevent use-after-free:
-
-```rust
-impl LogCallbackManager {
-    pub fn unregister_plugin(&self) {
-        let mut guard = self.inner.lock();
-        guard.ref_count -= 1;
-        if guard.ref_count == 0 {
-            guard.callback = None;  // Prevent dangling pointer
-        }
-    }
-}
-```
+The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown removes the callback, then waits up to 5 seconds for calls to it that are still running.
 
 ## Security Considerations
 
