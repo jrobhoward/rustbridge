@@ -88,6 +88,27 @@ Each language ecosystem is versioned independently. There is no lock-step versio
 
 See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full policy.
 
+## API Stability (avoiding major version bumps)
+
+A major version is expensive here: it ripples through docs, tutorials, CLI templates and up to six registries. Rust 2.0.0 was forced by a dependency (`zip`) whose error type had leaked into the public API. Treat every change as "could this force a major later?" and prefer the design that cannot.
+
+**Rules for public Rust API:**
+- **No third-party types in public signatures.** Wrap foreign errors in an opaque type and expose the original only through `std::error::Error::source` (see `ArchiveError` in `rustbridge-bundle`, `LibraryLoadError` in `rustbridge-consumer`). No public `impl From<ForeignError>`.
+- **Public dependency allow-list:** `serde`, `serde_json`, `tokio` (all 1.x), plus `tracing` 0.1 and `async_trait` 0.1 via the `rustbridge` facade re-exports. Nothing else may appear in a public signature, trait impl or `pub use`. Any other dependency is internal and can cross its own major versions without affecting ours.
+- **New public enums and public-field structs are `#[non_exhaustive]`**, with constructors or `Default` for structs. Exception: `#[repr(C)]` FFI structs, whose layout is the ABI.
+- **Keep the surface small.** Default to `pub(crate)`. Plugin authors depend on the `rustbridge` facade; don't add public items to the sub-crates for convenience.
+- **Don't publish stubs** ("reserved for future use" items): removing them later is breaking.
+- Run `cargo semver-checks` (install with `cargo install cargo-semver-checks`) before any Rust release. Cargo's own public/private dependency checking is still nightly-only.
+
+**Rules for the C ABI and bundle format:**
+- Additive only. New capabilities are new optional symbols that hosts detect by lookup; never change an existing signature or `#[repr(C)]` layout.
+- Bundle changes are new optional manifest fields or new files. Loaders must ignore unknown fields and files.
+
+**Rules for dependencies and runtimes:**
+- A dependency's new major is only our problem if its types are public. Check that first; if they are not, it is a normal update.
+- Raising the MSRV or dropping an out-of-support host runtime (.NET, Python, Java, Go, OTP) should not need a major on its own. Propose it as a minor release and confirm with the maintainer.
+- When a breaking change is truly unavoidable, batch every other pending breaking change into the same major rather than spending two.
+
 ## Architecture Overview
 
 ```
@@ -242,6 +263,95 @@ cargo run
 ```
 
 See [docs/TESTING_RUST_CONSUMER.md](./docs/TESTING_RUST_CONSUMER.md) for Rust consumer testing conventions.
+
+## Periodic Maintenance
+
+The project is in maintenance mode: fixes, hardening and dependency upkeep across **all six ecosystems**, not new features (unless a GitHub issue justifies one). A maintenance pass covers the questions below. Report findings before changing anything, and do experiments in a scratch clone, not the working tree.
+
+### 1. Rust
+
+```bash
+cargo deny check                                           # advisories, licences, sources
+(cd rustbridge-erlang/port-driver && cargo deny check advisories)   # outside the workspace: not covered above
+cargo info <crate>                                         # prints "version: X (latest Y)" — shows new majors
+cargo clippy --workspace --all-targets --all-features      # current stable
+cargo +nightly clippy --workspace --all-targets            # lints that will reach stable in ~12 weeks
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo +1.93.1 check --workspace --all-targets              # MSRV (keep in sync with Cargo.toml and ci.yml)
+cargo semver-checks                                        # before a release
+cargo publish --workspace --dry-run                        # packaging check; uploads nothing
+```
+
+Things that have misled before:
+- `cargo outdated --root-deps-only` reported "all up to date" while new majors of `sha2` and `parking_lot` existed. Use `cargo info`.
+- Some cargo commands rewrite `Cargo.lock`. Run `git status` afterwards and restore it if the change was not intended.
+- To trial extra lints, pass them all in one run with `--message-format=json` and a fresh `CARGO_TARGET_DIR`, and count by lint code. Don't combine with `-A warnings` (it silences everything) and don't trust a cached run.
+- Clippy and `cargo deny` do not catch allocation-layout or aliasing bugs in FFI code. Use Miri (`rustup +nightly component add miri`) on the `rustbridge-ffi` buffer/binary-type tests, or an allocator-probe test.
+
+### 2. Host-language dependencies
+
+None of the five host packages is covered by `cargo deny`. Their pinned dependencies live in:
+
+| Ecosystem | Where the pins are |
+|-----------|--------------------|
+| Java/Kotlin | `rustbridge-java/build.gradle.kts`, `rustbridge-java/*/build.gradle.kts`, `gradle/wrapper/gradle-wrapper.properties` |
+| C# | `rustbridge-csharp/*/*.csproj` (`PackageReference`, `TargetFramework`) |
+| Python | `rustbridge-python/pyproject.toml` (`dependencies`, `requires-python`, classifiers, ruff target) |
+| Go | `rustbridge-go/go.mod` (`go` directive, `require`) |
+| Erlang | `rustbridge-erlang/rebar.config` (no hex deps), `port-driver/Cargo.lock` |
+| CLI templates | `crates/rustbridge-cli/templates/*` (pin published host-package versions) |
+
+Check each pinned version against the OSV database (public package names only):
+
+```bash
+curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
+  {"package":{"ecosystem":"Maven","name":"com.fasterxml.jackson.core:jackson-databind"},"version":"<pinned>"},
+  {"package":{"ecosystem":"NuGet","name":"NSec.Cryptography"},"version":"<pinned>"},
+  {"package":{"ecosystem":"PyPI","name":"pynacl"},"version":"<floor>"},
+  {"package":{"ecosystem":"Go","name":"golang.org/x/crypto"},"version":"<pinned>"}]}'
+# then GET https://api.osv.dev/v1/vulns/<id> for summary, affected packages and fixed versions
+```
+
+A hit does not mean the code is exploitable (the Go module imports only `blake2b` from `x/crypto`, for example), but module-level scanners flag every downstream user, so bump anyway. Say which you checked: "flagged" versus "reachable".
+
+The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others.
+
+### 3. Runtime and toolchain floors
+
+Check each floor in the Version Requirements table against the vendor's support page, and check CI tests the currently supported releases:
+
+| Runtime | Support status |
+|---------|----------------|
+| Rust | https://releases.rs/ |
+| Java | https://www.oracle.com/java/technologies/java-se-support-roadmap.html, https://adoptium.net/support/ |
+| .NET | https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core |
+| Python | https://devguide.python.org/versions/ |
+| Go | https://go.dev/doc/devel/release (only the two newest releases are supported) |
+| Erlang/OTP | https://www.erlang.org/downloads (the three newest releases are supported) |
+
+Also check whether Java's FFM API has changed or gained a successor (JEP index: https://openjdk.org/jeps/0) and whether `--illegal-native-access=deny` has become the default (JEP 472).
+
+### 4. CI health
+
+```bash
+gh run list --limit 10                 # is the weekly schedule still firing?
+gh run view <run-id>                   # read the ANNOTATIONS: deprecation warnings appear only here
+gh workflow list --all
+```
+
+GitHub disables scheduled workflows after 60 days without repository activity, and moves `*-latest` runner labels to new OS images without notice. Check the action major versions in `.github/workflows/ci.yml` against each action's latest release.
+
+### 5. Signing
+
+Check the `minisign` and `minisign-verify` crates for new releases and read the tag diff (upstream publishes no changelog). A format change would have to be mirrored in all six verifiers.
+
+### Snapshot from the last review (2026-12-04)
+
+Dated facts, to be re-verified rather than trusted:
+- Out of support: .NET 8 (since 2026-11-10), Python 3.10 (since 2026-10). Supported Go: 1.26, 1.27. Supported OTP: 27, 28, 29 (27 drops when OTP 30 ships, expected mid-2027). Java 21 still vendor-supported; current LTS is 25.
+- GitHub's Intel macOS runners are being wound down (macOS 15 image retires Fall 2027); `darwin-x86_64` has no CI coverage.
+- `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `dashmap` 7 was a release candidate; `async-trait` was still required for `dyn` async traits.
+- Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04; not yet in the spec or the Rust crates.
 
 ## Documentation
 
