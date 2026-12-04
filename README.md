@@ -5,7 +5,7 @@
 [![Rust](https://img.shields.io/badge/rust-1.93.1%2B-orange.svg)](https://www.rust-lang.org)
 [![Java](https://img.shields.io/badge/java-21%2B-red.svg)](https://openjdk.org)
 [![.NET](https://img.shields.io/badge/.NET-8.0%2B-purple.svg)](https://dotnet.microsoft.com)
-[![Python](https://img.shields.io/badge/python-3.10%2B-green.svg)](https://www.python.org)
+[![Python](https://img.shields.io/badge/python-3.11%2B-green.svg)](https://www.python.org)
 [![Go](https://img.shields.io/badge/go-1.21%2B_(tier--2)-lightblue.svg)](https://go.dev)
 [![Erlang](https://img.shields.io/badge/erlang%2FOTP-27%2B_(tier--2)-lightblue.svg)](https://www.erlang.org)
 [![crates.io](https://img.shields.io/crates/v/rustbridge-cli.svg)](https://crates.io/crates/rustbridge-cli)
@@ -187,7 +187,7 @@ first plugin and call it from Java
 | Java     | 21+       | [docs/using-plugins/JAVA_FFM.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/JAVA_FFM.md) |
 | Kotlin   | 2.0+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
 | C#       | .NET 8.0+ | [docs/using-plugins/CSHARP.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/CSHARP.md)     |
-| Python   | 3.10+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
+| Python   | 3.11+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
 | Rust     | 1.93.1+   | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
 | Go       | 1.21+     | [docs/using-plugins/GO.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/GO.md) (Tier 2)    |
 | Erlang   | OTP 27+   | [docs/using-plugins/ERLANG.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/ERLANG.md) (Tier 2) |

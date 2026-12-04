@@ -123,7 +123,7 @@ cargo build -p hello-plugin --release
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.11+
 - PyNaCl (for Ed25519 signature verification)
 
 ## License

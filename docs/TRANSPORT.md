@@ -308,7 +308,6 @@ var response = plugin.CallRaw(MSG_ECHO, ref request, 268);
 from ctypes import Structure, c_uint8, c_uint32, c_char, sizeof
 
 class EchoRequestRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -317,7 +316,6 @@ class EchoRequestRaw(Structure):
     ]
 
 class EchoResponseRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),

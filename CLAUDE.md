@@ -59,7 +59,7 @@ python -m pytest tests/test_log_level.py::test_log_level___debug___has_correct_v
 | Rust | 1.93.1 (Edition 2024) |
 | Java | 21+ (22+ recommended) |
 | .NET | 8.0+ |
-| Python | 3.10+ |
+| Python | 3.11+ |
 | Go | 1.21+ |
 | Erlang/OTP | 27+ |
 

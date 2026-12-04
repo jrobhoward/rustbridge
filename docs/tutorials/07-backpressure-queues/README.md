@@ -240,7 +240,7 @@ Before starting this chapter:
 - **Completed the [Getting Started Guide](../../GETTING_STARTED.md)** (understanding plugin structure and message types)
 - **Language-specific setup**:
   - C#: .NET 8.0+
-  - Python: Python 3.10+
+  - Python: Python 3.11+
 
 ## Key Concepts
 

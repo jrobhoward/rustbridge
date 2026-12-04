@@ -166,7 +166,6 @@ class NativePlugin:
             from ctypes import Structure, c_uint8, c_uint32
 
             class SmallRequest(Structure):
-                _pack_ = 1
                 _fields_ = [
                     ("version", c_uint8),
                     ("_reserved", c_uint8 * 3),
@@ -176,7 +175,6 @@ class NativePlugin:
                 ]
 
             class SmallResponse(Structure):
-                _pack_ = 1
                 _fields_ = [
                     ("version", c_uint8),
                     ("_reserved", c_uint8 * 3),

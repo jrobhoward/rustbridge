@@ -219,6 +219,43 @@ jobs:
       - name: Run clippy without the "sign" feature
         run: cargo clippy -p rustbridge-bundle -- -D warnings
 
+  # The `validate` job runs the Python tests on one version; this runs them on
+  # every supported one. The "t" version is free-threaded: log callbacks run in
+  # parallel there, without a global lock.
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15', '3.15t']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: python
+
+      - name: Build the test plugin
+        run: cargo build --release -p hello-plugin
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run Python tests
+        working-directory: rustbridge-python
+        run: |
+          pip install -e ".[dev]"
+          python -m pytest tests/ --benchmark-disable
+
   # Check for dependency issues and security advisories
   security:
     name: Security Audit

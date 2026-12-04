@@ -601,7 +601,7 @@ Before starting this chapter:
   - Java FFM: JDK 21+ (22+ recommended)
   - Kotlin: JDK 21+ (22+ recommended)
   - C#: .NET 8.0+
-  - Python: Python 3.10+
+  - Python: Python 3.11+
 
 ## Key Concepts
 

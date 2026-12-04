@@ -31,6 +31,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Erlang**: `start_link_bundle` now verifies signatures by default, and always takes an options map: use `start_link_bundle(Path, Config, Opts)` or `start_link_bundle(Name, Path, Config, Opts)`. To load a bundle without verifying it, pass `#{verify_signatures => false}`
 - **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 - **Java/Kotlin**: `rustbridge-kotlin` needs Kotlin 2.3 or later (was 2.2)
+- **Python**: Python 3.11 or later is required. Python 3.10 is out of support
 
 ### Changed
 - **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
@@ -43,6 +44,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 
 ### Fixed
+- **Python**: Log callbacks no longer read past the end of the message in the plugin's memory. Messages containing a NUL character are no longer cut off
 - **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
 - **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected
 - **Rust**: Plugins loaded with `rustbridge-consumer` from different library files, or from bundles, each keep their own log callback. Previously the callback of the last plugin loaded received the messages of all of them, including plugins loaded without one. A callback that panics no longer aborts the process

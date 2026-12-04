@@ -18,11 +18,9 @@ Example:
     from ctypes import Structure, c_uint8, c_uint32
 
     class MyRequest(Structure):
-        _pack_ = 1
         _fields_ = [("version", c_uint8), ("data", c_uint8 * 64)]
 
     class MyResponse(Structure):
-        _pack_ = 1
         _fields_ = [("result", c_uint32)]
 
     response = plugin.call_raw(1, MyRequest(...), MyResponse)

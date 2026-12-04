@@ -266,7 +266,7 @@ rustbridge new my-plugin --all              # Rust + all consumers
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
 | csharp    | C# consumer                       | .NET 8.0+    |
-| python    | Python consumer                   | Python 3.10+ |
+| python    | Python consumer                   | Python 3.11+ |
 
 ---
 

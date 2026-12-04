@@ -1,6 +1,16 @@
 """ctypes structures for FFI interop."""
 
-from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_size_t, c_uint8, c_uint32, c_uint64
+from ctypes import (
+    CFUNCTYPE,
+    POINTER,
+    Structure,
+    c_char_p,
+    c_size_t,
+    c_uint8,
+    c_uint32,
+    c_uint64,
+    c_void_p,
+)
 
 
 class FfiBuffer(Structure):
@@ -109,5 +119,6 @@ class RbResponse(Structure):
 
 
 # Log callback function type
-# void (*)(uint8_t level, const char* target, const char* message, size_t message_len)
-LogCallbackFnType = CFUNCTYPE(None, c_uint8, c_char_p, c_char_p, c_size_t)
+# void (*)(uint8_t level, const char* target, const uint8_t* message, size_t message_len)
+# The message is not null-terminated, so it must not be c_char_p
+LogCallbackFnType = CFUNCTYPE(None, c_uint8, c_char_p, c_void_p, c_size_t)

@@ -192,7 +192,7 @@ Go uses CGo with dlopen/dlsym for direct in-process FFI calls. CGo overhead (~10
 
 **Note:** Go's CGo boundary adds ~100 ns overhead per call compared to pure C FFI. The 11 allocations per JSON call come from string conversions, response envelope parsing, and Go heap copies. Binary transport reduces this to 2 allocations (response buffer copy + slice header).
 
-### Python (3.10+)
+### Python (3.11+)
 
 Python has the highest latency due to interpreter overhead, but remains practical for many use cases.
 
@@ -314,7 +314,7 @@ Go's concurrent performance scales well with goroutines — concurrent throughpu
 | Maximum performance | C# (.NET 8+) | Lowest latency, excellent ARM support |
 | Enterprise/Server | Java FFM (JDK 22+) | Mature ecosystem, good performance |
 | Systems/Infrastructure | Go 1.21+ | Low latency, excellent concurrency, single binary deployment |
-| Scripting/Automation | Python 3.10+ | Rapid development, adequate performance |
+| Scripting/Automation | Python 3.11+ | Rapid development, adequate performance |
 | Fault-tolerant/Telecom | Erlang/OTP 27+ | Crash isolation, supervisor trees, hot code loading |
 | Cross-platform desktop | C# or Java | Both have excellent cross-platform support |
 

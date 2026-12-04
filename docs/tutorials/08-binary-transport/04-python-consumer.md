@@ -96,7 +96,6 @@ class ThumbnailRequestHeader(Structure):
       Total: 24 bytes
     """
 
-    _pack_ = 1  # No padding
     _fields_ = [
         ("version", c_uint8),
         ("_reserved0", c_uint8),
@@ -149,7 +148,6 @@ class ThumbnailResponseHeader(Structure):
       Total: 20 bytes
     """
 
-    _pack_ = 1  # No padding
     _fields_ = [
         ("version", c_uint8),
         ("_reserved0", c_uint8),
@@ -619,7 +617,6 @@ Python's `ctypes.Structure` maps directly to C/Rust structs:
 
 ```python
 class ThumbnailRequestHeader(Structure):
-    _pack_ = 1  # No padding, matches #[repr(C)]
     _fields_ = [
         ("version", c_uint8),
         ("_reserved0", c_uint8),
@@ -631,7 +628,7 @@ class ThumbnailRequestHeader(Structure):
 ```
 
 Key points:
-- `_pack_ = 1` disables padding (like `#[repr(C, packed)]`)
+- `Structure` uses the same layout as `#[repr(C)]`, so don't set `_pack_`
 - Field types match Rust: `c_uint8` = `u8`, `c_uint32` = `u32`
 - Use `sizeof()` to verify struct size
 

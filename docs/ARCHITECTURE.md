@@ -60,7 +60,7 @@ flowchart TB
 | Rust | 1.93.1 (Edition 2024) |
 | Java (FFM) | 21+ (22+ recommended) |
 | .NET | 8.0+ |
-| Python | 3.10+ |
+| Python | 3.11+ |
 | Go | 1.21+ (Tier 2) |
 | Erlang/OTP | 27+ (Tier 2) |
 
@@ -568,7 +568,7 @@ using var plugin = NativePluginLoader.Load("myplugin.dll");
 var response = plugin.Call("echo", "{\"message\": \"hello\"}");
 ```
 
-### Python Integration (3.10+)
+### Python Integration (3.11+)
 
 Uses `ctypes` for FFI:
 
