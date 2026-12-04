@@ -42,7 +42,7 @@ Rust Plugin Error → FFI Boundary → Java/Kotlin Exception
 All plugin operations return `PluginResult<T>`, which is an alias for `Result<T, PluginError>`:
 
 ```rust
-use rustbridge_core::{PluginError, PluginResult};
+use rustbridge::{PluginError, PluginResult};
 
 async fn handle_request(
     &self,
@@ -691,7 +691,7 @@ Always test error conditions, not just success paths:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustbridge_core::{PluginConfig, PluginContext};
+    use rustbridge::{PluginConfig, PluginContext};
 
     #[tokio::test]
     async fn divide___zero_divisor___returns_error() {

@@ -7,7 +7,6 @@ use parking_lot::RwLock;
 use rustbridge_core::{
     LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
 };
-use rustbridge_logging::LogCallbackManager;
 use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -81,6 +80,7 @@ pub struct PluginHandle {
 
 impl PluginHandle {
     /// Create a new plugin handle
+    #[doc(hidden)]
     pub fn new(plugin: Box<dyn Plugin>, config: PluginConfig) -> PluginResult<Self> {
         // Create runtime configuration from plugin config
         let mut runtime_config = RuntimeConfig::default();
@@ -132,6 +132,7 @@ impl PluginHandle {
     }
 
     /// Start the plugin
+    #[doc(hidden)]
     pub fn start(&self) -> PluginResult<()> {
         // Transition to Starting state
         self.context.transition_to(LifecycleState::Starting)?;
@@ -190,6 +191,7 @@ impl PluginHandle {
     }
 
     /// Shutdown the plugin
+    #[doc(hidden)]
     pub fn shutdown(&self, timeout_ms: u64) -> PluginResult<()> {
         let current_state = self.context.state();
 
@@ -238,13 +240,7 @@ impl PluginHandle {
 
     /// Set the log level
     pub fn set_log_level(&self, level: rustbridge_core::LogLevel) {
-        // Update the log callback manager's level
-        LogCallbackManager::global().set_level(level);
-
-        // Reload the tracing subscriber's filter
-        if let Err(e) = rustbridge_logging::ReloadHandle::global().reload_level(level) {
-            tracing::warn!("Failed to reload tracing filter: {}", e);
-        }
+        rustbridge_logging::set_log_level(level);
     }
 
     /// Mark the plugin as failed
@@ -255,6 +251,7 @@ impl PluginHandle {
     ///
     /// After calling this method, the plugin will reject all further requests.
     /// The host should call plugin_shutdown to clean up resources.
+    #[doc(hidden)]
     pub fn mark_failed(&self) {
         tracing::error!("Marking plugin as failed due to panic or unrecoverable error");
         self.context.set_state(LifecycleState::Failed);

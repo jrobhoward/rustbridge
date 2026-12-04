@@ -1,66 +1,25 @@
-//! Dynamic log level reloading support
+//! Log level changes after logging has been initialized
 
+use crate::callback::LogCallbackManager;
 use once_cell::sync::OnceCell;
-use parking_lot::Mutex;
 use rustbridge_core::LogLevel;
+use tracing_subscriber::Registry;
 use tracing_subscriber::filter::LevelFilter;
-use tracing_subscriber::reload;
+use tracing_subscriber::reload::Handle;
 
-/// Handle for dynamically reloading the log level filter
-pub struct ReloadHandle {
-    handle: Mutex<Option<reload::Handle<LevelFilter, tracing_subscriber::Registry>>>,
-}
+/// The level filter of the subscriber installed by `init_logging`
+pub(crate) static FILTER: OnceCell<Handle<LevelFilter, Registry>> = OnceCell::new();
 
-impl ReloadHandle {
-    /// Create a new reload handle
-    pub fn new() -> Self {
-        Self {
-            handle: Mutex::new(None),
-        }
-    }
+/// Set the log level for every plugin instance in the process
+///
+/// Can be called before or after [`init_logging`](crate::init_logging).
+pub fn set_log_level(level: LogLevel) {
+    LogCallbackManager::global().set_level(level);
 
-    /// Get the global reload handle
-    pub fn global() -> &'static ReloadHandle {
-        static INSTANCE: OnceCell<ReloadHandle> = OnceCell::new();
-        INSTANCE.get_or_init(ReloadHandle::new)
-    }
-
-    /// Set the reload handle (called by [`init_logging`](crate::init_logging)).
-    ///
-    /// Crate-private so `tracing_subscriber`'s types stay out of the public API.
-    pub(crate) fn set_handle(
-        &self,
-        handle: reload::Handle<LevelFilter, tracing_subscriber::Registry>,
-    ) {
-        *self.handle.lock() = Some(handle);
-    }
-
-    /// Reload the filter to use a new log level
-    pub fn reload_level(&self, level: LogLevel) -> Result<(), String> {
-        let guard = self.handle.lock();
-        if let Some(handle) = guard.as_ref() {
-            let filter = convert_level_to_filter(level);
-            handle
-                .reload(filter)
-                .map_err(|e| format!("Failed to reload filter: {}", e))?;
-            Ok(())
-        } else {
-            Err("Reload handle not initialized".to_string())
-        }
-    }
-
-    /// Clear the reload handle
-    ///
-    /// This should be called when the last plugin shuts down to ensure
-    /// the handle doesn't persist across plugin reload cycles.
-    pub fn clear(&self) {
-        *self.handle.lock() = None;
-    }
-}
-
-impl Default for ReloadHandle {
-    fn default() -> Self {
-        Self::new()
+    if let Some(filter) = FILTER.get()
+        && let Err(e) = filter.reload(convert_level_to_filter(level))
+    {
+        tracing::warn!("Failed to reload tracing filter: {}", e);
     }
 }
 

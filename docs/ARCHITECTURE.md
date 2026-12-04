@@ -115,7 +115,7 @@ flowchart BT
 | **rustbridge-core** | Core abstractions | `Plugin`, `PluginFactory`, `LifecycleState`, `PluginError`, `PluginConfig` |
 | **rustbridge-transport** | Serialization | `Codec`, `JsonCodec`, `RequestEnvelope`, `ResponseEnvelope` |
 | **rustbridge-runtime** | Async execution | `AsyncRuntime`, `AsyncBridge`, `ShutdownSignal` |
-| **rustbridge-logging** | Log forwarding | `FfiLoggingLayer`, `LogCallbackManager` |
+| **rustbridge-logging** | Log forwarding | `init_logging`, `LogCallbackManager` |
 | **rustbridge-ffi** | C ABI exports | `FfiBuffer`, `PluginHandle`, `RbString`, `RbBytes`, FFI functions |
 | **rustbridge-macros** | Code generation | `#[rustbridge_plugin]`, `#[derive(Message)]`, `rustbridge_entry!` |
 | **rustbridge-cli** | Build tooling | `new`, `bundle create/inspect/extract`, `keygen`, `generate-header` |
@@ -323,8 +323,6 @@ For high-performance scenarios, rustbridge provides zero-copy binary types:
 |------|-----------|---------|
 | `RbString` | Borrowed | UTF-8 string reference (caller-owned) |
 | `RbBytes` | Borrowed | Binary data reference (caller-owned) |
-| `RbStringOwned` | Rust-owned | UTF-8 string (must free) |
-| `RbBytesOwned` | Rust-owned | Binary data (must free) |
 | `RbResponse` | Rust-owned | Binary response struct |
 
 ### Panic Safety

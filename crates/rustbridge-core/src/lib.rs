@@ -10,7 +10,6 @@ mod config;
 mod error;
 mod lifecycle;
 mod plugin;
-mod request;
 
 pub use config::{PluginConfig, PluginMetadata};
 pub use error::{PluginError, PluginResult};
@@ -18,7 +17,6 @@ pub use lifecycle::LifecycleState;
 #[doc(hidden)]
 pub use plugin::DeferredPlugin;
 pub use plugin::{Plugin, PluginContext, PluginFactory};
-pub use request::{RequestContext, ResponseBuilder};
 
 use serde::{Deserialize, Serialize};
 
@@ -67,7 +65,7 @@ impl std::fmt::Display for LogLevel {
 pub mod prelude {
     pub use crate::{
         LifecycleState, LogLevel, Plugin, PluginConfig, PluginContext, PluginError, PluginFactory,
-        PluginResult, RequestContext, ResponseBuilder,
+        PluginResult,
     };
 }
 

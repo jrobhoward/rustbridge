@@ -493,7 +493,7 @@ The framework uses the following global state:
 1. **HANDLE_MANAGER** (`OnceCell<PluginHandleManager>`) - Stores active plugin handles in a DashMap
 2. **CALLBACK_MANAGER** (`OnceCell<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
 3. **BINARY_HANDLERS** (`OnceCell<DashMap>`) - Stores binary message handlers, shared by all plugin instances
-4. **ReloadHandle** - Tracing subscriber filter reload handle
+4. **FILTER** (`OnceCell`) - Tracing subscriber level filter
 
 ### Reload Safety Guarantees
 

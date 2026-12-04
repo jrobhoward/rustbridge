@@ -1409,9 +1409,7 @@ dependencies = [
 name = "rustbridge-runtime"
 version = "2.0.0"
 dependencies = [
- "parking_lot",
  "rustbridge-core",
- "thiserror",
  "tokio",
  "tracing",
 ]

@@ -101,22 +101,3 @@ fn AsyncBridge___is_shutting_down___initially_false() {
 
     assert!(!bridge.is_shutting_down());
 }
-
-// PendingRequest tests
-
-#[test]
-fn PendingRequest___new___creates_request() {
-    extern "C" fn dummy_callback(
-        _context: *mut std::ffi::c_void,
-        _request_id: u64,
-        _data: *const u8,
-        _len: usize,
-        _error_code: u32,
-    ) {
-    }
-
-    let request = PendingRequest::new(42, dummy_callback, std::ptr::null_mut());
-
-    assert_eq!(request.request_id, 42);
-    assert!(request.cancel_handle.is_none());
-}

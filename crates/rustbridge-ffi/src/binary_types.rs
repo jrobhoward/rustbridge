@@ -8,8 +8,7 @@
 //!
 //! - **RbString**: Borrowed reference, caller owns the memory
 //! - **RbBytes**: Borrowed reference, caller owns the memory
-//! - **RbStringOwned**: Rust-owned string, must be freed via `rb_string_free`
-//! - **RbBytesOwned**: Rust-owned bytes, must be freed via `rb_bytes_free`
+//! - **RbResponse**: Rust-owned response, must be freed via `rb_response_free`
 //!
 //! # Safety
 //!
@@ -219,195 +218,6 @@ impl Default for RbBytes {
 }
 
 // ============================================================================
-// Owned Types (Rust-owned memory, must be freed)
-// ============================================================================
-
-/// FFI-safe owned string
-///
-/// Unlike `RbString`, this type owns its memory and must be freed by calling
-/// `rb_string_free`. This is used for strings returned from Rust to the host.
-///
-/// # Memory Ownership
-///
-/// - Memory is allocated by Rust
-/// - Must be freed by calling `rb_string_free`
-/// - Do NOT free with host language's free()
-#[repr(C)]
-#[derive(Debug)]
-pub struct RbStringOwned {
-    /// Length in bytes (excluding null terminator)
-    pub len: u32,
-    /// Pointer to null-terminated UTF-8 data (Rust-owned)
-    pub data: *mut u8,
-    /// Allocation capacity (for proper deallocation)
-    pub capacity: u32,
-}
-
-impl RbStringOwned {
-    /// Create an empty owned string
-    #[inline]
-    pub fn empty() -> Self {
-        Self {
-            len: 0,
-            data: std::ptr::null_mut(),
-            capacity: 0,
-        }
-    }
-
-    /// Create from a Rust String (takes ownership)
-    ///
-    /// The string will be null-terminated for C compatibility. A string too
-    /// large for the `u32` size fields becomes an empty one.
-    pub fn from_string(mut s: String) -> Self {
-        // Ensure null termination
-        s.push('\0');
-        let len = s.len() - 1; // Exclude null terminator from len
-        let (Ok(len), Ok(capacity)) = (u32::try_from(len), u32::try_from(s.capacity())) else {
-            return Self::empty();
-        };
-        // Take the pointer from the Vec: one from the str would not cover spare capacity
-        let mut s = ManuallyDrop::new(s.into_bytes());
-
-        Self {
-            len,
-            data: s.as_mut_ptr(),
-            capacity,
-        }
-    }
-
-    /// Create from a string slice (copies data)
-    pub fn from_slice(s: &str) -> Self {
-        Self::from_string(s.to_string())
-    }
-
-    /// Convert to borrowed RbString
-    #[inline]
-    pub fn as_borrowed(&self) -> RbString {
-        RbString {
-            len: self.len,
-            data: self.data,
-        }
-    }
-
-    /// Free the owned string
-    ///
-    /// # Safety
-    ///
-    /// - Must only be called once
-    /// - Must only be called on strings created by Rust
-    pub unsafe fn free(&mut self) {
-        if !self.data.is_null() && self.capacity > 0 {
-            // Reconstruct the String and let it drop
-            let _ = unsafe {
-                String::from_raw_parts(self.data, (self.len + 1) as usize, self.capacity as usize)
-            };
-            self.data = std::ptr::null_mut();
-            self.len = 0;
-            self.capacity = 0;
-        }
-    }
-}
-
-// SAFETY: RbStringOwned owns its memory and can be sent across threads
-unsafe impl Send for RbStringOwned {}
-
-impl Default for RbStringOwned {
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
-/// FFI-safe owned byte buffer
-///
-/// Unlike `RbBytes`, this type owns its memory and must be freed by calling
-/// `rb_bytes_free`. This is used for binary data returned from Rust to the host.
-///
-/// # Memory Ownership
-///
-/// - Memory is allocated by Rust
-/// - Must be freed by calling `rb_bytes_free`
-/// - Do NOT free with host language's free()
-#[repr(C)]
-#[derive(Debug)]
-pub struct RbBytesOwned {
-    /// Length in bytes
-    pub len: u32,
-    /// Pointer to binary data (Rust-owned)
-    pub data: *mut u8,
-    /// Allocation capacity (for proper deallocation)
-    pub capacity: u32,
-}
-
-impl RbBytesOwned {
-    /// Create an empty owned byte buffer
-    #[inline]
-    pub fn empty() -> Self {
-        Self {
-            len: 0,
-            data: std::ptr::null_mut(),
-            capacity: 0,
-        }
-    }
-
-    /// Create from a `Vec<u8>` (takes ownership)
-    ///
-    /// A buffer too large for the `u32` size fields becomes an empty one.
-    pub fn from_vec(v: Vec<u8>) -> Self {
-        let (Ok(len), Ok(capacity)) = (u32::try_from(v.len()), u32::try_from(v.capacity())) else {
-            return Self::empty();
-        };
-        let mut v = ManuallyDrop::new(v);
-
-        Self {
-            len,
-            data: v.as_mut_ptr(),
-            capacity,
-        }
-    }
-
-    /// Create from a byte slice (copies data)
-    pub fn from_slice(bytes: &[u8]) -> Self {
-        Self::from_vec(bytes.to_vec())
-    }
-
-    /// Convert to borrowed RbBytes
-    #[inline]
-    pub fn as_borrowed(&self) -> RbBytes {
-        RbBytes {
-            len: self.len,
-            data: self.data,
-        }
-    }
-
-    /// Free the owned bytes
-    ///
-    /// # Safety
-    ///
-    /// - Must only be called once
-    /// - Must only be called on buffers created by Rust
-    pub unsafe fn free(&mut self) {
-        if !self.data.is_null() && self.capacity > 0 {
-            // Reconstruct the Vec and let it drop
-            let _ = unsafe {
-                Vec::from_raw_parts(self.data, self.len as usize, self.capacity as usize)
-            };
-            self.data = std::ptr::null_mut();
-            self.len = 0;
-            self.capacity = 0;
-        }
-    }
-}
-
-// SAFETY: RbBytesOwned owns its memory and can be sent across threads
-unsafe impl Send for RbBytesOwned {}
-
-impl Default for RbBytesOwned {
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
-// ============================================================================
 // FFI Response Buffer for Binary Transport
 // ============================================================================
 
@@ -449,10 +259,8 @@ impl RbResponse {
     /// The payload is a plain byte buffer, so it is not necessarily aligned for
     /// `T`: copy the bytes out, or read them with `ptr::read_unaligned`.
     ///
-    /// # Safety
-    ///
-    /// The type T must be `#[repr(C)]` and safe to transmit across FFI.
-    pub fn success<T: Sized>(value: T) -> Self {
+    /// `T` should be `#[repr(C)]`, so that the host can interpret the bytes.
+    pub fn success<T: Copy>(value: T) -> Self {
         let size = std::mem::size_of::<T>();
         let mut data = Vec::<u8>::with_capacity(size);
 
@@ -535,28 +343,21 @@ impl RbResponse {
         }
     }
 
-    /// Get the response data as a typed reference
+    /// Copy the response struct out
     ///
-    /// Returns `None` for an error response, or if the payload is not aligned
-    /// for `T`. Payloads are byte buffers, so alignment is not guaranteed: use
-    /// `ptr::read_unaligned` on `data` to read a struct reliably.
+    /// Returns `None` for an error response, or if the payload is not the size
+    /// of `T`.
     ///
     /// # Safety
     ///
-    /// - Response must be successful (error_code == 0)
-    /// - Type T must match the type used to create the response
-    /// - T must be `#[repr(C)]`
+    /// The payload must be a valid `T`.
     #[inline]
-    pub unsafe fn as_ref<T: Sized>(&self) -> Option<&T> {
-        if self.is_error() || self.data.is_null() {
+    pub unsafe fn read<T: Copy>(&self) -> Option<T> {
+        if self.is_error() || self.data.is_null() || self.len as usize != size_of::<T>() {
             return None;
         }
-        let data = self.data as *const T;
-        if !data.is_aligned() {
-            return None;
-        }
-        // SAFETY: non-null and aligned; caller guarantees it holds a T
-        Some(unsafe { &*data })
+        // SAFETY: the payload has the size of T, and the caller guarantees it is a valid one
+        Some(unsafe { self.data.cast::<T>().read_unaligned() })
     }
 }
 

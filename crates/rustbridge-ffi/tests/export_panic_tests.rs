@@ -63,16 +63,16 @@ impl tracing::Subscriber for RemoveHandleOnEvent {
     fn exit(&self, _span: &span::Id) {}
 }
 
-// plugin_init is never called in this test binary, so the log filter is not
-// reloadable and plugin_set_log_level logs a warning: that is the event above.
+// The process already has a subscriber when init_logging runs, so the log filter
+// is not in use and plugin_set_log_level logs a warning: that is the event above.
 #[test]
 fn plugin_set_log_level___plugin_drop_panics_after_concurrent_shutdown___does_not_abort() {
     let handle = PluginHandle::new(Box::new(PanicsOnDrop), PluginConfig::default()).unwrap();
     let id = PluginHandleManager::global().register(handle);
+    tracing::subscriber::set_global_default(RemoveHandleOnEvent(id)).unwrap();
+    rustbridge_logging::init_logging();
 
-    tracing::subscriber::with_default(RemoveHandleOnEvent(id), || unsafe {
-        plugin_set_log_level(id as *mut c_void, 2);
-    });
+    unsafe { plugin_set_log_level(id as *mut c_void, 2) };
 
     let state = unsafe { plugin_get_state(id as *mut c_void) };
     assert_eq!(state, 255);

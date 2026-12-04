@@ -509,7 +509,7 @@ nm -gU target/release/libplugin.dylib | grep plugin_
 ```
 
 **Solutions:**
-- Verify `pub use rustbridge_ffi::{...}` in lib.rs
+- Verify `pub use rustbridge::ffi_exports::*;` in lib.rs
 - Check `crate-type = ["cdylib"]` in Cargo.toml
 - Rebuild the plugin
 

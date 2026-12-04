@@ -97,7 +97,7 @@ unsafe fn plugin_init_impl(
     let log_registration = LogRegistration::new(log_callback);
 
     // Set the log level from config BEFORE initializing logging
-    LogCallbackManager::global().set_level(config.log_level);
+    rustbridge_logging::set_log_level(config.log_level);
 
     // Initialize logging with the configured level
     rustbridge_logging::init_logging();

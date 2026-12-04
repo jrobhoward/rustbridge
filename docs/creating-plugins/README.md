@@ -56,13 +56,7 @@ edition = "2024"
 crate-type = ["cdylib"]  # Required for FFI
 
 [dependencies]
-# rustbridge dependencies
-rustbridge-core = "2.0"
-rustbridge-transport = "2.0"
-rustbridge-ffi = "2.0"
-rustbridge-runtime = "2.0"
-rustbridge-logging = "2.0"
-rustbridge-macros = "2.0"
+rustbridge = "2.0"
 
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }
@@ -81,8 +75,7 @@ Create `src/lib.rs` with your message types:
 
 ```rust
 use async_trait::async_trait;
-use rustbridge_core::{Plugin, PluginContext, PluginError, PluginResult};
-use rustbridge_macros::{Message, rustbridge_entry};
+use rustbridge::{Message, Plugin, PluginContext, PluginError, PluginResult, rustbridge_entry};
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
@@ -190,15 +183,7 @@ Add the FFI exports at the end of `src/lib.rs`:
 rustbridge_entry!(CalculatorPlugin::default);
 
 // Re-export FFI functions for the compiled library
-pub use rustbridge_ffi::{
-    plugin_init,
-    plugin_call,
-    plugin_free_buffer,
-    plugin_shutdown,
-    plugin_set_log_level,
-    plugin_get_state,
-    plugin_get_rejected_count,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
 **What does `rustbridge_entry!` do?**
@@ -261,7 +246,7 @@ Platforms:
 Create `tests/integration_test.rs`:
 
 ```rust
-use rustbridge_core::{Plugin, PluginContext, PluginConfig};
+use rustbridge::{Plugin, PluginContext, PluginConfig};
 use calculator_plugin::{CalculatorPlugin, AddRequest, AddResponse};
 
 #[tokio::test]
@@ -322,7 +307,7 @@ Errors are propagated to the host language with error codes and messages.
 
 ### Missing FFI re-exports
 **Symptom**: "Undefined symbol" when loading.
-**Fix**: Ensure `pub use rustbridge_ffi::{...}` is in lib.rs.
+**Fix**: Ensure `pub use rustbridge::ffi_exports::*;` is in lib.rs.
 
 ### Panic in Rust code
 **Symptom**: Error code 11 (InternalError).

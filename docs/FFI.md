@@ -318,24 +318,16 @@ All FFI functions have safety requirements that callers must uphold:
 For Rust plugins, use the `rustbridge_entry!` macro:
 
 ```rust
-use rustbridge_ffi::plugin_entry;
+use rustbridge::prelude::*;
 
 struct MyPlugin;
 impl Plugin for MyPlugin { /* ... */ }
 
 // Generate plugin_create
-plugin_entry!(MyPlugin::default);
+rustbridge_entry!(MyPlugin::default);
 
 // Re-export FFI functions
-pub use rustbridge_ffi::{
-    plugin_init,
-    plugin_call,
-    plugin_free_buffer,
-    plugin_shutdown,
-    plugin_set_log_level,
-    plugin_get_state,
-    plugin_get_rejected_count,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
 ## Related Documentation

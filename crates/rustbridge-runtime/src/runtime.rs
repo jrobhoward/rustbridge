@@ -1,7 +1,6 @@
 //! Tokio runtime management
 
 use crate::shutdown::{ShutdownHandle, ShutdownSignal};
-use parking_lot::Mutex;
 use rustbridge_core::{PluginError, PluginResult};
 use std::sync::Arc;
 use tokio::runtime::{Builder, Runtime};
@@ -102,11 +101,6 @@ impl AsyncRuntime {
         &self.config
     }
 
-    /// Get a handle to the underlying Tokio runtime
-    pub fn handle(&self) -> tokio::runtime::Handle {
-        self.runtime.handle().clone()
-    }
-
     /// Get a shutdown signal that can be used to detect shutdown
     pub fn shutdown_signal(&self) -> ShutdownSignal {
         self.shutdown_handle.signal()
@@ -171,63 +165,6 @@ impl Drop for AsyncRuntime {
     fn drop(&mut self) {
         // Ensure shutdown is triggered when runtime is dropped
         self.shutdown_handle.trigger();
-    }
-}
-
-/// Thread-safe wrapper for optional runtime
-#[allow(dead_code)] // Reserved for future use
-pub struct RuntimeHolder {
-    runtime: Mutex<Option<AsyncRuntime>>,
-}
-
-#[allow(dead_code)] // Reserved for future use
-impl RuntimeHolder {
-    /// Create a new empty runtime holder
-    pub fn new() -> Self {
-        Self {
-            runtime: Mutex::new(None),
-        }
-    }
-
-    /// Initialize the runtime
-    pub fn init(&self, config: RuntimeConfig) -> PluginResult<()> {
-        let mut guard = self.runtime.lock();
-        if guard.is_some() {
-            return Err(PluginError::RuntimeError(
-                "Runtime already initialized".to_string(),
-            ));
-        }
-        *guard = Some(AsyncRuntime::new(config)?);
-        Ok(())
-    }
-
-    /// Execute a closure with the runtime
-    pub fn with<F, R>(&self, f: F) -> PluginResult<R>
-    where
-        F: FnOnce(&AsyncRuntime) -> R,
-    {
-        let guard = self.runtime.lock();
-        match guard.as_ref() {
-            Some(rt) => Ok(f(rt)),
-            None => Err(PluginError::RuntimeError(
-                "Runtime not initialized".to_string(),
-            )),
-        }
-    }
-
-    /// Shutdown and remove the runtime
-    pub fn shutdown(&self, timeout: std::time::Duration) -> PluginResult<()> {
-        let mut guard = self.runtime.lock();
-        if let Some(rt) = guard.take() {
-            rt.shutdown(timeout)?;
-        }
-        Ok(())
-    }
-}
-
-impl Default for RuntimeHolder {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

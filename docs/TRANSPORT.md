@@ -179,7 +179,7 @@ impl EchoRequestRaw {
 ### Registering Binary Handlers
 
 ```rust
-use rustbridge_ffi::register_binary_handler;
+use rustbridge::{PluginError, PluginHandle, PluginResult, register_binary_handler};
 
 pub fn register_handlers() {
     register_binary_handler(MSG_ECHO, handle_echo_raw);
@@ -507,10 +507,13 @@ fn handle_request(request: &[u8]) -> PluginResult<Vec<u8>> {
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 2 | InvalidRequest (bad size/version) |
-| 4 | HandlerNotFound (unknown message ID) |
-| 5 | HandlerError (processing failed) |
-| 11 | InternalError (panic caught) |
+| 1 | Invalid handle, or plugin not active |
+| 6 | Unknown message ID |
+| 7 | Handler returned a `HandlerError`, such as for a bad size or version |
+| 11 | Panic caught, or response too large |
+
+A handler that returns another `PluginError` gives that error's code. See
+[FFI.md](./FFI.md#error-codes) for the full list.
 
 ### Response Structure
 

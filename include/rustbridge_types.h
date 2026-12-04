@@ -7,8 +7,7 @@
  *
  * Memory Ownership:
  * - Borrowed types (RbString, RbBytes): Caller owns the memory
- * - Owned types (RbStringOwned, RbBytesOwned): Rust owns the memory
- * - For owned types, call the corresponding free function
+ * - Responses (RbResponse): Rust owns the memory, free with rb_response_free()
  *
  * Copyright (c) 2024 rustbridge contributors
  * Licensed under MIT OR Apache-2.0
@@ -88,46 +87,6 @@ typedef struct {
  * Check if an RbBytes is present (not None)
  */
 #define RB_BYTES_IS_PRESENT(b) ((b).data != NULL)
-
-/* ============================================================================
- * Owned Types (Rust-owned memory, must be freed)
- * ============================================================================ */
-
-/**
- * FFI-safe owned string
- *
- * Unlike RbString, this type owns its memory and must be freed
- * by calling rb_string_free(). This is used for strings returned
- * from Rust to the host.
- *
- * Memory ownership:
- * - Memory is allocated by Rust
- * - Must be freed by calling rb_string_free()
- * - Do NOT free with host language's free()
- */
-typedef struct {
-    uint32_t len;           /* Length in bytes (excluding null terminator) */
-    uint8_t* data;          /* Pointer to null-terminated UTF-8 data (Rust-owned) */
-    uint32_t capacity;      /* Allocation capacity (for proper deallocation) */
-} RbStringOwned;
-
-/**
- * FFI-safe owned byte buffer
- *
- * Unlike RbBytes, this type owns its memory and must be freed
- * by calling rb_bytes_free(). This is used for binary data returned
- * from Rust to the host.
- *
- * Memory ownership:
- * - Memory is allocated by Rust
- * - Must be freed by calling rb_bytes_free()
- * - Do NOT free with host language's free()
- */
-typedef struct {
-    uint32_t len;           /* Length in bytes */
-    uint8_t* data;          /* Pointer to binary data (Rust-owned) */
-    uint32_t capacity;      /* Allocation capacity (for proper deallocation) */
-} RbBytesOwned;
 
 /* ============================================================================
  * Response Buffer for Binary Transport
@@ -239,10 +198,16 @@ typedef void* RbPluginHandle;
  * Callback function for receiving log messages from the plugin
  *
  * @param level     Log level (RbLogLevel)
- * @param message   Null-terminated log message
- * @param len       Length of message (excluding null terminator)
+ * @param target    Null-terminated log target (module path)
+ * @param message   UTF-8 log message, not null-terminated
+ * @param len       Length of message in bytes
  */
-typedef void (*RbLogCallback)(uint8_t level, const char* message, size_t len);
+typedef void (*RbLogCallback)(
+    uint8_t level,
+    const char* target,
+    const uint8_t* message,
+    size_t len
+);
 
 /* ============================================================================
  * Function Declarations

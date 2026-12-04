@@ -284,15 +284,7 @@ The CLI isn't in your PATH. Either:
 Your plugin is missing FFI exports. Ensure your `lib.rs` includes:
 
 ```rust
-pub use rustbridge_ffi::{
-    plugin_call,
-    plugin_free_buffer,
-    plugin_get_rejected_count,
-    plugin_get_state,
-    plugin_init,
-    plugin_set_log_level,
-    plugin_shutdown,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
 ### Java: "IllegalCallerException"

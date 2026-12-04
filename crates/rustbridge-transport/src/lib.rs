@@ -4,16 +4,15 @@
 //! - [`Codec`] trait for encoding/decoding messages
 //! - [`JsonCodec`] implementation for JSON transport
 //! - [`RequestEnvelope`] and [`ResponseEnvelope`] for message framing
+//!
+//! # Stability
+//!
+//! This crate is an implementation detail of `rustbridge`. Plugin authors should
+//! depend on the [`rustbridge`](https://docs.rs/rustbridge) crate. Items here that it
+//! does not re-export can change in any release.
 
 mod codec;
 mod envelope;
 
 pub use codec::{Codec, CodecError, JsonCodec};
 pub use envelope::{RequestEnvelope, ResponseEnvelope, ResponseStatus};
-
-/// Prelude module for convenient imports
-pub mod prelude {
-    pub use crate::{
-        Codec, CodecError, JsonCodec, RequestEnvelope, ResponseEnvelope, ResponseStatus,
-    };
-}

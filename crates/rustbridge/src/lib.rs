@@ -17,7 +17,7 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! rustbridge = "0.6"
+//! rustbridge = "2.0"
 //! ```
 //!
 //! ## Creating a Plugin
@@ -84,16 +84,14 @@
 // Re-export core types
 pub use rustbridge_core::{
     LifecycleState, LogLevel, Plugin, PluginConfig, PluginContext, PluginError, PluginFactory,
-    PluginMetadata, PluginResult, RequestContext, ResponseBuilder,
+    PluginMetadata, PluginResult,
 };
 
 // Re-export macros
-pub use rustbridge_macros::{
-    Message, impl_plugin, rustbridge_entry, rustbridge_handler, rustbridge_plugin,
-};
+pub use rustbridge_macros::{Message, rustbridge_entry, rustbridge_handler, rustbridge_plugin};
 
 // Re-export FFI types
-pub use rustbridge_ffi::{FfiBuffer, PluginHandle, PluginHandleManager, register_binary_handler};
+pub use rustbridge_ffi::{FfiBuffer, PluginHandle, register_binary_handler};
 
 // Re-export common dependencies that plugin authors need
 pub use async_trait::async_trait;

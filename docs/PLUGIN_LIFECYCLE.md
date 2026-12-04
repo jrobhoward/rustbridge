@@ -141,7 +141,7 @@ The `on_start()` method is where you initialize resources:
 
 ```rust
 use async_trait::async_trait;
-use rustbridge_core::{Plugin, PluginContext, PluginResult};
+use rustbridge::{Plugin, PluginContext, PluginResult};
 use sqlx::PgPool;
 use std::sync::Arc;
 use parking_lot::RwLock;
@@ -478,7 +478,7 @@ The framework uses these globals (you don't need to manage them):
 1. **HANDLE_MANAGER** - Stores active plugin handles (managed by framework)
 2. **CALLBACK_MANAGER** - Manages FFI log callbacks (managed by framework)
 3. **BINARY_HANDLERS** - Binary handlers shared by all plugin instances (cleared when the last instance is gone)
-4. **ReloadHandle** - Tracing subscriber reload handle (persists across reloads)
+4. **FILTER** - Tracing subscriber level filter (persists across reloads)
 
 ## Resource Cleanup
 

@@ -9,7 +9,7 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 
 /// Tracing layer that forwards log events to FFI callbacks
-pub struct FfiLoggingLayer {
+pub(crate) struct FfiLoggingLayer {
     manager: &'static LogCallbackManager,
 }
 
@@ -19,11 +19,6 @@ impl FfiLoggingLayer {
         Self {
             manager: LogCallbackManager::global(),
         }
-    }
-
-    /// Create a layer with a specific callback manager
-    pub fn with_manager(manager: &'static LogCallbackManager) -> Self {
-        Self { manager }
     }
 
     /// Convert tracing Level to our LogLevel
@@ -169,7 +164,7 @@ pub fn init_logging() {
         let (filter, reload_handle) = reload::Layer::new(initial_filter);
 
         // Store the reload handle for later use
-        crate::reload::ReloadHandle::global().set_handle(reload_handle);
+        let _ = crate::reload::FILTER.set(reload_handle);
 
         // Create subscriber with reloadable filter first, then FFI layer
         let subscriber = tracing_subscriber::registry().with(filter).with(layer);
@@ -177,13 +172,6 @@ pub fn init_logging() {
         // Set as global default - ignore error if already set
         let _ = tracing::subscriber::set_global_default(subscriber);
     });
-}
-
-/// Initialize logging with a specific log level
-#[allow(dead_code)] // Public API for plugin authors
-pub fn init_logging_with_level(level: LogLevel) {
-    LogCallbackManager::global().set_level(level);
-    init_logging();
 }
 
 #[cfg(test)]
