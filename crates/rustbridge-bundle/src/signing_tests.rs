@@ -33,6 +33,46 @@ fn SigningKey___from_minisign_wrong_password___is_invalid_signing_key() {
     assert!(matches!(result, Err(BundleError::InvalidSigningKey(_))));
 }
 
+/// A throwaway key written by minisign 0.7, which the first `rustbridge keygen` used.
+const KEYGEN_0_7_KEY: &str = "untrusted comment: test key
+RWRTY0IyXqUAjpbKRlF2OCXPDye6vJC+ZqViY7Sw0FUJE/CQXG8AABAAAAAAAAAAAAIAAAAA7LjUcu86hwpaqFllDEzUWyp8AiF81prnXZqRBcfXC0vmLv7I1ssNHIo6oQy1P+aRQ5g/SZCeriRcw2xljJLU2DeU3vLcc0xRfda7oRBU/ybxEaohsU3x0Pe0W08Vi7cHynHebt0fxpE=
+";
+const KEYGEN_0_7_PUBLIC_KEY: &str = "RWQY4t6D3PVtOufni/rAV4qJRg/VuCfiPjEN9ZWdHwJOv7bEXPpvuGOs";
+
+#[test]
+fn SigningKey___from_minisign_key_of_first_keygen___signs_verifiable_bundle() {
+    let temp = TempDir::new().unwrap();
+    let key = SigningKey::from_minisign(
+        KEYGEN_0_7_KEY,
+        Some("hunter2".to_string()),
+        KEYGEN_0_7_PUBLIC_KEY,
+    )
+    .unwrap();
+    let mut loader = write_signed_bundle(temp.path(), key);
+
+    let result =
+        loader.verify_manifest_signature(SignatureCheck::TrustedKey(KEYGEN_0_7_PUBLIC_KEY));
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn SigningKey___from_minisign_unencrypted_key___loads_without_password() {
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let key_file = sk.to_box(None).unwrap().to_string();
+
+    let result = SigningKey::from_minisign(&key_file, None, pk.to_base64());
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn SigningKey___from_minisign_encrypted_key_without_password___is_invalid_signing_key() {
+    let result = SigningKey::from_minisign(KEYGEN_0_7_KEY, None, KEYGEN_0_7_PUBLIC_KEY);
+
+    assert!(matches!(result, Err(BundleError::InvalidSigningKey(_))));
+}
+
 #[test]
 fn SigningKey___from_minisign_garbage___is_invalid_signing_key() {
     let result = SigningKey::from_minisign("not a key file", None, "RWS...");
@@ -53,20 +93,25 @@ fn SigningKey___debug___omits_secret_key() {
 
 const LIBRARY: &str = "lib/linux-x86_64/release/libtest.so";
 
-/// Write a bundle signed with a new key, and return it with that key.
-fn signed_bundle(dir: &Path) -> (BundleLoader, String) {
+fn write_signed_bundle(dir: &Path, key: SigningKey) -> BundleLoader {
     let lib_path = dir.join("libtest.so");
     fs::write(&lib_path, b"fake library").unwrap();
-    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
-    let public_key = pk.to_base64();
     let bundle_path = dir.join("signed.rbp");
     BundleBuilder::new(Manifest::new("test", "1.0.0"))
-        .with_signing_key(SigningKey::from_parts(public_key.clone(), sk))
+        .with_signing_key(key)
         .add_library(Platform::LinuxX86_64, &lib_path)
         .unwrap()
         .write(&bundle_path)
         .unwrap();
-    (BundleLoader::open(&bundle_path).unwrap(), public_key)
+    BundleLoader::open(&bundle_path).unwrap()
+}
+
+/// Write a bundle signed with a new key, and return it with that key.
+fn signed_bundle(dir: &Path) -> (BundleLoader, String) {
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let public_key = pk.to_base64();
+    let loader = write_signed_bundle(dir, SigningKey::from_parts(public_key.clone(), sk));
+    (loader, public_key)
 }
 
 fn other_key() -> String {

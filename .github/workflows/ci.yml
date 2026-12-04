@@ -213,6 +213,10 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --examples --tests -- -D warnings
 
+      # rustbridge-cli turns the feature on for the whole workspace above
+      - name: Run clippy without the "sign" feature
+        run: cargo clippy -p rustbridge-bundle -- -D warnings
+
   # Check for dependency issues and security advisories
   security:
     name: Security Audit

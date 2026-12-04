@@ -37,10 +37,19 @@
 //! builder.write("my-plugin-1.0.0.rbp")?;
 //! # Ok::<(), rustbridge_bundle::BundleError>(())
 //! ```
+//!
+//! # Features
+//!
+//! - `sign`: sign bundles while building them, with `BundleBuilder::with_signing_key`.
+//!   Verifying signatures does not need it.
 
 mod error;
 mod manifest;
 mod platform;
+#[cfg(any(test, feature = "sign"))]
+mod signing;
+#[cfg(not(any(test, feature = "sign")))]
+#[path = "signing_disabled.rs"]
 mod signing;
 
 pub mod builder;
@@ -53,6 +62,7 @@ pub use manifest::{
     BuildInfo, GitInfo, Manifest, PlatformInfo, PluginInfo, Sbom, SchemaInfo, VariantInfo,
 };
 pub use platform::Platform;
+#[cfg(any(test, feature = "sign"))]
 pub use signing::SigningKey;
 
 /// Result type for bundle operations.

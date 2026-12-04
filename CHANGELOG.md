@@ -17,8 +17,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: Removed items that did nothing or had no use: the `impl_plugin!` macro (it generated no code), the `#[rustbridge_plugin]` and `#[rustbridge_handler]` attributes (they did not dispatch messages as documented; `rustbridge_plugin` only added a `new()` that calls `default()`), `RequestContext`, `ResponseBuilder`, `rustbridge_ffi::plugin_entry!` (use `rustbridge_entry!`), and `RbStringOwned` and `RbBytesOwned` (the functions to free them never existed)
 - **Rust**: `RbResponse::as_ref` is replaced by `RbResponse::read`, which copies the struct out and so works for any alignment. `RbResponse::success` needs a `Copy` type
 - **Rust**: `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` are now documented as implementation details of `rustbridge`, and expose less: their `prelude` modules, the types `rustbridge-ffi` re-exported from other crates (other than `LogCallback`), `AsyncRuntime::handle`, `FfiLoggingLayer` and `ReloadHandle` (use `rustbridge_logging::set_log_level`) are gone. `rustbridge` no longer re-exports `PluginHandleManager`. Plugins that depend on `rustbridge` and use its `prelude` are not affected
+- **Rust**: Signing bundles with `rustbridge-bundle` (`SigningKey` and `BundleBuilder::with_signing_key`) needs its new `sign` feature. Verifying signatures does not
 
 ### Changed
+- **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 
 ### Added
@@ -38,6 +40,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `RbString::as_str` and `RbString::to_string` return `None` for invalid UTF-8 instead of causing undefined behaviour
 - **Rust**: `plugin_init` reports an invalid config through the host's log callback instead of writing to the host's stderr
 - **Docs**: The binary transport examples read request and response structs with `ptr::read_unaligned`. They cast a byte pointer to a struct reference, which is undefined behaviour if the bytes are not aligned: plugins that copied this code should make the same change
+- **Rust**: `SigningKey::from_minisign` loads a key without a password when `password` is `None`, as documented. It rejected those keys, and prompted on the terminal for encrypted ones
 - **Docs**: The guide in `docs/creating-plugins` depends on the `rustbridge` crate. It listed only the sub-crates, and did not compile
 - **Docs**: `RbLogCallback` in `include/rustbridge_types.h` was missing its `target` parameter: C hosts that use it need to add the parameter to their callback. The binary transport error codes in `docs/TRANSPORT.md` were wrong
 - **Docs**: The `RbResponse` struct in `docs/FFI.md` and `docs/TRANSPORT.md` had the wrong field order and types

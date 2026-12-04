@@ -15,7 +15,7 @@ name = "rustbridge"
 path = "src/main.rs"
 
 [dependencies]
-rustbridge-bundle = { workspace = true }
+rustbridge-bundle = { workspace = true, features = ["sign"] }
 clap = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }

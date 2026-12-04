@@ -3,7 +3,8 @@
 //! The [`BundleBuilder`] provides a fluent API for creating `.rbp` bundle archives.
 
 use crate::error::archive_error;
-use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform, SigningKey};
+use crate::signing::SigningKey;
+use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Write;
@@ -59,6 +60,7 @@ impl BundleBuilder {
     /// The corresponding public key will be embedded in the manifest.
     ///
     /// Build the key with [`SigningKey::from_minisign`].
+    #[cfg(any(test, feature = "sign"))]
     #[must_use]
     pub fn with_signing_key(mut self, key: SigningKey) -> Self {
         self.manifest
@@ -387,7 +389,7 @@ impl BundleBuilder {
 
         // Sign and write manifest.json.minisig if signing is enabled
         if let Some(key) = &self.signing_key {
-            let signature = sign_data(key, manifest_json.as_bytes())?;
+            let signature = key.sign(manifest_json.as_bytes())?;
             zip.start_file(format!("{MANIFEST_FILE}.minisig"), options)
                 .map_err(archive_error)?;
             zip.write_all(signature.as_bytes())?;
@@ -405,7 +407,7 @@ impl BundleBuilder {
                 if bundle_file.archive_path.starts_with("lib/")
                     || bundle_file.archive_path.starts_with("bridge/")
                 {
-                    let signature = sign_data(key, &bundle_file.contents)?;
+                    let signature = key.sign(&bundle_file.contents)?;
                     let sig_path = format!("{}.minisig", bundle_file.archive_path);
                     zip.start_file(&sig_path, options).map_err(archive_error)?;
                     zip.write_all(signature.as_bytes())?;
@@ -532,22 +534,6 @@ fn detect_schema_format(filename: &str) -> String {
     } else {
         "unknown".to_string()
     }
-}
-
-/// Sign data using a minisign secret key.
-///
-/// Returns the signature in minisign format (base64-encoded).
-fn sign_data(key: &SigningKey, data: &[u8]) -> BundleResult<String> {
-    let signature_box = minisign::sign(
-        None, // No public key needed for signing
-        key.secret_key(),
-        data,
-        None, // No trusted comment
-        None, // No untrusted comment
-    )
-    .map_err(|e| BundleError::Io(std::io::Error::other(format!("Failed to sign data: {e}"))))?;
-
-    Ok(signature_box.to_string())
 }
 
 #[cfg(test)]

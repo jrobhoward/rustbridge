@@ -442,39 +442,25 @@ impl BundleLoader {
 /// - Public key: 2 bytes algorithm ID ("Ed") + 8 bytes key ID + 32 bytes Ed25519 key
 /// - Signature: 2 bytes algorithm ID + 8 bytes key ID + 64 bytes signature
 ///   - "ED" (0x45, 0x44) = prehashed with BLAKE2b-512
-///   - "Ed" (0x45, 0x64) = legacy non-prehashed
+///   - "Ed" (0x45, 0x64) = legacy non-prehashed, not accepted
 fn verify_minisign_signature(
     public_key_base64: &str,
     data: &[u8],
     signature_content: &str,
 ) -> BundleResult<()> {
-    use minisign::{PublicKey, SignatureBox};
+    use minisign_verify::{PublicKey, Signature};
 
-    // Parse public key
     let public_key = PublicKey::from_base64(public_key_base64).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid public key: {e}"))
     })?;
-
-    // Parse signature (second line of the minisig file)
-    let signature_box = SignatureBox::from_string(signature_content).map_err(|e| {
+    let signature = Signature::decode(signature_content).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid signature format: {e}"))
     })?;
 
-    // Verify - minisign::verify handles prehashing automatically
-    let mut data_reader = std::io::Cursor::new(data);
-    minisign::verify(
-        &public_key,
-        &signature_box,
-        &mut data_reader,
-        true,
-        false,
-        false,
-    )
-    .map_err(|e| {
-        BundleError::SignatureVerificationFailed(format!("Signature verification failed: {e}"))
-    })?;
-
-    Ok(())
+    let allow_legacy = false;
+    public_key
+        .verify(data, &signature, allow_legacy)
+        .map_err(|e| BundleError::SignatureVerificationFailed(e.to_string()))
 }
 
 #[cfg(test)]
@@ -485,6 +471,42 @@ mod tests {
     use crate::builder::{BundleBuilder, compute_sha256};
     use std::io::Write;
     use tempfile::TempDir;
+
+    // Test vectors from the minisign-verify documentation and tests: signatures of "test"
+    const PUBLIC_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    const SIGNATURE: &str = "untrusted comment: signature from minisign secret key
+RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=
+trusted comment: timestamp:1633700835\tfile:test\tprehashed
+wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==
+";
+    const LEGACY_SIGNATURE: &str = "untrusted comment: signature from minisign secret key
+RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=
+trusted comment: timestamp:1555779966\tfile:test
+QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==
+";
+
+    #[test]
+    fn verify_minisign_signature___valid___succeeds() {
+        let result = verify_minisign_signature(PUBLIC_KEY, b"test", SIGNATURE);
+
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn verify_minisign_signature___legacy_signature___is_rejected() {
+        let result = verify_minisign_signature(PUBLIC_KEY, b"test", LEGACY_SIGNATURE);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn verify_minisign_signature___changed_trusted_comment___is_rejected() {
+        let signature = SIGNATURE.replace("file:test", "file:other");
+
+        let result = verify_minisign_signature(PUBLIC_KEY, b"test", &signature);
+
+        assert!(result.is_err());
+    }
 
     fn create_test_bundle(temp_dir: &TempDir) -> PathBuf {
         let bundle_path = temp_dir.path().join("test.rbp");
