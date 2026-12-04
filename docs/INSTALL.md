@@ -79,12 +79,19 @@ go get github.com/jrobhoward/rustbridge/rustbridge-go
 
 ### Erlang
 
-Add as a git dependency in `rebar.config` (not yet published to hex.pm):
+Not published to Hex ([why](./VERSIONING.md#erlang)). Clone this repository, and link the Erlang package into your project's `_checkouts` directory:
+
+```bash
+git clone https://github.com/jrobhoward/rustbridge.git
+cd my-project
+mkdir -p _checkouts
+ln -s /path/to/rustbridge/rustbridge-erlang _checkouts/rustbridge
+```
+
+Then add it to `rebar.config`:
 
 ```erlang
-{deps, [
-    {rustbridge, {git, "https://github.com/jrobhoward/rustbridge.git", {branch, "main"}}}
-]}.
+{deps, [rustbridge]}.
 ```
 
 ## Building from Source

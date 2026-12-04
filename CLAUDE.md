@@ -77,7 +77,7 @@ Each language ecosystem is versioned independently. There is no lock-step versio
 | Java/Kotlin | Maven Central | `rustbridge-java/build.gradle.kts` `allprojects { version }` |
 | C# | NuGet | `RustBridge.Core.csproj` and `RustBridge.Native.csproj` `<Version>` |
 | Python | PyPI | `rustbridge-python/pyproject.toml` `version` |
-| Erlang | hex.pm | `rustbridge-erlang/src/rustbridge.app.src` `{vsn, ...}` |
+| Erlang | not published | `rustbridge-erlang/src/rustbridge.app.src` `{vsn, ...}` |
 | Go | Go modules | Git tags (no version in `go.mod`) |
 
 **Key rules:**

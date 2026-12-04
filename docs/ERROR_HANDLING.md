@@ -55,6 +55,8 @@ async fn handle_request(
 }
 ```
 
+`PluginError` is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm (`_ => ...`).
+
 ### Available Error Variants
 
 rustbridge provides these standard error types:

@@ -14,25 +14,26 @@ This guide walks you through using rustbridge plugins from Erlang/OTP using the 
 
 ## Installation
 
-### Using rebar3
+Not published to Hex ([why](../VERSIONING.md#erlang)). Clone this repository, and link the Erlang package into your project's `_checkouts` directory:
 
-Add `rustbridge` as a dependency in your `rebar.config`:
-
-```erlang
-{deps, [
-    {rustbridge, {git, "https://github.com/jrobhoward/rustbridge.git", {branch, "main"}}}
-]}.
+```bash
+git clone https://github.com/jrobhoward/rustbridge.git
+cd my-project
+mkdir -p _checkouts
+ln -s /path/to/rustbridge/rustbridge-erlang _checkouts/rustbridge
 ```
 
-Then fetch and compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
+Then add it to `rebar.config`:
+
+```erlang
+{deps, [rustbridge]}.
+```
+
+Then compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
 
 ```bash
 rebar3 compile
 ```
-
-### Local Development
-
-For building against rustbridge source instead of the git dependency, see the [Development Guide](../DEVELOPMENT.md#erlang).
 
 ## Architecture Note
 

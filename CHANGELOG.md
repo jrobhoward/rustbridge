@@ -10,6 +10,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Upgrading from 2.x
+- **Plugins**: change `rustbridge = "2.0"` to `"3.0"` and rebuild. Most plugins need no other change. The C ABI has not changed, so plugins built with 2.x still load in the new host packages, and new plugins in the old ones
+- **Hosts that load signed bundles**: pass the publisher's public key, or turn verification off. See the changes to bundle loading below
+
 ### Breaking
 - **Rust**: These enums are now `#[non_exhaustive]`, so a `match` on them needs a wildcard arm: `PluginError`, `LifecycleState`, `LogLevel`, `CodecError`, `ResponseStatus` and `rustbridge_bundle::Platform`
 - **Rust**: These structs are now `#[non_exhaustive]`, so they cannot be built with a struct literal (including `..Default::default()`): `PluginConfig`, `PluginMetadata`, `RuntimeConfig`, `RequestEnvelope`, `ResponseEnvelope`, and the bundle manifest types `Manifest`, `PluginInfo`, `PlatformInfo`, `VariantInfo`, `BuildInfo`, `GitInfo`, `Sbom` and `SchemaInfo`. Use their constructors or `Default`, then set fields. For `PluginConfig`, replace `PluginConfig { log_level, ..Default::default() }` with `PluginConfig::default().with_log_level(log_level)`
