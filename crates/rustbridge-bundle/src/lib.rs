@@ -43,6 +43,8 @@
 //! - `sign`: sign bundles while building them, with `BundleBuilder::with_signing_key`.
 //!   Verifying signatures does not need it.
 
+#![forbid(unsafe_code)]
+
 mod error;
 mod manifest;
 mod platform;

@@ -65,6 +65,7 @@ impl RbString {
 
     /// Create a string from a static str
     #[inline]
+    #[allow(clippy::cast_possible_truncation)] // No static data is larger than 4 GiB
     pub const fn from_static(s: &'static str) -> Self {
         Self {
             len: s.len() as u32,
@@ -97,6 +98,7 @@ impl RbString {
         if self.data.is_null() {
             return None;
         }
+        // SAFETY: the caller guarantees that `data` is valid for `len` bytes
         let bytes = unsafe { slice::from_raw_parts(self.data, self.len as usize) };
         std::str::from_utf8(bytes).ok()
     }
@@ -108,6 +110,7 @@ impl RbString {
     /// Same requirements as `as_str`
     #[inline]
     pub unsafe fn to_string(&self) -> Option<String> {
+        // SAFETY: same requirements as `as_str`
         unsafe { self.as_str().map(String::from) }
     }
 }
@@ -115,6 +118,7 @@ impl RbString {
 // SAFETY: RbString is just a pointer + length, safe to send across threads
 // The actual data it points to may not be, but that's the caller's responsibility
 unsafe impl Send for RbString {}
+// SAFETY: as above
 unsafe impl Sync for RbString {}
 
 impl Default for RbString {
@@ -163,6 +167,7 @@ impl RbBytes {
 
     /// Create from a static byte slice
     #[inline]
+    #[allow(clippy::cast_possible_truncation)] // No static data is larger than 4 GiB
     pub const fn from_static(bytes: &'static [u8]) -> Self {
         Self {
             len: bytes.len() as u32,
@@ -193,6 +198,7 @@ impl RbBytes {
         if self.data.is_null() {
             return None;
         }
+        // SAFETY: the caller guarantees that `data` is valid for `len` bytes
         Some(unsafe { slice::from_raw_parts(self.data, self.len as usize) })
     }
 
@@ -203,12 +209,14 @@ impl RbBytes {
     /// Same requirements as `as_slice`
     #[inline]
     pub unsafe fn to_vec(&self) -> Option<Vec<u8>> {
+        // SAFETY: same requirements as `as_slice`
         unsafe { self.as_slice().map(Vec::from) }
     }
 }
 
 // SAFETY: RbBytes is just a pointer + length, safe to send across threads
 unsafe impl Send for RbBytes {}
+// SAFETY: as above
 unsafe impl Sync for RbBytes {}
 
 impl Default for RbBytes {

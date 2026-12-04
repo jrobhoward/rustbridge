@@ -46,6 +46,7 @@ pub unsafe extern "C" fn plugin_init(
     catch_panic_or(
         0,
         ptr::null_mut(),
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe {
             plugin_init_impl(plugin_ptr, config_json, config_len, log_callback)
         }),
@@ -199,6 +200,7 @@ pub unsafe extern "C" fn plugin_call(
     let handle_id = handle as u64;
     match catch_panic(
         handle_id,
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe { plugin_call_impl(handle, type_tag, request, request_len) }),
     ) {
         Ok(result) => result,
@@ -498,6 +500,7 @@ pub unsafe extern "C" fn plugin_call_raw(
     let handle_id = handle as u64;
     match catch_panic(
         handle_id,
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe {
             plugin_call_raw_impl(handle, message_id, request, request_size)
         }),

@@ -42,6 +42,15 @@ pub struct NativePlugin {
     _log_slot: Option<LogSlot>,
 }
 
+impl std::fmt::Debug for NativePlugin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativePlugin")
+            .field("handle", &self.handle)
+            .field("shutdown", &self.shutdown)
+            .finish_non_exhaustive()
+    }
+}
+
 impl NativePlugin {
     /// Create a new NativePlugin from loaded library and handle.
     ///
@@ -201,10 +210,10 @@ impl NativePlugin {
 
         // Extract data before freeing
         let result = if response.is_error() {
-            // SAFETY: error response data is a null-terminated string
             let error_msg = if response.data.is_null() {
                 "Unknown error".to_string()
             } else {
+                // SAFETY: the response is valid until it is freed below
                 let slice = unsafe { response.as_slice() };
                 String::from_utf8_lossy(slice).into_owned()
             };
@@ -297,10 +306,10 @@ impl NativePlugin {
     /// Process a buffer response from the plugin.
     fn process_buffer(&self, buffer: &FfiBuffer) -> ConsumerResult<String> {
         if buffer.is_error() {
-            // SAFETY: error buffer data is valid
             let error_msg = if buffer.is_empty() {
                 "Unknown error".to_string()
             } else {
+                // SAFETY: the caller frees the buffer after this function returns
                 let slice = unsafe { buffer.as_slice() };
                 String::from_utf8_lossy(slice).into_owned()
             };
@@ -340,11 +349,11 @@ impl Drop for NativePlugin {
     }
 }
 
-// NativePlugin is Send because it owns all its data and the library is thread-safe.
+// SAFETY: NativePlugin owns all its data and the library is thread-safe.
 // The FFI functions are designed to be called from any thread.
 unsafe impl Send for NativePlugin {}
 
-// NativePlugin is Sync because the FFI calls are thread-safe.
+// SAFETY: The FFI calls are thread-safe.
 // The plugin's internal state uses proper synchronization (Arc<RwLock>, DashMap, etc.)
 // and all function pointers are constant after initialization.
 unsafe impl Sync for NativePlugin {}

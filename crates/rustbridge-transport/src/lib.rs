@@ -11,6 +11,8 @@
 //! depend on the [`rustbridge`](https://docs.rs/rustbridge) crate. Items here that it
 //! does not re-export can change in any release.
 
+#![forbid(unsafe_code)]
+
 mod codec;
 mod envelope;
 

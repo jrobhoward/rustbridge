@@ -33,6 +33,7 @@ static CALLBACK_MANAGER: OnceLock<LogCallbackManager> = OnceLock::new();
 /// (the callback function pointer is tied to the plugin's FFI arena lifetime).
 ///
 /// Log level is shared globally and persists across plugin reload cycles.
+#[derive(Debug)]
 pub struct LogCallbackManager {
     callback: RwLock<Option<LogCallback>>,
     level: AtomicU8,

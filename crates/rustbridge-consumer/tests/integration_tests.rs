@@ -6,6 +6,7 @@
 //! ```
 
 #![allow(non_snake_case)]
+#![allow(clippy::cast_possible_truncation)]
 #![allow(clippy::unwrap_used)]
 
 use rustbridge_consumer::{

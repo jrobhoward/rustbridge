@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Bridge for executing async operations from sync FFI context
+#[derive(Debug)]
 pub struct AsyncBridge {
     runtime: Arc<AsyncRuntime>,
     request_counter: AtomicU64,

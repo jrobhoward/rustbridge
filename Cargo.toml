@@ -85,6 +85,9 @@ test-case = "3.3"
 # ============================================================================
 # These lints are inherited by all workspace members via `[lints] workspace = true`
 
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+
 [workspace.lints.clippy]
 # Safety: Prevent panics in production code
 unwrap_used = "warn"        # Use ? or proper error handling instead of .unwrap()
@@ -92,6 +95,13 @@ expect_used = "warn"        # Use ? or proper error handling instead of .expect(
 
 # Safety: Prevent deadlocks
 await_holding_lock = "deny" # Never hold a lock across .await points
+
+# API: Catch changes that would force a major version later
+exhaustive_enums = "warn"         # New public enums are #[non_exhaustive]
+
+# FFI: Catch truncated lengths and misaligned pointers
+cast_possible_truncation = "warn"
+cast_ptr_alignment = "warn"
 
 # Note: To allow .unwrap()/.expect() where it's truly safe, use:
 #   #[allow(clippy::unwrap_used)] // Safe: <reason>

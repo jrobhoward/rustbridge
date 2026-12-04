@@ -62,6 +62,8 @@
 //! })?;
 //! ```
 
+#![cfg_attr(not(test), warn(clippy::undocumented_unsafe_blocks))]
+
 mod error;
 mod ffi_bindings;
 mod loader;

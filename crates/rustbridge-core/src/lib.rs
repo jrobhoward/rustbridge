@@ -6,6 +6,8 @@
 //! - [`PluginError`] for error handling
 //! - [`PluginConfig`] for plugin configuration
 
+#![forbid(unsafe_code)]
+
 mod config;
 mod error;
 mod lifecycle;

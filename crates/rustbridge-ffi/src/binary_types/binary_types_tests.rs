@@ -199,6 +199,7 @@ fn RbResponse___read___returns_none_for_error() {
 }
 
 #[test]
+#[allow(clippy::cast_ptr_alignment)] // Misaligned on purpose
 fn RbResponse___read___misaligned_payload___copies_struct() {
     let mut storage = [0u32; 3];
     let data = unsafe { storage.as_mut_ptr().cast::<u8>().add(1) }.cast::<TestStruct>();

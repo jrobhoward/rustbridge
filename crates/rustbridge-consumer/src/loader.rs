@@ -23,6 +23,7 @@ static EXTRACT_INSTANCE: AtomicU64 = AtomicU64::new(0);
 /// Loader for native plugins.
 ///
 /// Provides methods to load plugins from shared libraries or bundles.
+#[derive(Debug)]
 pub struct NativePluginLoader;
 
 impl NativePluginLoader {
@@ -77,47 +78,32 @@ impl NativePluginLoader {
         // SAFETY: We're loading a shared library which requires unsafe
         let library = unsafe { Library::new(path) }.map_err(library_load_error)?;
 
-        // Load required symbols
-        let plugin_create: PluginCreateFn = unsafe {
-            *library
-                .get(b"plugin_create\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_init: PluginInitFn =
-            unsafe { *library.get(b"plugin_init\0").map_err(library_load_error)? };
-        let plugin_call: PluginCallFn =
-            unsafe { *library.get(b"plugin_call\0").map_err(library_load_error)? };
-        let plugin_shutdown: PluginShutdownFn = unsafe {
-            *library
-                .get(b"plugin_shutdown\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_get_state: PluginGetStateFn = unsafe {
-            *library
-                .get(b"plugin_get_state\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_get_rejected_count: PluginGetRejectedCountFn = unsafe {
-            *library
-                .get(b"plugin_get_rejected_count\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_set_log_level: PluginSetLogLevelFn = unsafe {
-            *library
-                .get(b"plugin_set_log_level\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_free_buffer: PluginFreeBufferFn = unsafe {
-            *library
-                .get(b"plugin_free_buffer\0")
-                .map_err(library_load_error)?
-        };
+        // Loads a symbol as the type of the variable it is assigned to
+        macro_rules! symbol {
+            ($name:literal) => {
+                // SAFETY: the types in `ffi_bindings` match the C ABI
+                unsafe { library.get($name).map(|symbol| *symbol) }
+            };
+        }
 
-        // Load optional binary transport symbols
-        let plugin_call_raw: Option<PluginCallRawFn> =
-            unsafe { library.get(b"plugin_call_raw\0").ok().map(|s| *s) };
-        let rb_response_free: Option<RbResponseFreeFn> =
-            unsafe { library.get(b"rb_response_free\0").ok().map(|s| *s) };
+        let plugin_create: PluginCreateFn =
+            symbol!(b"plugin_create\0").map_err(library_load_error)?;
+        let plugin_init: PluginInitFn = symbol!(b"plugin_init\0").map_err(library_load_error)?;
+        let plugin_call: PluginCallFn = symbol!(b"plugin_call\0").map_err(library_load_error)?;
+        let plugin_shutdown: PluginShutdownFn =
+            symbol!(b"plugin_shutdown\0").map_err(library_load_error)?;
+        let plugin_get_state: PluginGetStateFn =
+            symbol!(b"plugin_get_state\0").map_err(library_load_error)?;
+        let plugin_get_rejected_count: PluginGetRejectedCountFn =
+            symbol!(b"plugin_get_rejected_count\0").map_err(library_load_error)?;
+        let plugin_set_log_level: PluginSetLogLevelFn =
+            symbol!(b"plugin_set_log_level\0").map_err(library_load_error)?;
+        let plugin_free_buffer: PluginFreeBufferFn =
+            symbol!(b"plugin_free_buffer\0").map_err(library_load_error)?;
+
+        // Optional binary transport symbols
+        let plugin_call_raw: Option<PluginCallRawFn> = symbol!(b"plugin_call_raw\0").ok();
+        let rb_response_free: Option<RbResponseFreeFn> = symbol!(b"rb_response_free\0").ok();
 
         let log_slot = log_callback.and_then(|callback| {
             let slot = LogSlot::new(callback);

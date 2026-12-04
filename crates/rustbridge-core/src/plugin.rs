@@ -4,6 +4,7 @@ use crate::{LifecycleState, PluginConfig, PluginError, PluginResult};
 use async_trait::async_trait;
 
 /// Context provided to plugin operations
+#[derive(Debug)]
 pub struct PluginContext {
     /// Plugin configuration
     pub config: PluginConfig,
@@ -211,7 +212,7 @@ pub trait PluginFactory: Default + Plugin + Sized {
 /// `plugin_create` has no config, so `rustbridge_entry!(MyPlugin::create)` makes
 /// it return this, and `plugin_init` replaces it with the real plugin.
 #[doc(hidden)]
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct DeferredPlugin<P>(std::marker::PhantomData<fn() -> P>);
 
 impl<P> DeferredPlugin<P> {

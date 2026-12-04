@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static HANDLE_MANAGER: OnceLock<PluginHandleManager> = OnceLock::new();
 
 /// Manages plugin handles
+#[derive(Debug)]
 pub struct PluginHandleManager {
     handles: DashMap<u64, Arc<PluginHandle>>,
     next_id: AtomicU64,
@@ -76,6 +77,14 @@ pub struct PluginHandle {
     rejected_requests: AtomicU64,
     /// Keeps the shared binary handlers registered while this instance exists
     _binary_handlers: BinaryHandlerClaim,
+}
+
+impl std::fmt::Debug for PluginHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginHandle")
+            .field("state", &self.state())
+            .finish_non_exhaustive()
+    }
 }
 
 impl PluginHandle {

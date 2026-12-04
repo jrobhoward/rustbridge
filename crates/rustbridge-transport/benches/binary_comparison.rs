@@ -11,7 +11,7 @@
 //!
 //! The binary path avoids all serialization overhead but requires fixed-size buffers.
 
-#![allow(clippy::unwrap_used)] // benchmarks, like tests, may unwrap
+#![allow(clippy::cast_possible_truncation, clippy::unwrap_used)] // benchmarks, like tests, may unwrap
 
 use std::hint::black_box;
 
@@ -167,11 +167,14 @@ fn bench_json_roundtrip(c: &mut Criterion) {
                 unsafe { std::mem::transmute_copy(black_box(&raw_request)) };
 
             // "Deserialize" request (interpret bytes as struct)
-            let req: &SmallRequestRaw =
-                unsafe { &*(black_box(req_bytes.as_ptr()) as *const SmallRequestRaw) };
+            let req = unsafe {
+                black_box(req_bytes.as_ptr())
+                    .cast::<SmallRequestRaw>()
+                    .read_unaligned()
+            };
 
             // Process (includes string allocation for fair comparison)
-            let resp = process_request_raw(req);
+            let resp = process_request_raw(&req);
 
             // "Serialize" response (just copy bytes)
             let _resp_bytes: [u8; std::mem::size_of::<SmallResponseRaw>()] =
@@ -179,16 +182,10 @@ fn bench_json_roundtrip(c: &mut Criterion) {
         })
     });
 
-    // Binary: Zero-copy path (no copying, just pointer casting)
+    // Binary: Zero-copy path (an aligned struct is used in place)
     group.bench_function("binary_zero_copy", |b| {
-        // Pre-allocate request bytes
-        let req_bytes: [u8; std::mem::size_of::<SmallRequestRaw>()] =
-            unsafe { std::mem::transmute_copy(&raw_request) };
-
         b.iter(|| {
-            // Zero-copy "deserialize" (just cast pointer)
-            let req: &SmallRequestRaw =
-                unsafe { &*(black_box(req_bytes.as_ptr()) as *const SmallRequestRaw) };
+            let req = black_box(&raw_request);
 
             // Process
             let resp = process_request_raw(req);
@@ -278,20 +275,26 @@ fn bench_deserialization_only(c: &mut Criterion) {
         b.iter(|| serde_json::from_slice::<SmallResponseJson>(black_box(&json_resp_bytes)).unwrap())
     });
 
-    // Binary "deserialize" request (pointer cast)
+    // Binary "deserialize" request (copy into a struct)
     group.bench_function("binary_deserialize_request", |b| {
         b.iter(|| {
-            let req: &SmallRequestRaw =
-                unsafe { &*(black_box(raw_req_bytes.as_ptr()) as *const SmallRequestRaw) };
+            let req = unsafe {
+                black_box(raw_req_bytes.as_ptr())
+                    .cast::<SmallRequestRaw>()
+                    .read_unaligned()
+            };
             black_box(req)
         })
     });
 
-    // Binary "deserialize" response (pointer cast)
+    // Binary "deserialize" response (copy into a struct)
     group.bench_function("binary_deserialize_response", |b| {
         b.iter(|| {
-            let resp: &SmallResponseRaw =
-                unsafe { &*(black_box(raw_resp_bytes.as_ptr()) as *const SmallResponseRaw) };
+            let resp = unsafe {
+                black_box(raw_resp_bytes.as_ptr())
+                    .cast::<SmallResponseRaw>()
+                    .read_unaligned()
+            };
             black_box(resp)
         })
     });

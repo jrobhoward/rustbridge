@@ -53,6 +53,7 @@ impl RuntimeConfig {
 }
 
 /// Manages the Tokio async runtime for a plugin
+#[derive(Debug)]
 pub struct AsyncRuntime {
     runtime: Arc<Runtime>,
     shutdown_handle: ShutdownHandle,

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::broadcast;
 
 /// Handle for triggering shutdown
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ShutdownHandle {
     triggered: Arc<AtomicBool>,
     sender: broadcast::Sender<()>,
@@ -50,6 +50,7 @@ impl Default for ShutdownHandle {
 }
 
 /// Signal for detecting shutdown (cloneable, can be passed to tasks)
+#[derive(Debug)]
 pub struct ShutdownSignal {
     triggered: Arc<AtomicBool>,
     receiver: broadcast::Receiver<()>,

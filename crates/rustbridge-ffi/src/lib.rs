@@ -21,6 +21,8 @@
 //! depend on the [`rustbridge`](https://docs.rs/rustbridge) crate. Items here that it
 //! does not re-export can change in any release.
 
+#![cfg_attr(not(test), warn(clippy::undocumented_unsafe_blocks))]
+
 mod binary_types;
 mod buffer;
 mod exports;
