@@ -240,8 +240,12 @@ terminate(_Reason, #state{port = Port, next_id = NextId}) ->
     catch
         _:_ -> ok
     end,
-    catch port_close(Port),
-    ok.
+    try
+        port_close(Port),
+        ok
+    catch
+        _:_ -> ok
+    end.
 
 %% ---------------------------------------------------------------------------
 %% Internal helpers

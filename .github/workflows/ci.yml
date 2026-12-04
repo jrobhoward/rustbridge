@@ -98,7 +98,7 @@ jobs:
         uses: erlef/setup-beam@v1
         with:
           otp-version: '27'
-          rebar3-version: '3.24'
+          rebar3-version: '3.28'
 
       - name: Run pre-commit validation
         run: |
@@ -255,6 +255,40 @@ jobs:
         run: |
           pip install -e ".[dev]"
           python -m pytest tests/ --benchmark-disable
+
+  # The `validate` job runs the Erlang tests on the oldest supported OTP release;
+  # this runs them on the newer ones.
+  erlang:
+    name: Erlang/OTP ${{ matrix.otp }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        otp: ['28', '29']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: erlang
+
+      - name: Set up Erlang/OTP and rebar3
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          rebar3-version: '3.28'
+
+      - name: Run Erlang tests
+        working-directory: rustbridge-erlang
+        run: |
+          rebar3 eunit
+          rebar3 ct
 
   # Check for dependency issues and security advisories
   security:
