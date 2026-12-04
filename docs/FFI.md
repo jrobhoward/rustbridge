@@ -79,14 +79,16 @@ Callback function for receiving log messages from the plugin.
 
 ```c
 typedef struct {
-    uint8_t* data;       // Pointer to response struct
-    size_t len;          // Response size in bytes
-    size_t capacity;     // Allocation capacity
     uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
 
 Response buffer for binary transport. Must be freed with `rb_response_free()`.
+
+`data` is not necessarily aligned for the response struct: copy the bytes out (for example with `memcpy`) instead of casting the pointer.
 
 ### RbString (Borrowed)
 

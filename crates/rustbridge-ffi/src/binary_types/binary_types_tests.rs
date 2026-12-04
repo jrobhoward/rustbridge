@@ -269,8 +269,8 @@ fn RbResponse___success___creates_valid_response() {
     assert_eq!(resp.len as usize, std::mem::size_of::<TestStruct>());
     assert!(!resp.data.is_null());
 
-    let retrieved = unsafe { resp.as_ref::<TestStruct>() };
-    assert_eq!(retrieved, Some(&TestStruct { x: 42, y: 100 }));
+    let retrieved = unsafe { (resp.data as *const TestStruct).read_unaligned() };
+    assert_eq!(retrieved, TestStruct { x: 42, y: 100 });
 
     let mut resp = resp;
     unsafe { resp.free() };
@@ -306,6 +306,59 @@ fn RbResponse___as_ref___returns_none_for_error() {
     assert!(result.is_none());
 
     let mut resp = resp;
+    unsafe { resp.free() };
+}
+
+#[test]
+fn RbResponse___as_ref___aligned_payload___returns_reference() {
+    let mut value = TestStruct { x: 42, y: 100 };
+    let resp = RbResponse {
+        error_code: 0,
+        len: 8,
+        capacity: 0,
+        data: (&raw mut value).cast(),
+    };
+
+    let result = unsafe { resp.as_ref::<TestStruct>() };
+
+    assert_eq!(result, Some(&TestStruct { x: 42, y: 100 }));
+}
+
+#[test]
+fn RbResponse___as_ref___misaligned_payload___returns_none() {
+    let mut storage = [0u32; 3];
+    let resp = RbResponse {
+        error_code: 0,
+        len: 8,
+        capacity: 0,
+        data: unsafe { storage.as_mut_ptr().cast::<u8>().add(1) }.cast(),
+    };
+
+    let result = unsafe { resp.as_ref::<TestStruct>() };
+
+    assert!(result.is_none());
+}
+
+#[test]
+fn RbResponse___success___zero_sized_type___allocates_nothing() {
+    let mut resp = RbResponse::success(());
+
+    assert!(!resp.is_error());
+    assert_eq!((resp.len, resp.capacity), (0, 0));
+
+    unsafe { resp.free() };
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+#[cfg_attr(miri, ignore = "allocates 4 GiB")]
+fn RbResponse___from_vec___payload_exceeds_u32___returns_error() {
+    let payload = vec![0u8; u32::MAX as usize + 1];
+
+    let mut resp = RbResponse::from_vec(payload);
+
+    assert_eq!(resp.error_code, 11);
+
     unsafe { resp.free() };
 }
 

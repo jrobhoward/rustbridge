@@ -15,6 +15,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `plugin_free_buffer`, `plugin_set_log_level`, `plugin_get_state`, `plugin_get_rejected_count` and `rb_response_free` now catch panics like the other FFI functions. Previously a plugin whose `Drop` panicked could abort the host if it was shut down while another thread was in one of the calls that take a handle
 - **Rust**: A panic caught in `plugin_init` or `plugin_shutdown` no longer leaks its error message
 - **Rust**: Shutting down one plugin instance no longer removes the binary message handlers of the other instances in the process, which made their binary calls fail with error 6. Handlers are now cleared when the last instance is gone, including after a failed start or a panic in `on_stop`
+- **Rust**: Binary transport responses are now freed with the same layout they were allocated with. Previously `rb_response_free` used a different alignment, which is undefined behaviour and can corrupt the heap with some allocators
+- **Rust**: A binary response too large for the 32-bit size fields of `RbResponse` is now returned as an error (code 11) instead of with truncated sizes. `RbStringOwned::from_string` and `RbBytesOwned::from_vec` return an empty value in that case
+- **Rust**: `RbResponse::as_ref` returns `None` if the payload is not aligned for the requested type
+- **Docs**: The `RbResponse` struct in `docs/FFI.md` and `docs/TRANSPORT.md` had the wrong field order and types
 
 ## 2026-12-01 — Rust 2.0.0
 

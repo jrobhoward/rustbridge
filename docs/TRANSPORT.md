@@ -516,12 +516,14 @@ Binary responses use `RbResponse` wrapper:
 
 ```c
 typedef struct {
-    uint8_t* data;      // Pointer to response struct
-    size_t len;         // Response size
-    size_t capacity;    // Allocation capacity
-    uint32_t error_code; // 0 = success
+    uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
+
+`data` is not necessarily aligned for the response struct, so copy the bytes out before interpreting them. All the provided host loaders do this.
 
 ## Migration Checklist
 

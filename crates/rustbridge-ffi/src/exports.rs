@@ -508,21 +508,8 @@ unsafe fn plugin_call_raw_impl(
         Some(h) => {
             // Call the handler
             match h(&plugin_handle, request_data) {
-                Ok(response_bytes) => {
-                    // Return raw bytes as response
-                    // The caller is responsible for interpreting the bytes as the correct struct
-                    let mut response = RbResponse::empty();
-                    let len = response_bytes.len();
-                    let capacity = response_bytes.capacity();
-                    let data = response_bytes.leak().as_mut_ptr();
-
-                    response.error_code = 0;
-                    response.len = len as u32;
-                    response.capacity = capacity as u32;
-                    response.data = data as *mut c_void;
-
-                    response
-                }
+                // The caller is responsible for interpreting the bytes as the correct struct
+                Ok(response_bytes) => RbResponse::from_vec(response_bytes),
                 Err(e) => RbResponse::error(e.error_code(), &e.to_string()),
             }
         }

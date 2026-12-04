@@ -17,6 +17,7 @@
 //! Pointer validity must be ensured by the caller for borrowed types.
 
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::slice;
 
 // ============================================================================
@@ -260,19 +261,22 @@ impl RbStringOwned {
 
     /// Create from a Rust String (takes ownership)
     ///
-    /// The string will be null-terminated for C compatibility.
+    /// The string will be null-terminated for C compatibility. A string too
+    /// large for the `u32` size fields becomes an empty one.
     pub fn from_string(mut s: String) -> Self {
         // Ensure null termination
         s.push('\0');
         let len = s.len() - 1; // Exclude null terminator from len
-        let capacity = s.capacity();
-        let data = s.as_mut_ptr();
-        std::mem::forget(s); // Prevent String destructor
+        let (Ok(len), Ok(capacity)) = (u32::try_from(len), u32::try_from(s.capacity())) else {
+            return Self::empty();
+        };
+        // Take the pointer from the Vec: one from the str would not cover spare capacity
+        let mut s = ManuallyDrop::new(s.into_bytes());
 
         Self {
-            len: len as u32,
-            data,
-            capacity: capacity as u32,
+            len,
+            data: s.as_mut_ptr(),
+            capacity,
         }
     }
 
@@ -351,16 +355,18 @@ impl RbBytesOwned {
     }
 
     /// Create from a `Vec<u8>` (takes ownership)
-    pub fn from_vec(mut v: Vec<u8>) -> Self {
-        let len = v.len();
-        let capacity = v.capacity();
-        let data = v.as_mut_ptr();
-        std::mem::forget(v); // Prevent Vec destructor
+    ///
+    /// A buffer too large for the `u32` size fields becomes an empty one.
+    pub fn from_vec(v: Vec<u8>) -> Self {
+        let (Ok(len), Ok(capacity)) = (u32::try_from(v.len()), u32::try_from(v.capacity())) else {
+            return Self::empty();
+        };
+        let mut v = ManuallyDrop::new(v);
 
         Self {
-            len: len as u32,
-            data,
-            capacity: capacity as u32,
+            len,
+            data: v.as_mut_ptr(),
+            capacity,
         }
     }
 
@@ -413,7 +419,8 @@ impl Default for RbBytesOwned {
 /// FFI buffer for binary transport responses
 ///
 /// Similar to `FfiBuffer` but designed specifically for binary struct responses.
-/// The response data is a raw C struct that can be cast directly by the host.
+/// The response data holds the bytes of a C struct. It is not necessarily aligned for
+/// that struct, so the host must copy the bytes out before interpreting them.
 ///
 /// # Memory Layout
 ///
@@ -444,37 +451,26 @@ pub struct RbResponse {
 impl RbResponse {
     /// Create a successful response with struct data
     ///
+    /// The payload is a plain byte buffer, so it is not necessarily aligned for
+    /// `T`: copy the bytes out, or read them with `ptr::read_unaligned`.
+    ///
     /// # Safety
     ///
     /// The type T must be `#[repr(C)]` and safe to transmit across FFI.
     pub fn success<T: Sized>(value: T) -> Self {
         let size = std::mem::size_of::<T>();
-        let align = std::mem::align_of::<T>();
+        let mut data = Vec::<u8>::with_capacity(size);
 
-        // Allocate aligned memory
-        #[allow(clippy::expect_used)] // Safe: Layout is valid for any Sized type from std::mem
-        let layout = std::alloc::Layout::from_size_align(size, align)
-            .expect("Invalid layout for response type");
+        // SAFETY: the buffer has room for size_of::<T>() bytes
+        unsafe { data.as_mut_ptr().cast::<T>().write_unaligned(value) };
 
-        // SAFETY: We just created a valid layout
-        let data = unsafe { std::alloc::alloc(layout) as *mut c_void };
+        Self::from_buffer(0, data, size).unwrap_or_else(Self::too_large)
+    }
 
-        if data.is_null() {
-            return Self::error(11, "Failed to allocate response buffer");
-        }
-
-        // Copy the value into the allocated memory
-        // SAFETY: data is valid, aligned, and sized for T
-        unsafe {
-            std::ptr::write(data as *mut T, value);
-        }
-
-        Self {
-            error_code: 0,
-            len: size as u32,
-            capacity: size as u32,
-            data,
-        }
+    /// Create a successful response from raw bytes (takes ownership)
+    pub(crate) fn from_vec(data: Vec<u8>) -> Self {
+        let len = data.len();
+        Self::from_buffer(0, data, len).unwrap_or_else(Self::too_large)
     }
 
     /// Create an error response
@@ -483,16 +479,31 @@ impl RbResponse {
         msg.push(0); // Null terminate
 
         let len = msg.len();
-        let capacity = msg.capacity();
-        let data = msg.as_mut_ptr();
-        std::mem::forget(msg);
-
-        Self {
+        Self::from_buffer(code, msg, len).unwrap_or(Self {
             error_code: code,
-            len: len as u32,
-            capacity: capacity as u32,
-            data: data as *mut c_void,
-        }
+            ..Self::empty()
+        })
+    }
+
+    /// Take ownership of a buffer whose first `len` bytes have been written
+    ///
+    /// Every payload is allocated here as a `Vec<u8>`, which is what `free`
+    /// relies on. Returns `None` if the size does not fit the `u32` fields.
+    fn from_buffer(error_code: u32, data: Vec<u8>, len: usize) -> Option<Self> {
+        let len = u32::try_from(len).ok()?;
+        let capacity = u32::try_from(data.capacity()).ok()?;
+        let mut data = ManuallyDrop::new(data);
+
+        Some(Self {
+            error_code,
+            len,
+            capacity,
+            data: data.as_mut_ptr() as *mut c_void,
+        })
+    }
+
+    fn too_large() -> Self {
+        Self::error(11, "Response exceeds the 4 GiB binary transport limit")
     }
 
     /// Create an empty response (for invalid calls)
@@ -517,31 +528,12 @@ impl RbResponse {
     ///
     /// - Must only be called once
     /// - Must only be called on responses created by Rust
-    /// - For success responses, the original type's size must match `len`
     pub unsafe fn free(&mut self) {
         if !self.data.is_null() && self.capacity > 0 {
-            if self.error_code != 0 {
-                // Error message is a Vec<u8>
-                let _ = unsafe {
-                    Vec::from_raw_parts(
-                        self.data as *mut u8,
-                        self.len as usize,
-                        self.capacity as usize,
-                    )
-                };
-            } else {
-                // Success data was allocated with alloc
-                // SAFETY: capacity was set from a valid layout during allocation
-                let layout = unsafe {
-                    std::alloc::Layout::from_size_align_unchecked(
-                        self.capacity as usize,
-                        std::mem::align_of::<usize>(), // Conservative alignment
-                    )
-                };
-                unsafe {
-                    std::alloc::dealloc(self.data as *mut u8, layout);
-                }
-            }
+            // SAFETY: every payload was allocated as a Vec<u8> of this capacity (see
+            // from_buffer). Length 0 is enough to free it, and makes no claim that
+            // padding bytes copied from a struct are initialized.
+            drop(unsafe { Vec::from_raw_parts(self.data as *mut u8, 0, self.capacity as usize) });
             self.data = std::ptr::null_mut();
             self.len = 0;
             self.capacity = 0;
@@ -549,6 +541,10 @@ impl RbResponse {
     }
 
     /// Get the response data as a typed reference
+    ///
+    /// Returns `None` for an error response, or if the payload is not aligned
+    /// for `T`. Payloads are byte buffers, so alignment is not guaranteed: use
+    /// `ptr::read_unaligned` on `data` to read a struct reliably.
     ///
     /// # Safety
     ///
@@ -560,7 +556,12 @@ impl RbResponse {
         if self.is_error() || self.data.is_null() {
             return None;
         }
-        Some(unsafe { &*(self.data as *const T) })
+        let data = self.data as *const T;
+        if !data.is_aligned() {
+            return None;
+        }
+        // SAFETY: non-null and aligned; caller guarantees it holds a T
+        Some(unsafe { &*data })
     }
 }
 

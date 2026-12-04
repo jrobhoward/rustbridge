@@ -137,7 +137,8 @@ typedef struct {
  * FFI buffer for binary transport responses
  *
  * Similar to FfiBuffer but designed specifically for binary struct responses.
- * The response data is a raw C struct that can be cast directly by the host.
+ * The response data holds the bytes of a C struct. It is not necessarily aligned
+ * for that struct, so copy the bytes out (e.g. with memcpy) instead of casting.
  *
  * Usage:
  * - error_code == 0: Success, data points to response struct
