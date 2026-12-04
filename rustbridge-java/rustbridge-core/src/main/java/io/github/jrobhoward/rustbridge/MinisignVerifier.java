@@ -1,15 +1,19 @@
 package io.github.jrobhoward.rustbridge;
 
-import net.i2p.crypto.eddsa.EdDSAEngine;
-import net.i2p.crypto.eddsa.EdDSAPublicKey;
-import net.i2p.crypto.eddsa.spec.EdDSANamedCurveTable;
-import net.i2p.crypto.eddsa.spec.EdDSAParameterSpec;
-import net.i2p.crypto.eddsa.spec.EdDSAPublicKeySpec;
 import org.bouncycastle.crypto.digests.Blake2bDigest;
 
-import java.security.*;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
+import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.SignatureException;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 
 /**
  * Minisign signature verification using Ed25519.
@@ -31,11 +35,15 @@ public class MinisignVerifier {
     private static final int KEY_ID_BYTES = 8;
     private static final int ALGORITHM_ID_BYTES = 2;
 
-    // Algorithm ID for Ed25519 public key ("Ed" = 0x45, 0x64 in ASCII)
-    private static final byte[] ED25519_PUBKEY_ALGORITHM_ID = {0x45, 0x64};
+    private static final byte[] PUBLIC_KEY_ALGORITHM_ID = {'E', 'd'};
+    private static final byte[] SIGNATURE_ALGORITHM_ID = {'E', 'D'}; // prehashed with BLAKE2b
+    private static final byte[] LEGACY_ALGORITHM_ID = {'E', 'd'}; // not prehashed
 
-    // Algorithm ID for Ed25519 signature ("ED" = 0x45, 0x44 in ASCII)
-    private static final byte[] ED25519_SIG_ALGORITHM_ID = {0x45, 0x44};
+    private static final String UNTRUSTED_COMMENT_PREFIX = "untrusted comment: ";
+    private static final String TRUSTED_COMMENT_PREFIX = "trusted comment: ";
+
+    // What comes before the 32 key bytes in an X.509-encoded Ed25519 public key
+    private static final byte[] X509_PREFIX = HexFormat.of().parseHex("302a300506032b6570032100");
 
     private final PublicKey publicKey;
     private final byte[] keyId;
@@ -47,78 +55,40 @@ public class MinisignVerifier {
      * @throws InvalidKeyException if the key format is invalid
      */
     public MinisignVerifier(String publicKeyBase64) throws InvalidKeyException {
-        this.publicKey = parsePublicKey(publicKeyBase64);
-        this.keyId = extractKeyId(publicKeyBase64);
-    }
-
-    /**
-     * Parse a minisign public key from base64 format.
-     *
-     * <p>Format: 2 bytes algorithm ID + 8 bytes key ID + 32 bytes public key
-     *
-     * @param publicKeyBase64 base64-encoded public key
-     * @return EdDSA public key
-     * @throws InvalidKeyException if the key format is invalid
-     */
-    private static PublicKey parsePublicKey(String publicKeyBase64) throws InvalidKeyException {
+        byte[] decoded;
         try {
-            byte[] decoded = Base64.getDecoder().decode(publicKeyBase64.trim());
+            decoded = decodeBase64(publicKeyBase64.trim());
+        } catch (IllegalArgumentException e) {
+            throw new InvalidKeyException("Invalid base64 encoding in public key", e);
+        }
 
-            if (decoded.length != ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_PUBLIC_KEY_BYTES) {
-                throw new InvalidKeyException(
-                        "Invalid public key length: expected " +
-                                (ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_PUBLIC_KEY_BYTES) +
-                                ", got " + decoded.length
-                );
-            }
-
-            // Verify algorithm ID
-            byte[] algorithmId = Arrays.copyOfRange(decoded, 0, ALGORITHM_ID_BYTES);
-            if (!Arrays.equals(algorithmId, ED25519_PUBKEY_ALGORITHM_ID)) {
-                throw new InvalidKeyException(
-                        "Invalid algorithm ID: expected Ed25519, got " +
-                                bytesToHex(algorithmId)
-                );
-            }
-
-            // Extract the 32-byte Ed25519 public key (after algo ID and key ID)
-            byte[] keyBytes = Arrays.copyOfRange(
-                    decoded,
-                    ALGORITHM_ID_BYTES + KEY_ID_BYTES,
-                    ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_PUBLIC_KEY_BYTES
+        int keyOffset = ALGORITHM_ID_BYTES + KEY_ID_BYTES;
+        int expectedLength = keyOffset + ED25519_PUBLIC_KEY_BYTES;
+        if (decoded.length != expectedLength) {
+            throw new InvalidKeyException(
+                    "Invalid public key length: expected " + expectedLength + ", got " + decoded.length
             );
+        }
 
-            // Create EdDSA public key using i2p library
-            EdDSAParameterSpec spec = EdDSANamedCurveTable.getByName("Ed25519");
-            EdDSAPublicKeySpec pubKeySpec = new EdDSAPublicKeySpec(keyBytes, spec);
-            return new EdDSAPublicKey(pubKeySpec);
-        } catch (Exception e) {
+        byte[] algorithmId = Arrays.copyOf(decoded, ALGORITHM_ID_BYTES);
+        if (!Arrays.equals(algorithmId, PUBLIC_KEY_ALGORITHM_ID)) {
+            throw new InvalidKeyException(
+                    "Invalid algorithm ID: expected Ed25519, got " + HexFormat.of().formatHex(algorithmId)
+            );
+        }
+
+        this.keyId = Arrays.copyOfRange(decoded, ALGORITHM_ID_BYTES, keyOffset);
+        byte[] keyBytes = Arrays.copyOfRange(decoded, keyOffset, expectedLength);
+        try {
+            this.publicKey = KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new X509EncodedKeySpec(concat(X509_PREFIX, keyBytes)));
+        } catch (GeneralSecurityException e) {
             throw new InvalidKeyException("Failed to parse public key", e);
         }
     }
 
     /**
-     * Extract the key ID from a minisign public key.
-     *
-     * @param publicKeyBase64 base64-encoded public key
-     * @return 8-byte key ID
-     * @throws InvalidKeyException if the key format is invalid
-     */
-    private static byte[] extractKeyId(String publicKeyBase64) throws InvalidKeyException {
-        byte[] decoded = Base64.getDecoder().decode(publicKeyBase64.trim());
-        if (decoded.length != ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_PUBLIC_KEY_BYTES) {
-            throw new InvalidKeyException("Invalid public key length");
-        }
-        // Key ID is right after the algorithm ID
-        return Arrays.copyOfRange(
-                decoded,
-                ALGORITHM_ID_BYTES,
-                ALGORITHM_ID_BYTES + KEY_ID_BYTES
-        );
-    }
-
-    /**
-     * Parse a minisign signature from the multi-line format.
+     * Parse the contents of a .minisig file.
      *
      * <p>Format:
      * <pre>
@@ -128,130 +98,135 @@ public class MinisignVerifier {
      * &lt;base64-encoded global signature&gt;
      * </pre>
      *
-     * <p>We only use the second line (the signature itself).
-     *
-     * @param signatureString multi-line signature string
-     * @return parsed signature components
      * @throws SignatureException if parsing fails
      */
-    private static ParsedSignature parseSignature(String signatureString)
-            throws SignatureException {
-        String[] lines = signatureString.split("\n");
-        if (lines.length < 2) {
-            throw new SignatureException("Invalid signature format: expected at least 2 lines");
+    private static ParsedSignature parseSignature(String signatureString) throws SignatureException {
+        String text = signatureString.replace("\r\n", "\n");
+        if (text.endsWith("\n")) {
+            text = text.substring(0, text.length() - 1);
         }
 
-        // The signature is on the second line
-        String signatureBase64 = lines[1].trim();
+        String[] lines = text.split("\n", -1);
+        if (lines.length != 4) {
+            throw new SignatureException("Invalid signature format: expected 4 lines");
+        }
+        if (!lines[0].startsWith(UNTRUSTED_COMMENT_PREFIX) || !lines[2].startsWith(TRUSTED_COMMENT_PREFIX)) {
+            throw new SignatureException("Invalid signature format: missing comment");
+        }
+        if (hasControlCharacter(lines[0]) || hasControlCharacter(lines[2])) {
+            throw new SignatureException("Invalid signature format: control character in comment");
+        }
 
+        byte[] decoded;
+        byte[] globalSignature;
         try {
-            byte[] decoded = Base64.getDecoder().decode(signatureBase64);
-
-            if (decoded.length != ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_SIGNATURE_BYTES) {
-                throw new SignatureException(
-                        "Invalid signature length: expected " +
-                                (ALGORITHM_ID_BYTES + KEY_ID_BYTES + ED25519_SIGNATURE_BYTES) +
-                                ", got " + decoded.length
-                );
-            }
-
-            // Check algorithm ID - "ED" = prehashed, "Ed" = legacy non-prehashed
-            byte[] algorithmId = Arrays.copyOfRange(decoded, 0, ALGORITHM_ID_BYTES);
-            boolean isPrehashed;
-            if (Arrays.equals(algorithmId, ED25519_SIG_ALGORITHM_ID)) {
-                isPrehashed = true;  // "ED" - prehashed with BLAKE2b
-            } else if (Arrays.equals(algorithmId, ED25519_PUBKEY_ALGORITHM_ID)) {
-                isPrehashed = false; // "Ed" - legacy non-prehashed
-            } else {
-                throw new SignatureException(
-                        "Invalid algorithm ID in signature: expected Ed25519, got " +
-                                bytesToHex(algorithmId)
-                );
-            }
-
-            // Extract key ID
-            byte[] keyId = Arrays.copyOfRange(
-                    decoded,
-                    ALGORITHM_ID_BYTES,
-                    ALGORITHM_ID_BYTES + KEY_ID_BYTES
-            );
-
-            // Extract signature
-            byte[] signature = Arrays.copyOfRange(
-                    decoded,
-                    ALGORITHM_ID_BYTES + KEY_ID_BYTES,
-                    decoded.length
-            );
-
-            return new ParsedSignature(keyId, signature, isPrehashed);
+            decoded = decodeBase64(lines[1]);
+            globalSignature = decodeBase64(lines[3]);
         } catch (IllegalArgumentException e) {
             throw new SignatureException("Invalid base64 encoding in signature", e);
         }
-    }
 
-    /**
-     * Convert bytes to hex string for debugging.
-     */
-    private static String bytesToHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder();
-        for (byte b : bytes) {
-            sb.append(String.format("%02x", b));
+        int signatureOffset = ALGORITHM_ID_BYTES + KEY_ID_BYTES;
+        int expectedLength = signatureOffset + ED25519_SIGNATURE_BYTES;
+        if (decoded.length != expectedLength) {
+            throw new SignatureException(
+                    "Invalid signature length: expected " + expectedLength + ", got " + decoded.length
+            );
         }
-        return sb.toString();
+        if (globalSignature.length != ED25519_SIGNATURE_BYTES) {
+            throw new SignatureException(
+                    "Invalid global signature length: expected " + ED25519_SIGNATURE_BYTES +
+                            ", got " + globalSignature.length
+            );
+        }
+
+        byte[] algorithmId = Arrays.copyOf(decoded, ALGORITHM_ID_BYTES);
+        if (Arrays.equals(algorithmId, LEGACY_ALGORITHM_ID)) {
+            throw new SignatureException("Legacy minisign signatures are not supported");
+        }
+        if (!Arrays.equals(algorithmId, SIGNATURE_ALGORITHM_ID)) {
+            throw new SignatureException(
+                    "Invalid algorithm ID in signature: expected Ed25519, got " +
+                            HexFormat.of().formatHex(algorithmId)
+            );
+        }
+
+        return new ParsedSignature(
+                Arrays.copyOfRange(decoded, ALGORITHM_ID_BYTES, signatureOffset),
+                Arrays.copyOfRange(decoded, signatureOffset, expectedLength),
+                lines[2].substring(TRUSTED_COMMENT_PREFIX.length()),
+                globalSignature
+        );
     }
 
     /**
-     * Verify a minisign signature against data.
+     * Check for ASCII control characters other than tab.
+     */
+    private static boolean hasControlCharacter(String text) {
+        return text.chars().anyMatch(c -> (c < ' ' && c != '\t') || c == 0x7f);
+    }
+
+    /**
+     * Decode standard base64, accepting only the canonical encoding.
+     */
+    private static byte[] decodeBase64(String encoded) {
+        byte[] decoded = Base64.getDecoder().decode(encoded);
+        if (!Base64.getEncoder().encodeToString(decoded).equals(encoded)) {
+            throw new IllegalArgumentException("Base64 encoding is not canonical");
+        }
+        return decoded;
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] result = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, result, first.length, second.length);
+        return result;
+    }
+
+    /**
+     * Verify a minisign signature against data, including its trusted comment.
      *
      * @param data            the data that was signed
-     * @param signatureString the minisign signature (multi-line format)
+     * @param signatureString the contents of a .minisig file
      * @return true if the signature is valid, false otherwise
-     * @throws SignatureException if signature verification fails
+     * @throws SignatureException if the signature is malformed or has an unsupported type, such as
+     *                            legacy (not prehashed) signatures
      */
     public boolean verify(byte[] data, String signatureString) throws SignatureException {
+        ParsedSignature sig = parseSignature(signatureString);
+
+        if (!Arrays.equals(keyId, sig.keyId)) {
+            return false;
+        }
+
+        Blake2bDigest blake2b = new Blake2bDigest(512);
+        blake2b.update(data, 0, data.length);
+        byte[] hash = new byte[blake2b.getDigestSize()];
+        blake2b.doFinal(hash, 0);
+
+        // The global signature covers the signature and the trusted comment
+        byte[] signedComment = concat(sig.signature, sig.trustedComment.getBytes(StandardCharsets.UTF_8));
+
+        return verifyEd25519(hash, sig.signature) && verifyEd25519(signedComment, sig.globalSignature);
+    }
+
+    private boolean verifyEd25519(byte[] message, byte[] signature) throws SignatureException {
+        Signature verifier;
         try {
-            // Parse the signature
-            ParsedSignature sig = parseSignature(signatureString);
-
-            // Verify key ID matches
-            if (!Arrays.equals(this.keyId, sig.keyId)) {
-                return false;
-            }
-
-            // Minisign "ED" signatures are prehashed - compute BLAKE2b-512 hash first
-            // This matches SIGALG_PREHASHED in the minisign crate
-            byte[] dataToVerify;
-            if (sig.isPrehashed) {
-                Blake2bDigest blake2b = new Blake2bDigest(512); // 512 bits = 64 bytes
-                blake2b.update(data, 0, data.length);
-                dataToVerify = new byte[64];
-                blake2b.doFinal(dataToVerify, 0);
-            } else {
-                dataToVerify = data;
-            }
-
-            // Verify the signature using Ed25519
-            Signature verifier = new EdDSAEngine(MessageDigest.getInstance("SHA-512"));
+            verifier = Signature.getInstance("Ed25519");
             verifier.initVerify(publicKey);
-            verifier.update(dataToVerify);
-            return verifier.verify(sig.signature);
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
             throw new SignatureException("Ed25519 verification failed", e);
         }
+        verifier.update(message);
+        try {
+            return verifier.verify(signature);
+        } catch (SignatureException e) {
+            // The JDK throws for values that cannot be part of a valid signature
+            return false;
+        }
     }
 
-    /**
-     * Parsed signature components.
-     */
-    private static class ParsedSignature {
-        final byte[] keyId;
-        final byte[] signature;
-        final boolean isPrehashed;
-
-        ParsedSignature(byte[] keyId, byte[] signature, boolean isPrehashed) {
-            this.keyId = keyId;
-            this.signature = signature;
-            this.isPrehashed = isPrehashed;
-        }
+    private record ParsedSignature(byte[] keyId, byte[] signature, String trustedComment, byte[] globalSignature) {
     }
 }

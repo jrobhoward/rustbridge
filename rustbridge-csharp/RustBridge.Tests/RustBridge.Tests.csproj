@@ -15,6 +15,12 @@
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Signature test cases shared by every loader -->
+  <ItemGroup>
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\minisign_vectors.json"
+             Link="minisign_vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.6.2" />

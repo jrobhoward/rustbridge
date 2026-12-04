@@ -314,7 +314,7 @@ curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
 
 A hit does not mean the code is exploitable (the Go module imports only `blake2b` from `x/crypto`, for example), but module-level scanners flag every downstream user, so bump anyway. Say which you checked: "flagged" versus "reachable".
 
-The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others.
+The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/`, and every suite runs them (Erlang uses the Rust verifier).
 
 ### 3. Runtime and toolchain floors
 

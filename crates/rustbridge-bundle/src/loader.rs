@@ -450,9 +450,22 @@ fn verify_minisign_signature(
 ) -> BundleResult<()> {
     use minisign_verify::{PublicKey, Signature};
 
+    let public_key_base64 = public_key_base64.trim();
     let public_key = PublicKey::from_base64(public_key_base64).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid public key: {e}"))
     })?;
+    // "RW" is the base64 form of "Ed". minisign-verify also accepts "ED", which is for signatures
+    if !public_key_base64.starts_with("RW") {
+        return Err(BundleError::SignatureVerificationFailed(
+            "Invalid public key: unknown algorithm".to_string(),
+        ));
+    }
+
+    if !has_minisign_format(signature_content) {
+        return Err(BundleError::SignatureVerificationFailed(
+            "Invalid signature format".to_string(),
+        ));
+    }
     let signature = Signature::decode(signature_content).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid signature format: {e}"))
     })?;
@@ -461,6 +474,21 @@ fn verify_minisign_signature(
     public_key
         .verify(data, &signature, allow_legacy)
         .map_err(|e| BundleError::SignatureVerificationFailed(e.to_string()))
+}
+
+/// Check the parts of the signature format that `minisign-verify` does not: exactly four
+/// lines, and comments without control characters.
+fn has_minisign_format(signature_content: &str) -> bool {
+    let lines: Vec<&str> = signature_content.lines().collect();
+    let [untrusted_comment, _, trusted_comment, _] = lines[..] else {
+        return false;
+    };
+    let has_control = |line: &str| line.contains(|c: char| c.is_ascii_control() && c != '\t');
+
+    untrusted_comment.starts_with("untrusted comment: ")
+        && trusted_comment.starts_with("trusted comment: ")
+        && !has_control(untrusted_comment)
+        && !has_control(trusted_comment)
 }
 
 #[cfg(test)]

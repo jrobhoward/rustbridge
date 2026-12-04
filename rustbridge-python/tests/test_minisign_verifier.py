@@ -1,6 +1,9 @@
 """Tests for MinisignVerifier."""
 
 import base64
+import json
+from pathlib import Path
+
 import pytest
 
 from rustbridge import MinisignVerifier
@@ -17,6 +20,12 @@ def _make_test_public_key(key_id: bytes = b"\x00" * 8) -> str:
     # Using all zeros for the public key (invalid for real signing but valid format)
     key_bytes = b"Ed" + key_id + b"\x00" * 32
     return base64.b64encode(key_bytes).decode()
+
+
+def _make_test_signature(signature_base64: str) -> str:
+    """Create a .minisig file with the given signature and an all-zero global signature."""
+    global_signature = base64.b64encode(b"\x00" * 64).decode()
+    return f"untrusted comment: test\n{signature_base64}\ntrusted comment: test\n{global_signature}\n"
 
 
 # Test public key (base64 encoded)
@@ -79,12 +88,12 @@ class TestMinisignVerifier:
     def test_parse_signature___too_few_lines___raises_value_error(self) -> None:
         verifier = MinisignVerifier(TEST_PUBLIC_KEY)
 
-        with pytest.raises(ValueError, match="expected at least 2 lines"):
+        with pytest.raises(ValueError, match="expected 4 lines"):
             verifier.verify(b"data", "single line")
 
     def test_parse_signature___invalid_base64___raises_value_error(self) -> None:
         verifier = MinisignVerifier(TEST_PUBLIC_KEY)
-        invalid_sig = "untrusted comment: test\nnot-valid-base64!!!"
+        invalid_sig = _make_test_signature("not-valid-base64!!!")
 
         with pytest.raises(ValueError, match="Invalid base64"):
             verifier.verify(b"data", invalid_sig)
@@ -93,7 +102,7 @@ class TestMinisignVerifier:
         verifier = MinisignVerifier(TEST_PUBLIC_KEY)
         # Signature should be 74 bytes, this is too short
         short_sig = base64.b64encode(b"short").decode()
-        invalid_sig = f"untrusted comment: test\n{short_sig}"
+        invalid_sig = _make_test_signature(short_sig)
 
         with pytest.raises(ValueError, match="Invalid signature length"):
             verifier.verify(b"data", invalid_sig)
@@ -103,7 +112,7 @@ class TestMinisignVerifier:
         # Wrong algo (XX) + 8 bytes key ID + 64 bytes sig = 74 bytes
         wrong_algo = b"XX" + b"\x00" * 72
         encoded_sig = base64.b64encode(wrong_algo).decode()
-        invalid_sig = f"untrusted comment: test\n{encoded_sig}"
+        invalid_sig = _make_test_signature(encoded_sig)
 
         with pytest.raises(ValueError, match="Invalid algorithm ID in signature"):
             verifier.verify(b"data", invalid_sig)
@@ -116,7 +125,7 @@ class TestMinisignVerifier:
         # Note: "ED" (0x45, 0x44) indicates prehashed signature
         different_key_id = b"ED" + b"\xff" * 8 + b"\x00" * 64
         encoded_sig = base64.b64encode(different_key_id).decode()
-        sig = f"untrusted comment: test\n{encoded_sig}"
+        sig = _make_test_signature(encoded_sig)
 
         result = verifier.verify(b"data", sig)
 
@@ -134,7 +143,7 @@ class TestMinisignVerifier:
         # Note: "ED" (0x45, 0x44) indicates prehashed signature
         invalid_sig_bytes = b"ED" + key_id + b"\x00" * 64
         encoded_sig = base64.b64encode(invalid_sig_bytes).decode()
-        sig = f"untrusted comment: test\n{encoded_sig}"
+        sig = _make_test_signature(encoded_sig)
 
         result = verifier.verify(b"data", sig)
 
@@ -178,3 +187,23 @@ class TestMinisignVerifierOracleVectors:
         result = verifier.verify(ORACLE_TEST_DATA, tampered_sig)
 
         assert result is False
+
+
+_REPO_ROOT = Path(__file__).parents[2]
+SHARED_VECTORS = json.loads(
+    (_REPO_ROOT / "crates/rustbridge-bundle/testdata/minisign_vectors.json").read_text("utf-8")
+)
+
+
+class TestMinisignVerifierSharedVectors:
+    """The signature test cases shared by every loader."""
+
+    @pytest.mark.parametrize("vector", SHARED_VECTORS, ids=lambda vector: vector["name"])
+    def test_verify___shared_vector___matches_expected_result(self, vector: dict) -> None:
+        try:
+            verifier = MinisignVerifier(vector["public_key"])
+            result = verifier.verify(vector["data"].encode(), vector["signature"])
+        except ValueError:
+            result = False
+
+        assert result is vector["valid"]

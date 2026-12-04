@@ -18,15 +18,19 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `RbResponse::as_ref` is replaced by `RbResponse::read`, which copies the struct out and so works for any alignment. `RbResponse::success` needs a `Copy` type
 - **Rust**: `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` are now documented as implementation details of `rustbridge`, and expose less: their `prelude` modules, the types `rustbridge-ffi` re-exported from other crates (other than `LogCallback`), `AsyncRuntime::handle`, `FfiLoggingLayer` and `ReloadHandle` (use `rustbridge_logging::set_log_level`) are gone. `rustbridge` no longer re-exports `PluginHandleManager`. Plugins that depend on `rustbridge` and use its `prelude` are not affected
 - **Rust**: Signing bundles with `rustbridge-bundle` (`SigningKey` and `BundleBuilder::with_signing_key`) needs its new `sign` feature. Verifying signatures does not
+- **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 
 ### Changed
 - **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
+- **Java/Kotlin**: Signatures are verified with the JDK's Ed25519 instead of `net.i2p.crypto:eddsa`, which is unmaintained and accepts altered copies of a valid signature (signature malleability)
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 
 ### Added
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 
 ### Fixed
+- **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
+- **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected
 - **Rust**: `PluginFactory::create_configured` now receives the configuration data set by the host. Previously no host loader passed it on, so plugins using `rustbridge_entry!(MyPlugin::create)` were always built with `Default`. Plugins need to be rebuilt with this release; hosts do not. A constructor error now makes `plugin_init` fail and is sent to the host's log callback
 - **Rust**: The `log_level` setting now applies to every plugin instance. Previously only the first one in a process could turn on more verbose logging
 - **Rust**: The `shutdown_timeout_ms` setting is now respected. Previously the timeout was always 5 seconds

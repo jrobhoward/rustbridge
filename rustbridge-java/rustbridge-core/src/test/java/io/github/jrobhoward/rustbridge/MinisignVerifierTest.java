@@ -1,12 +1,19 @@
 package io.github.jrobhoward.rustbridge;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.InvalidKeyException;
 import java.security.SignatureException;
 import java.util.Base64;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -176,5 +183,28 @@ class MinisignVerifierTest {
 
             assertFalse(result, "Tampered signature should fail verification");
         }
+    }
+
+    /**
+     * The signature test cases shared by every loader.
+     */
+    @TestFactory
+    Stream<DynamicTest> verify___shared_vector___matches_expected_result() throws IOException {
+        Path path = Path.of("../../crates/rustbridge-bundle/testdata/minisign_vectors.json");
+        JsonNode vectors = JsonMapper.getInstance().readTree(path.toFile());
+
+        return StreamSupport.stream(vectors.spliterator(), false)
+                .map(vector -> DynamicTest.dynamicTest(vector.get("name").asText(), () -> {
+                    byte[] data = vector.get("data").asText().getBytes(StandardCharsets.UTF_8);
+                    boolean result;
+                    try {
+                        MinisignVerifier verifier = new MinisignVerifier(vector.get("public_key").asText());
+                        result = verifier.verify(data, vector.get("signature").asText());
+                    } catch (InvalidKeyException | SignatureException e) {
+                        result = false;
+                    }
+
+                    assertEquals(vector.get("valid").asBoolean(), result);
+                }));
     }
 }

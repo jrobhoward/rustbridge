@@ -41,6 +41,30 @@ fn verify_minisign_signature___changed_trusted_comment___is_rejected() {
     assert!(result.is_err());
 }
 
+#[test]
+fn verify_minisign_signature___shared_vectors___match_expected_result() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/minisign_vectors.json");
+    let vectors: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+
+    let wrong: Vec<&str> = vectors
+        .iter()
+        .filter(|vector| {
+            let text = |field: &str| vector[field].as_str().unwrap();
+            let result = verify_minisign_signature(
+                text("public_key"),
+                text("data").as_bytes(),
+                text("signature"),
+            );
+            result.is_ok() != vector["valid"].as_bool().unwrap()
+        })
+        .map(|vector| vector["name"].as_str().unwrap())
+        .collect();
+
+    assert!(!vectors.is_empty());
+    assert_eq!(wrong, Vec::<&str>::new());
+}
+
 fn create_test_bundle(temp_dir: &TempDir) -> PathBuf {
     let bundle_path = temp_dir.path().join("test.rbp");
 
