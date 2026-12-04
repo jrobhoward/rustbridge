@@ -4,6 +4,7 @@
 
 #![allow(non_snake_case)]
 
+use rustbridge::ffi_exports::plugin_init;
 use rustbridge::prelude::*;
 
 #[derive(Default)]
@@ -52,6 +53,15 @@ fn plugin_create_with_config___constructor_succeeds___returns_plugin() {
 
     assert!(!plugin.is_null());
     drop(unsafe { Box::from_raw(plugin as *mut Box<dyn Plugin>) });
+}
+
+#[test]
+fn plugin_init___constructor_panics___returns_null() {
+    let config = br#"{"data":{"x":1}}"#;
+
+    let handle = unsafe { plugin_init(plugin_create(), config.as_ptr(), config.len(), None) };
+
+    assert!(handle.is_null());
 }
 
 #[test]

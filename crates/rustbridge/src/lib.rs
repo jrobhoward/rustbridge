@@ -113,6 +113,12 @@ pub mod ffi_exports {
     };
 }
 
+/// Used by the code that `rustbridge_entry!` generates. Not a public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use rustbridge_core::DeferredPlugin;
+}
+
 /// Prelude module for convenient imports.
 ///
 /// Use `use rustbridge::prelude::*;` to import commonly used types.

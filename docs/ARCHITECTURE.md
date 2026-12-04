@@ -914,8 +914,10 @@ pub struct MyPluginConfig {
 }
 
 impl PluginFactory for MyPlugin {
-    fn create(config: &PluginConfig) -> PluginResult<Self> {
-        let my_config: MyPluginConfig = config.get("settings")?;
+    fn create_configured(config: &PluginConfig) -> PluginResult<Self> {
+        let my_config: MyPluginConfig = config
+            .get("settings")
+            .ok_or_else(|| PluginError::ConfigError("missing settings".into()))?;
         Ok(MyPlugin::new(my_config))
     }
 }

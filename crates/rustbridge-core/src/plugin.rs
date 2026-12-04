@@ -140,12 +140,22 @@ pub trait Plugin: Send + Sync + 'static {
     fn supported_types(&self) -> Vec<&'static str> {
         Vec::new()
     }
+
+    /// Build the real plugin if this is only a placeholder for it
+    ///
+    /// Called by the framework when the host's config is known, before
+    /// `on_start`. Not meant to be implemented by plugin authors.
+    #[doc(hidden)]
+    fn __build(&self, _config: &PluginConfig) -> PluginResult<Option<Box<dyn Plugin>>> {
+        Ok(None)
+    }
 }
 
 /// Factory trait for creating plugins with optional configuration.
 ///
-/// The framework calls `create()` which handles the null-config case
-/// automatically by falling back to `Default::default()`.
+/// The framework calls `create()` with the config the host passes when loading
+/// the plugin. If the host set no configuration data, it falls back to
+/// `Default::default()`.
 ///
 /// Plugin authors only need to override `create_configured()` if they
 /// want to use config.data for initialization.
@@ -175,22 +185,65 @@ pub trait Plugin: Send + Sync + 'static {
 pub trait PluginFactory: Default + Plugin + Sized {
     /// Create a plugin instance. Called by the framework.
     ///
-    /// Default implementation: uses `Default` when config.data is null,
-    /// otherwise calls `create_configured()`.
+    /// Default implementation: uses `Default` when config.data is null or an
+    /// empty object (which hosts send when no data is set), otherwise calls
+    /// `create_configured()`.
     fn create(config: &PluginConfig) -> PluginResult<Self> {
-        if config.data.is_null() {
+        let data = &config.data;
+        if data.is_null() || data.as_object().is_some_and(|data| data.is_empty()) {
             Ok(Self::default())
         } else {
             Self::create_configured(config)
         }
     }
 
-    /// Create a plugin with non-null config.data.
+    /// Create a plugin with non-empty config.data.
     ///
     /// Override this to parse and use configuration data.
     /// Default implementation ignores config and uses `Default`.
     fn create_configured(_config: &PluginConfig) -> PluginResult<Self> {
         Ok(Self::default())
+    }
+}
+
+/// Placeholder for a plugin that needs the host's config to be constructed
+///
+/// `plugin_create` has no config, so `rustbridge_entry!(MyPlugin::create)` makes
+/// it return this, and `plugin_init` replaces it with the real plugin.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct DeferredPlugin<P>(std::marker::PhantomData<fn() -> P>);
+
+impl<P> DeferredPlugin<P> {
+    fn not_built<T>() -> PluginResult<T> {
+        Err(PluginError::InvalidState {
+            expected: "plugin built from its config".to_string(),
+            actual: "placeholder".to_string(),
+        })
+    }
+}
+
+#[async_trait]
+impl<P: PluginFactory> Plugin for DeferredPlugin<P> {
+    async fn on_start(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        Self::not_built()
+    }
+
+    async fn handle_request(
+        &self,
+        _ctx: &PluginContext,
+        _type_tag: &str,
+        _payload: &[u8],
+    ) -> PluginResult<Vec<u8>> {
+        Self::not_built()
+    }
+
+    async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        Self::not_built()
+    }
+
+    fn __build(&self, config: &PluginConfig) -> PluginResult<Option<Box<dyn Plugin>>> {
+        Ok(Some(Box::new(P::create(config)?)))
     }
 }
 

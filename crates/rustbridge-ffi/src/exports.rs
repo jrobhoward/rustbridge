@@ -105,8 +105,18 @@ unsafe fn plugin_init_impl(
     // Install panic hook to log panics via FFI callback
     crate::panic_guard::install_panic_hook();
 
+    // A plugin that is constructed from its config is only a placeholder until now
+    let plugin = match plugin.__build(&config) {
+        Ok(Some(built)) => built,
+        Ok(None) => *plugin,
+        Err(e) => {
+            tracing::error!("Failed to create plugin: {}", e);
+            return ptr::null_mut();
+        }
+    };
+
     // Create the handle
-    let handle = match PluginHandle::new(*plugin, config) {
+    let handle = match PluginHandle::new(plugin, config) {
         Ok(h) => h,
         Err(e) => {
             tracing::error!("Failed to create handle: {}", e);
@@ -309,8 +319,7 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
     // Unregister from the callback manager on return, even if on_stop panics
     let _log_registration = LogRegistration::resume();
 
-    // Shutdown with default timeout
-    match plugin_handle.shutdown(5000) {
+    match plugin_handle.shutdown(plugin_handle.shutdown_timeout_ms()) {
         Ok(()) => true,
         Err(e) => {
             tracing::error!("Shutdown error: {}", e);

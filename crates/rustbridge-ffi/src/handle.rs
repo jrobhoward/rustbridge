@@ -184,6 +184,11 @@ impl PluginHandle {
             .call_sync(self.plugin.handle_request(&self.context, type_tag, request))
     }
 
+    /// Get the shutdown timeout from the plugin's config
+    pub(crate) fn shutdown_timeout_ms(&self) -> u64 {
+        self.context.config.shutdown_timeout_ms
+    }
+
     /// Shutdown the plugin
     pub fn shutdown(&self, timeout_ms: u64) -> PluginResult<()> {
         let current_state = self.context.state();

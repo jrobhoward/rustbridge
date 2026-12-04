@@ -87,8 +87,10 @@ impl PluginFactory for RegexPlugin {
 
 The trait provides a default `create()` implementation that:
 
-- Returns `Self::default()` if `config.data` is null
+- Returns `Self::default()` if `config.data` is null or empty
 - Calls `create_configured()` if `config.data` has a value
+
+The framework calls it with the configuration the host passes when loading the plugin. If it returns an error, loading fails and the error is sent to the host's log callback.
 
 ## Update Logging
 

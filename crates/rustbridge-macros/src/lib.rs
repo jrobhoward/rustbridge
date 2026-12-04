@@ -154,7 +154,7 @@ pub fn derive_message(input: TokenStream) -> TokenStream {
 /// rustbridge_entry!(MyPlugin::default);
 /// ```
 ///
-/// For plugins using `PluginFactory::create` (receives config at construction time):
+/// For plugins using `PluginFactory::create` (receives the host's config at construction time):
 /// ```ignore
 /// rustbridge_entry!(MyPlugin::create);
 /// ```
@@ -182,21 +182,17 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
         };
 
         quote! {
-            /// FFI entry point - creates a new plugin instance with default config
+            /// FFI entry point - creates a new plugin instance
             ///
-            /// Returns null if the constructor fails or panics.
+            /// The plugin is constructed by `plugin_init`, which has the host's config.
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn plugin_create() -> *mut ::std::ffi::c_void {
                 ::std::panic::catch_unwind(|| {
-                    let config = ::rustbridge::PluginConfig::default();
-                    match <#type_path as ::rustbridge::PluginFactory>::create(&config) {
-                        Ok(plugin) => {
-                            let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(plugin);
-                            let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
-                            Box::into_raw(boxed) as *mut ::std::ffi::c_void
-                        }
-                        Err(_) => ::std::ptr::null_mut(),
-                    }
+                    let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(
+                        ::rustbridge::__private::DeferredPlugin::<#type_path>::default(),
+                    );
+                    let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
+                    Box::into_raw(boxed) as *mut ::std::ffi::c_void
                 })
                 .unwrap_or(::std::ptr::null_mut())
             }

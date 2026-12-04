@@ -15,6 +15,8 @@ mod request;
 pub use config::{PluginConfig, PluginMetadata};
 pub use error::{PluginError, PluginResult};
 pub use lifecycle::LifecycleState;
+#[doc(hidden)]
+pub use plugin::DeferredPlugin;
 pub use plugin::{Plugin, PluginContext, PluginFactory};
 pub use request::{RequestContext, ResponseBuilder};
 
