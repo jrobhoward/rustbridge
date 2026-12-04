@@ -139,6 +139,7 @@ fn BundleLoader___trusted_key_signed_bundle___extracts_library() {
     let path = loader
         .extract_library_verified(
             Platform::LinuxX86_64,
+            "release",
             temp.path().join("out"),
             SignatureCheck::TrustedKey(&public_key),
         )
@@ -156,6 +157,7 @@ fn BundleLoader___bundle_signed_by_another_key___is_rejected_and_not_extracted()
 
     let result = loader.extract_library_verified(
         Platform::LinuxX86_64,
+        "release",
         &out,
         SignatureCheck::TrustedKey(&trusted),
     );

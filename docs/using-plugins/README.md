@@ -75,9 +75,9 @@ plugin.close()
 ### Example (Rust)
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 
-let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp", SignatureCheck::Skip)?;  // Development only
 
 let response = plugin.call("echo", r#"{"message": "Hello"}"#)?;
 println!("{}", response);

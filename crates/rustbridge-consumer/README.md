@@ -38,7 +38,7 @@ fn main() -> ConsumerResult<()> {
 ### Loading from a Bundle
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, PluginConfig, ConsumerResult, SignatureCheck};
 
 fn main() -> ConsumerResult<()> {
     let config = PluginConfig::default();
@@ -48,6 +48,7 @@ fn main() -> ConsumerResult<()> {
         "my-plugin-1.0.0.rbp",
         &config,
         None,  // No log callback
+        SignatureCheck::TrustedKey("RWS..."),  // The publisher's public key
     )?;
 
     // Make typed calls with automatic serialization

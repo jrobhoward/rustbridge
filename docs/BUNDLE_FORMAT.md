@@ -488,8 +488,7 @@ trusted public key to do it. Without one, loading fails. See the [Trust Model](#
 | Go | `WithTrustedPublicKey("RWS...")` | `WithVerifySignatures(false)` | `WithEmbeddedKeyIntegrityOnly()` |
 | Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` | `embedded_key_integrity_only => true` |
 
-In Rust, `load_bundle_with_verification` takes a `SignatureCheck`. `load_bundle` does not
-verify signatures.
+In Rust, `load_bundle` and the other bundle functions take a `SignatureCheck`.
 
 ```python
 from rustbridge import BundleLoader

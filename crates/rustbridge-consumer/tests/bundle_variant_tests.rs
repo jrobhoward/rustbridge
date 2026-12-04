@@ -8,7 +8,9 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unwrap_used)]
 
-use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{
+    LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig, SignatureCheck,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -75,6 +77,7 @@ fn load_bundle_variant___base_release___returns_release_variant() {
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -99,6 +102,7 @@ fn load_bundle_variant___base_debug___returns_debug_variant() {
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -123,6 +127,7 @@ fn load_bundle_variant___extended_release___returns_release_extended_variant() {
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -147,6 +152,7 @@ fn load_bundle_variant___extended_debug___returns_debug_extended_variant() {
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -177,6 +183,7 @@ fn load_bundle_variant___unload_and_reload___works() {
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -192,6 +199,7 @@ fn load_bundle_variant___unload_and_reload___works() {
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -226,6 +234,7 @@ fn load_bundle_variant___log_callback___captures_variant_text() {
         "release",
         &config,
         Some(callback),
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -273,6 +282,7 @@ fn load_bundle_variant___parallel_from_two_bundles___both_respond_correctly() {
             "release",
             &config,
             Some(callback),
+            SignatureCheck::Skip,
         )
         .unwrap();
 
@@ -299,6 +309,7 @@ fn load_bundle_variant___parallel_from_two_bundles___both_respond_correctly() {
             "release",
             &config,
             Some(callback),
+            SignatureCheck::Skip,
         )
         .unwrap();
 
@@ -332,6 +343,7 @@ fn load_bundle_variant___nonexistent_variant___returns_error() {
         "nonexistent",
         &PluginConfig::default(),
         None,
+        SignatureCheck::Skip,
     );
 
     assert!(result.is_err());

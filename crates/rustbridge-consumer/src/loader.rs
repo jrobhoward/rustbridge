@@ -233,14 +233,21 @@ impl NativePluginLoader {
     /// # Arguments
     ///
     /// * `bundle_path` - Path to the .rbp bundle file
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+    /// let plugin = NativePluginLoader::load_bundle(
+    ///     "my-plugin-1.0.0.rbp",
+    ///     SignatureCheck::TrustedKey("RWS..."),
+    /// )?;
     /// ```
-    pub fn load_bundle<P: AsRef<Path>>(bundle_path: P) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_with_config(bundle_path, &PluginConfig::default(), None)
+    pub fn load_bundle<P: AsRef<Path>>(
+        bundle_path: P,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
+        Self::load_bundle_with_config(bundle_path, &PluginConfig::default(), None, check)
     }
 
     /// Load a plugin from a bundle with custom configuration.
@@ -250,55 +257,25 @@ impl NativePluginLoader {
     /// * `bundle_path` - Path to the .rbp bundle file
     /// * `config` - Plugin configuration
     /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let config = PluginConfig::default();
     /// let plugin = NativePluginLoader::load_bundle_with_config(
     ///     "my-plugin-1.0.0.rbp",
-    ///     &config,
+    ///     &PluginConfig::default(),
     ///     None,
+    ///     SignatureCheck::TrustedKey("RWS..."),
     /// )?;
     /// ```
     pub fn load_bundle_with_config<P: AsRef<Path>>(
         bundle_path: P,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
-        let bundle_path = bundle_path.as_ref();
-        debug!("Loading bundle from: {}", bundle_path.display());
-
-        // Open and validate the bundle
-        let mut loader = BundleLoader::open(bundle_path)?;
-
-        // Check platform support
-        if !loader.supports_current_platform() {
-            return Err(ConsumerError::Bundle(
-                rustbridge_bundle::BundleError::UnsupportedPlatform(
-                    "Current platform not supported by bundle".to_string(),
-                ),
-            ));
-        }
-
-        // Each load gets a unique extraction directory to prevent SIGBUS from
-        // concurrent threads overwriting a file that another thread has mmap'd.
-        let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-        let extract_dir = bundle_path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(".rustbridge-cache")
-            .join(loader.manifest().plugin.name.as_str())
-            .join(loader.manifest().plugin.version.as_str())
-            .join(instance_id.to_string());
-
-        // Extract the library for the current platform
-        let lib_path = loader.extract_library_for_current_platform(&extract_dir)?;
-
-        debug!("Extracted library to: {}", lib_path.display());
-
-        // Load the extracted library
-        Self::load_with_config(lib_path, config, log_callback)
+        Self::load_bundle_variant_with_config(bundle_path, "release", config, log_callback, check)
     }
 
     /// Load a specific variant from a bundle with custom configuration.
@@ -312,16 +289,17 @@ impl NativePluginLoader {
     /// * `variant` - Variant name (e.g., "release", "debug")
     /// * `config` - Plugin configuration
     /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let config = PluginConfig::default();
     /// let plugin = NativePluginLoader::load_bundle_variant_with_config(
     ///     "my-plugin-1.0.0.rbp",
     ///     "debug",
-    ///     &config,
+    ///     &PluginConfig::default(),
     ///     None,
+    ///     SignatureCheck::TrustedKey("RWS..."),
     /// )?;
     /// ```
     pub fn load_bundle_variant_with_config<P: AsRef<Path>>(
@@ -329,11 +307,51 @@ impl NativePluginLoader {
         variant: &str,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
         let bundle_path = bundle_path.as_ref();
+        Self::load_bundle_from(bundle_path, variant, None, config, log_callback, check)
+    }
+
+    /// Load a plugin from a bundle to a specific extraction directory.
+    ///
+    /// This is useful when you want to control where the library is extracted.
+    ///
+    /// # Arguments
+    ///
+    /// * `bundle_path` - Path to the .rbp bundle file
+    /// * `extract_dir` - Directory to extract the library to
+    /// * `config` - Plugin configuration
+    /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
+    pub fn load_bundle_to_dir<P: AsRef<Path>, Q: AsRef<Path>>(
+        bundle_path: P,
+        extract_dir: Q,
+        config: &PluginConfig,
+        log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
+        Self::load_bundle_from(
+            bundle_path.as_ref(),
+            "release",
+            Some(extract_dir.as_ref()),
+            config,
+            log_callback,
+            check,
+        )
+    }
+
+    /// Load a bundle with all options.
+    fn load_bundle_from(
+        bundle_path: &Path,
+        variant: &str,
+        extract_dir: Option<&Path>,
+        config: &PluginConfig,
+        log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
         debug!(
-            "Loading bundle variant '{}' from: {}",
-            variant,
+            "Loading bundle variant '{variant}' from: {}",
             bundle_path.display()
         );
 
@@ -355,114 +373,10 @@ impl NativePluginLoader {
             ));
         }
 
-        // Each load gets a unique extraction directory to prevent SIGBUS from
-        // concurrent threads overwriting a file that another thread has mmap'd.
-        let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-        let extract_dir = bundle_path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(".rustbridge-cache")
-            .join(loader.manifest().plugin.name.as_str())
-            .join(loader.manifest().plugin.version.as_str())
-            .join(format!("{variant}-{instance_id}"));
-
-        // Extract the specified variant
-        let lib_path = loader.extract_library_variant(platform, variant, &extract_dir)?;
-
-        debug!("Extracted variant library to: {}", lib_path.display());
-
-        // Load the extracted library
-        Self::load_with_config(lib_path, config, log_callback)
-    }
-
-    /// Load a plugin from a bundle to a specific extraction directory.
-    ///
-    /// This is useful when you want to control where the library is extracted.
-    ///
-    /// # Arguments
-    ///
-    /// * `bundle_path` - Path to the .rbp bundle file
-    /// * `extract_dir` - Directory to extract the library to
-    /// * `config` - Plugin configuration
-    /// * `log_callback` - Optional callback to receive log messages
-    pub fn load_bundle_to_dir<P: AsRef<Path>, Q: AsRef<Path>>(
-        bundle_path: P,
-        extract_dir: Q,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-    ) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_verified(
-            bundle_path,
-            Some(extract_dir),
-            config,
-            log_callback,
-            SignatureCheck::Skip,
-        )
-    }
-
-    /// Load a plugin from a bundle with signature verification.
-    ///
-    /// # Arguments
-    ///
-    /// * `bundle_path` - Path to the .rbp bundle file
-    /// * `config` - Plugin configuration
-    /// * `log_callback` - Optional callback to receive log messages
-    /// * `check` - Which key the bundle's signatures must match
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// // Load with signature verification (recommended for production)
-    /// let plugin = NativePluginLoader::load_bundle_with_verification(
-    ///     "my-plugin-1.0.0.rbp",
-    ///     &PluginConfig::default(),
-    ///     None,
-    ///     SignatureCheck::TrustedKey("RWS..."),
-    /// )?;
-    /// ```
-    pub fn load_bundle_with_verification<P: AsRef<Path>>(
-        bundle_path: P,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-        check: SignatureCheck<'_>,
-    ) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_verified(bundle_path, None::<&Path>, config, log_callback, check)
-    }
-
-    /// Internal method to load a bundle with all options.
-    fn load_bundle_verified<P: AsRef<Path>, Q: AsRef<Path>>(
-        bundle_path: P,
-        extract_dir: Option<Q>,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-        check: SignatureCheck<'_>,
-    ) -> ConsumerResult<NativePlugin> {
-        let bundle_path = bundle_path.as_ref();
-        debug!("Loading bundle from: {}", bundle_path.display());
-
-        // Open and validate the bundle
-        let mut loader = BundleLoader::open(bundle_path)?;
-
-        // Check platform support
-        let platform = rustbridge_bundle::Platform::current().ok_or_else(|| {
-            ConsumerError::Bundle(rustbridge_bundle::BundleError::UnsupportedPlatform(
-                "Current platform is not supported".to_string(),
-            ))
-        })?;
-
-        if !loader.supports_current_platform() {
-            return Err(ConsumerError::Bundle(
-                rustbridge_bundle::BundleError::UnsupportedPlatform(
-                    "Current platform not supported by bundle".to_string(),
-                ),
-            ));
-        }
-
-        // Determine extraction directory
         // When no explicit dir is provided, each load gets a unique directory to
         // prevent SIGBUS from concurrent threads overwriting a mmap'd file.
-        let extract_dir_path: std::path::PathBuf = match extract_dir {
-            Some(dir) => dir.as_ref().to_path_buf(),
+        let extract_dir = match extract_dir {
+            Some(dir) => dir.to_path_buf(),
             None => {
                 let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
                 bundle_path
@@ -471,11 +385,11 @@ impl NativePluginLoader {
                     .join(".rustbridge-cache")
                     .join(loader.manifest().plugin.name.as_str())
                     .join(loader.manifest().plugin.version.as_str())
-                    .join(instance_id.to_string())
+                    .join(format!("{variant}-{instance_id}"))
             }
         };
 
-        let lib_path = loader.extract_library_verified(platform, &extract_dir_path, check)?;
+        let lib_path = loader.extract_library_verified(platform, variant, &extract_dir, check)?;
 
         debug!("Extracted library to: {}", lib_path.display());
 
@@ -593,7 +507,8 @@ mod tests {
 
     #[test]
     fn NativePluginLoader___load_bundle___nonexistent_bundle___returns_error() {
-        let result = NativePluginLoader::load_bundle("/nonexistent/bundle.rbp");
+        let result =
+            NativePluginLoader::load_bundle("/nonexistent/bundle.rbp", SignatureCheck::Skip);
 
         assert!(result.is_err());
         let err = result.err().unwrap();
@@ -607,6 +522,7 @@ mod tests {
             "debug",
             &PluginConfig::default(),
             None,
+            SignatureCheck::Skip,
         );
 
         assert!(result.is_err());

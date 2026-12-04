@@ -379,7 +379,7 @@ The `bundle_variant_tests.rs` integration test demonstrates unloading one varian
 ```rust
 // Load release variant, use it, shut down and drop
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "release", &config, None,
+    bundle_path, "release", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "release");
@@ -388,7 +388,7 @@ drop(plugin);
 
 // Load debug variant from the same bundle
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "debug", &config, None,
+    bundle_path, "debug", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "debug");

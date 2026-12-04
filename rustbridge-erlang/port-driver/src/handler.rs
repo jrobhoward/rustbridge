@@ -102,12 +102,8 @@ impl Handler {
         let config = parse_config(config_value)?;
         let log_callback = self.make_log_callback();
 
-        let plugin = NativePluginLoader::load_bundle_with_verification(
-            path,
-            &config,
-            Some(log_callback),
-            check,
-        )?;
+        let plugin =
+            NativePluginLoader::load_bundle_with_config(path, &config, Some(log_callback), check)?;
         self.plugin = Some(plugin);
 
         Ok(Response::ok(id, serde_json::json!(true)))

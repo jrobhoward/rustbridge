@@ -605,7 +605,7 @@ fn main() -> ConsumerResult<()> {
 
 Or with bundle loading and signature verification:
 ```rust
-let plugin = NativePluginLoader::load_bundle_with_verification(
+let plugin = NativePluginLoader::load_bundle_with_config(
     "myplugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // log callback

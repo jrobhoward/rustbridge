@@ -714,7 +714,7 @@ fn NativePluginLoader___load_by_name___nonexistent___returns_error() {
 
 #[test]
 #[ignore = "requires hello-plugin bundle: cd examples/hello-plugin && rustbridge pack --no-sign"]
-fn NativePluginLoader___load_bundle_with_verification___no_verify___loads_plugin() {
+fn NativePluginLoader___load_bundle_with_config___no_verify___loads_plugin() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -748,7 +748,7 @@ fn NativePluginLoader___load_bundle_with_verification___no_verify___loads_plugin
         return;
     };
 
-    let plugin = NativePluginLoader::load_bundle_with_verification(
+    let plugin = NativePluginLoader::load_bundle_with_config(
         &bundle_path,
         &PluginConfig::default(),
         None,
@@ -771,8 +771,8 @@ fn NativePluginLoader___load_bundle_with_verification___no_verify___loads_plugin
 }
 
 #[test]
-fn NativePluginLoader___load_bundle_with_verification___nonexistent___returns_error() {
-    let result = NativePluginLoader::load_bundle_with_verification(
+fn NativePluginLoader___load_bundle_with_config___nonexistent___returns_error() {
+    let result = NativePluginLoader::load_bundle_with_config(
         "/nonexistent/bundle.rbp",
         &PluginConfig::default(),
         None,
@@ -799,9 +799,56 @@ fn NativePluginLoader___load___nonexistent_path___returns_library_load_error() {
 
 #[test]
 fn NativePluginLoader___load_bundle___nonexistent_bundle___returns_bundle_error() {
-    let result = NativePluginLoader::load_bundle("/nonexistent/bundle.rbp");
+    let result = NativePluginLoader::load_bundle("/nonexistent/bundle.rbp", SignatureCheck::Skip);
 
     assert!(result.is_err());
     let err = result.err().unwrap();
     assert!(matches!(err, ConsumerError::Bundle(_)));
+}
+
+// ============================================================================
+// Signature Check Tests
+// ============================================================================
+
+/// Load the signed test bundle shared by all loaders in every way there is.
+/// Its library is not a real one, so loading it fails even when the signatures match.
+fn load_signed_bundle(check: SignatureCheck<'_>) -> Vec<ConsumerError> {
+    let bundle =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rustbridge-bundle/testdata/signed.rbp");
+    let temp_dir = tempfile::TempDir::new().unwrap();
+    let path = temp_dir.path().join("signed.rbp");
+    std::fs::copy(bundle, &path).unwrap();
+    let config = PluginConfig::default();
+
+    [
+        NativePluginLoader::load_bundle(&path, check),
+        NativePluginLoader::load_bundle_with_config(&path, &config, None, check),
+        NativePluginLoader::load_bundle_variant_with_config(&path, "release", &config, None, check),
+        NativePluginLoader::load_bundle_to_dir(&path, temp_dir.path(), &config, None, check),
+    ]
+    .into_iter()
+    .map(|result| result.err().unwrap())
+    .collect()
+}
+
+#[test]
+fn NativePluginLoader___bundle_signed_with_trusted_key___passes_signature_check() {
+    let key = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
+
+    let errors = load_signed_bundle(SignatureCheck::TrustedKey(key));
+
+    for error in errors {
+        assert!(matches!(error, ConsumerError::LibraryLoad(_)), "{error}");
+    }
+}
+
+#[test]
+fn NativePluginLoader___bundle_signed_with_other_key___returns_bundle_error() {
+    let key = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
+
+    let errors = load_signed_bundle(SignatureCheck::TrustedKey(key));
+
+    for error in errors {
+        assert!(matches!(error, ConsumerError::Bundle(_)), "{error}");
+    }
 }

@@ -158,7 +158,7 @@ rustbridge-consumer = "2.0"
 Update `src/main.rs`:
 
 ```rust
-use rustbridge_consumer::NativePluginLoader;
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -169,7 +169,7 @@ struct EchoResponse { message: String, length: usize }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load from bundle (or direct library path)
-    let plugin = NativePluginLoader::load_bundle("../my-plugin-0.1.0.rbp")?;
+    let plugin = NativePluginLoader::load_bundle("../my-plugin-0.1.0.rbp", SignatureCheck::Skip)?;
 
     let response: EchoResponse = plugin.call_typed("echo", &EchoRequest {
         message: "Hello from Rust!".to_string(),

@@ -74,6 +74,7 @@ fn extract_library_verified___signed_bundle_from_future_version___succeeds() {
 
     let result = loader.extract_library_verified(
         Platform::LinuxX86_64,
+        "release",
         temp_dir.path(),
         SignatureCheck::TrustedKey("RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"),
     );

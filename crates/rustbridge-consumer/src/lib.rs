@@ -34,28 +34,16 @@
 //! # Loading from Bundles
 //!
 //! ```ignore
-//! use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+//! use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 //!
-//! let config = PluginConfig::default();
-//! let plugin = NativePluginLoader::load_bundle_with_config(
+//! // Load only if signed with a key you trust
+//! let plugin = NativePluginLoader::load_bundle(
 //!     "my-plugin-1.0.0.rbp",
-//!     &config,
-//!     None,
-//! )?;
-//! ```
-//!
-//! # Loading with Signature Verification
-//!
-//! ```ignore
-//! use rustbridge_consumer::{NativePluginLoader, PluginConfig, SignatureCheck};
-//!
-//! // Load only if signed with a key you trust (recommended for production)
-//! let plugin = NativePluginLoader::load_bundle_with_verification(
-//!     "my-plugin-1.0.0.rbp",
-//!     &PluginConfig::default(),
-//!     None,   // no log callback
 //!     SignatureCheck::TrustedKey("RWS..."),
 //! )?;
+//!
+//! // Load an unsigned bundle (development only)
+//! let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp", SignatureCheck::Skip)?;
 //! ```
 //!
 //! # Typed Calls

@@ -38,11 +38,14 @@ For building against rustbridge source instead of the published crate, see the [
 ### From Bundle (Recommended)
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, ConsumerResult, SignatureCheck};
 
 fn main() -> ConsumerResult<()> {
     // Load plugin from bundle (auto-extracts for current platform)
-    let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+    let plugin = NativePluginLoader::load_bundle(
+        "my-plugin-1.0.0.rbp",
+        SignatureCheck::Skip,  // Development only
+    )?;
 
     let response = plugin.call("echo", r#"{"message": "Hello"}"#)?;
     println!("{response}");
@@ -341,20 +344,17 @@ if rejected_count > 0 {
 For production use, load only bundles signed with a key you trust:
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig, SignatureCheck};
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 
-let plugin = NativePluginLoader::load_bundle_with_verification(
+let plugin = NativePluginLoader::load_bundle(
     "my-plugin-1.0.0.rbp",
-    &PluginConfig::default(),
-    None,   // no log callback
     SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
 
 Get the key from the plugin's publisher, not from the bundle.
 `SignatureCheck::EmbeddedKeyIntegrityOnly` checks against the key stored in the
-bundle, which detects corruption but not tampering. `load_bundle` and
-`load_bundle_with_config` do not check signatures. See the
+bundle, which detects corruption but not tampering. See the
 [trust model](../BUNDLE_FORMAT.md#trust-model).
 
 ## Plugin Lifecycle

@@ -283,10 +283,10 @@ sequenceDiagram
 
 **Code Example:**
 ```rust
-use rustbridge_consumer::{NativePluginLoader, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, ConsumerResult, SignatureCheck};
 
 fn call_plugin() -> ConsumerResult<String> {
-    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp")?;
+    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp", SignatureCheck::Skip)?;
 
     let request = r#"{"message": "Hello"}"#;
 

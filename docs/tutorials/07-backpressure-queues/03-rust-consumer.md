@@ -73,7 +73,7 @@ Create `src/main.rs`:
 //! Synchronized plugin demo - Rust consumer
 
 use crossbeam_channel::{bounded, Sender};
-use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePlugin, NativePluginLoader};
+use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePlugin, NativePluginLoader, SignatureCheck};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -237,7 +237,7 @@ fn main() -> ConsumerResult<()> {
 
     // Load the plugin from bundle
     let bundle_path = "../sync-demo/target/bundle/sync-demo-0.1.0.rbp";
-    let plugin = NativePluginLoader::load_bundle(bundle_path)?;
+    let plugin = NativePluginLoader::load_bundle(bundle_path, SignatureCheck::Skip)?;
 
     // Wrap with synchronized access (queue size = 5 for demo)
     let sync_plugin = Arc::new(SynchronizedPlugin::new(plugin, 5)?);

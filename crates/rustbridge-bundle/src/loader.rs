@@ -110,7 +110,7 @@ impl BundleLoader {
         self.extract_library_variant(platform, "release", output_dir)
     }
 
-    /// Extract a specific variant of the library for a platform.
+    /// Extract a specific variant of the library for a platform, without verifying signatures.
     ///
     /// Returns the path to the extracted library file.
     pub fn extract_library_variant<P: AsRef<Path>>(
@@ -119,72 +119,7 @@ impl BundleLoader {
         variant: &str,
         output_dir: P,
     ) -> BundleResult<PathBuf> {
-        let output_dir = output_dir.as_ref();
-
-        // Get platform info from manifest
-        let platform_info = self.manifest.get_platform(platform).ok_or_else(|| {
-            BundleError::UnsupportedPlatform(format!(
-                "Platform {} not found in bundle",
-                platform.as_str()
-            ))
-        })?;
-
-        // Get the specific variant
-        let variant_info =
-            platform_info
-                .variant(variant)
-                .ok_or_else(|| BundleError::VariantNotFound {
-                    platform: platform.as_str().to_string(),
-                    variant: variant.to_string(),
-                })?;
-
-        let library_path = variant_info.library.clone();
-        let expected_checksum = variant_info.checksum.clone();
-
-        // Read the library from the archive
-        let contents = {
-            let mut library_file = self.archive.by_name(&library_path).map_err(|_| {
-                BundleError::MissingFile(format!("Library not found in bundle: {library_path}"))
-            })?;
-
-            let mut contents = Vec::new();
-            library_file.read_to_end(&mut contents)?;
-            contents
-        };
-
-        // Verify checksum
-        if !verify_sha256(&contents, &expected_checksum) {
-            let actual = crate::builder::compute_sha256(&contents);
-            return Err(BundleError::ChecksumMismatch {
-                path: library_path,
-                expected: expected_checksum,
-                actual: format!("sha256:{actual}"),
-            });
-        }
-
-        // Create output directory
-        fs::create_dir_all(output_dir)?;
-
-        // Determine output filename
-        let file_name = Path::new(&library_path)
-            .file_name()
-            .ok_or_else(|| BundleError::InvalidManifest("Invalid library path".to_string()))?;
-
-        let output_path = output_dir.join(file_name);
-
-        // Write the library file
-        fs::write(&output_path, &contents)?;
-
-        // Set executable permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&output_path)?.permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&output_path, perms)?;
-        }
-
-        Ok(output_path)
+        self.extract_library_verified(platform, variant, output_dir, SignatureCheck::Skip)
     }
 
     /// List all available variants for a platform.
@@ -355,7 +290,7 @@ impl BundleLoader {
         verify_minisign_signature(public_key, data, &signature)
     }
 
-    /// Extract and verify a library for a platform.
+    /// Extract and verify a variant of the library for a platform.
     ///
     /// Verifies the signatures of the manifest and the library as `check` says,
     /// and always verifies the library's checksum. Nothing is written to
@@ -364,11 +299,13 @@ impl BundleLoader {
     /// # Arguments
     ///
     /// * `platform` - Target platform
+    /// * `variant` - Variant name, such as "release"
     /// * `output_dir` - Directory to extract to
     /// * `check` - Which key the signatures must match
     pub fn extract_library_verified<P: AsRef<Path>>(
         &mut self,
         platform: Platform,
+        variant: &str,
         output_dir: P,
         check: SignatureCheck<'_>,
     ) -> BundleResult<PathBuf> {
@@ -384,13 +321,14 @@ impl BundleLoader {
             ))
         })?;
 
-        // Get the release variant
-        let variant_info = platform_info
-            .release()
-            .ok_or_else(|| BundleError::VariantNotFound {
-                platform: platform.as_str().to_string(),
-                variant: "release".to_string(),
-            })?;
+        // Get the specific variant
+        let variant_info =
+            platform_info
+                .variant(variant)
+                .ok_or_else(|| BundleError::VariantNotFound {
+                    platform: platform.as_str().to_string(),
+                    variant: variant.to_string(),
+                })?;
 
         let library_path = variant_info.library.clone();
         let expected_checksum = variant_info.checksum.clone();

@@ -44,7 +44,7 @@ Create the binary struct definitions matching the plugin. These mirror the Rust 
 ```rust
 //! thumbnail-consumer - Binary transport demo
 
-use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePluginLoader};
+use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePluginLoader, SignatureCheck};
 use std::fs;
 use std::io::Write;
 use std::time::Instant;
@@ -216,7 +216,7 @@ fn main() -> ConsumerResult<()> {
     println!("Loaded image: {} ({} bytes)\n", image_path, image_data.len());
 
     // Load the plugin
-    let plugin = NativePluginLoader::load_bundle(bundle_path)?;
+    let plugin = NativePluginLoader::load_bundle(bundle_path, SignatureCheck::Skip)?;
 
     // Check if binary transport is available
     if !plugin.has_binary_transport() {
@@ -444,7 +444,7 @@ match plugin.call_raw(MSG_THUMBNAIL_CREATE, &request) {
 Capture plugin logs with a callback:
 
 ```rust
-use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig, SignatureCheck};
 use std::sync::Arc;
 
 let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
@@ -465,6 +465,7 @@ let plugin = NativePluginLoader::load_bundle_with_config(
     "thumbnail-plugin-0.1.0.rbp",
     &config,
     Some(log_callback),
+    SignatureCheck::Skip,
 )?;
 ```
 
