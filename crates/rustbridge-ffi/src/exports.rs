@@ -5,7 +5,7 @@
 use crate::binary_types::RbResponse;
 use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
-use crate::panic_guard::catch_panic;
+use crate::panic_guard::{catch_panic, catch_panic_or};
 use dashmap::DashMap;
 use once_cell::sync::OnceCell;
 use rustbridge_core::{LogLevel, PluginConfig};
@@ -41,19 +41,13 @@ pub unsafe extern "C" fn plugin_init(
     log_callback: Option<LogCallback>,
 ) -> FfiPluginHandle {
     // Wrap in panic handler (handle_id = 0 since no handle exists yet)
-    match catch_panic(
+    catch_panic_or(
         0,
+        ptr::null_mut(),
         AssertUnwindSafe(|| unsafe {
             plugin_init_impl(plugin_ptr, config_json, config_len, log_callback)
         }),
-    ) {
-        Ok(handle) => handle,
-        Err(_error_buffer) => {
-            // For plugin_init, return null on panic instead of FfiBuffer
-            // since we're returning a handle, not a buffer
-            ptr::null_mut()
-        }
-    }
+    )
 }
 
 /// Internal implementation of plugin_init (wrapped by panic handler)
@@ -226,11 +220,16 @@ unsafe fn plugin_call_impl(
 /// - Must only be called once per buffer
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn plugin_free_buffer(buffer: *mut FfiBuffer) {
-    unsafe {
-        if !buffer.is_null() {
-            (*buffer).free();
-        }
-    }
+    catch_panic_or(
+        0,
+        (),
+        AssertUnwindSafe(|| {
+            if !buffer.is_null() {
+                // SAFETY: caller guarantees buffer is a valid FfiBuffer, freed only once
+                unsafe { (*buffer).free() };
+            }
+        }),
+    )
 }
 
 /// Shutdown a plugin instance
@@ -248,7 +247,11 @@ pub unsafe extern "C" fn plugin_free_buffer(buffer: *mut FfiBuffer) {
 pub unsafe extern "C" fn plugin_shutdown(handle: FfiPluginHandle) -> bool {
     // Wrap in panic handler
     let handle_id = handle as u64;
-    catch_panic(handle_id, AssertUnwindSafe(|| plugin_shutdown_impl(handle))).unwrap_or_default() // Returns false on panic
+    catch_panic_or(
+        handle_id,
+        false,
+        AssertUnwindSafe(|| plugin_shutdown_impl(handle)),
+    )
 }
 
 /// Internal implementation of plugin_shutdown (wrapped by panic handler)
@@ -293,9 +296,15 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
 pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8) {
     let id = handle as u64;
 
-    if let Some(plugin_handle) = PluginHandleManager::global().get(id) {
-        plugin_handle.set_log_level(LogLevel::from_u8(level));
-    }
+    catch_panic_or(
+        id,
+        (),
+        AssertUnwindSafe(|| {
+            if let Some(plugin_handle) = PluginHandleManager::global().get(id) {
+                plugin_handle.set_log_level(LogLevel::from_u8(level));
+            }
+        }),
+    )
 }
 
 /// Get the current state of a plugin
@@ -305,7 +314,7 @@ pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8
 ///
 /// # Returns
 /// State code (0=Installed, 1=Starting, 2=Active, 3=Stopping, 4=Stopped, 5=Failed)
-/// Returns 255 if handle is invalid
+/// Returns 255 if handle is invalid or an internal panic was caught
 ///
 /// # Safety
 /// - `handle` must be a valid handle from plugin_init
@@ -313,17 +322,21 @@ pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8
 pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
     let id = handle as u64;
 
-    match PluginHandleManager::global().get(id) {
-        Some(h) => match h.state() {
-            rustbridge_core::LifecycleState::Installed => 0,
-            rustbridge_core::LifecycleState::Starting => 1,
-            rustbridge_core::LifecycleState::Active => 2,
-            rustbridge_core::LifecycleState::Stopping => 3,
-            rustbridge_core::LifecycleState::Stopped => 4,
-            rustbridge_core::LifecycleState::Failed => 5,
-        },
-        None => 255,
-    }
+    catch_panic_or(
+        id,
+        255,
+        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+            Some(h) => match h.state() {
+                rustbridge_core::LifecycleState::Installed => 0,
+                rustbridge_core::LifecycleState::Starting => 1,
+                rustbridge_core::LifecycleState::Active => 2,
+                rustbridge_core::LifecycleState::Stopping => 3,
+                rustbridge_core::LifecycleState::Stopped => 4,
+                rustbridge_core::LifecycleState::Failed => 5,
+            },
+            None => 255,
+        }),
+    )
 }
 
 /// Get the number of requests rejected due to concurrency limits
@@ -332,17 +345,23 @@ pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
 /// - `handle`: Plugin handle from plugin_init
 ///
 /// # Returns
-/// Number of rejected requests since plugin initialization. Returns 0 if handle is invalid.
+/// Number of rejected requests since plugin initialization. Returns 0 if handle is invalid
+/// or an internal panic was caught.
 ///
 /// # Safety
 /// - `handle` must be a valid handle from plugin_init
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn plugin_get_rejected_count(handle: FfiPluginHandle) -> u64 {
     let id = handle as u64;
-    match PluginHandleManager::global().get(id) {
-        Some(h) => h.rejected_request_count(),
-        None => 0,
-    }
+
+    catch_panic_or(
+        id,
+        0,
+        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+            Some(h) => h.rejected_request_count(),
+            None => 0,
+        }),
+    )
 }
 
 // ============================================================================
@@ -498,11 +517,16 @@ unsafe fn plugin_call_raw_impl(
 /// - Must only be called once per response
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rb_response_free(response: *mut RbResponse) {
-    unsafe {
-        if !response.is_null() {
-            (*response).free();
-        }
-    }
+    catch_panic_or(
+        0,
+        (),
+        AssertUnwindSafe(|| {
+            if !response.is_null() {
+                // SAFETY: caller guarantees response is a valid RbResponse, freed only once
+                unsafe { (*response).free() };
+            }
+        }),
+    )
 }
 
 // ============================================================================
