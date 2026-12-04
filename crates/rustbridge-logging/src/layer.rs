@@ -147,12 +147,12 @@ impl MessageVisitor {
 /// plugin initialization. Subsequent calls after the first initialization
 /// are no-ops since the subscriber is global.
 pub fn init_logging() {
-    use once_cell::sync::OnceCell;
+    use std::sync::OnceLock;
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::reload;
 
-    // Use OnceCell to ensure we only initialize once
-    static INITIALIZED: OnceCell<()> = OnceCell::new();
+    // Use OnceLock to ensure we only initialize once
+    static INITIALIZED: OnceLock<()> = OnceLock::new();
 
     INITIALIZED.get_or_init(|| {
         let layer = FfiLoggingLayer::new();

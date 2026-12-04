@@ -2,17 +2,17 @@
 
 use crate::exports::BinaryHandlerClaim;
 use dashmap::DashMap;
-use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rustbridge_core::{
     LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
 };
 use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Global handle manager
-static HANDLE_MANAGER: OnceCell<PluginHandleManager> = OnceCell::new();
+static HANDLE_MANAGER: OnceLock<PluginHandleManager> = OnceLock::new();
 
 /// Manages plugin handles
 pub struct PluginHandleManager {

@@ -490,10 +490,10 @@ rustbridge is designed to support plugin reload cycles (load → shutdown → re
 
 The framework uses the following global state:
 
-1. **HANDLE_MANAGER** (`OnceCell<PluginHandleManager>`) - Stores active plugin handles in a DashMap
-2. **CALLBACK_MANAGER** (`OnceCell<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
-3. **BINARY_HANDLERS** (`OnceCell<DashMap>`) - Stores binary message handlers, shared by all plugin instances
-4. **FILTER** (`OnceCell`) - Tracing subscriber level filter
+1. **HANDLE_MANAGER** (`OnceLock<PluginHandleManager>`) - Stores active plugin handles in a DashMap
+2. **CALLBACK_MANAGER** (`OnceLock<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
+3. **BINARY_HANDLERS** (`OnceLock<DashMap>`) - Stores binary message handlers, shared by all plugin instances
+4. **FILTER** (`OnceLock`) - Tracing subscriber level filter
 
 ### Reload Safety Guarantees
 
@@ -584,7 +584,7 @@ void testReloadCycle() {
 
 ### Known Limitations
 
-1. **OnceCell globals persist** - The OnceCell containers themselves are never cleared (only their contents)
+1. **OnceLock globals persist** - The OnceLock containers themselves are never cleared (only their contents)
 2. **Static initialization order** - Rust doesn't guarantee initialization order across reloads
 3. **Platform-specific behavior** - Some platforms may cache dynamic libraries differently
 

@@ -13,6 +13,8 @@ categories = ["development-tools::ffi", "development-tools::build-utils", "comma
 [[bin]]
 name = "rustbridge"
 path = "src/main.rs"
+# The rustbridge library has the same name, so their docs would overwrite each other
+doc = false
 
 [dependencies]
 rustbridge-bundle = { workspace = true, features = ["sign"] }

@@ -1,14 +1,14 @@
 //! Log level changes after logging has been initialized
 
 use crate::callback::LogCallbackManager;
-use once_cell::sync::OnceCell;
 use rustbridge_core::LogLevel;
+use std::sync::OnceLock;
 use tracing_subscriber::Registry;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::reload::Handle;
 
 /// The level filter of the subscriber installed by `init_logging`
-pub(crate) static FILTER: OnceCell<Handle<LevelFilter, Registry>> = OnceCell::new();
+pub(crate) static FILTER: OnceLock<Handle<LevelFilter, Registry>> = OnceLock::new();
 
 /// Set the log level for every plugin instance in the process
 ///

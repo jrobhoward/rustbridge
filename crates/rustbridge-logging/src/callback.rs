@@ -1,8 +1,8 @@
 //! FFI log callback management
 
-use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rustbridge_core::LogLevel;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 /// FFI callback function type for logging
@@ -24,7 +24,7 @@ pub type LogCallback = extern "C" fn(
 );
 
 /// Global log callback manager
-static CALLBACK_MANAGER: OnceCell<LogCallbackManager> = OnceCell::new();
+static CALLBACK_MANAGER: OnceLock<LogCallbackManager> = OnceLock::new();
 
 /// Manager for FFI log callbacks
 ///

@@ -7,7 +7,6 @@ use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
 use crate::panic_guard::{catch_panic, catch_panic_or};
 use dashmap::DashMap;
-use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{LogCallback, LogCallbackManager};
@@ -15,6 +14,7 @@ use rustbridge_transport::ResponseEnvelope;
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
+use std::sync::OnceLock;
 
 /// Opaque handle type for FFI
 pub type FfiPluginHandle = *mut c_void;
@@ -428,7 +428,7 @@ pub type BinaryMessageHandler =
 /// worker thread are visible when plugin_call_raw is called from the host
 /// language thread. It is shared by every plugin instance in the process and
 /// cleared when the last one goes away (see [`BinaryHandlerClaim`]).
-static BINARY_HANDLERS: OnceCell<DashMap<u32, BinaryMessageHandler>> = OnceCell::new();
+static BINARY_HANDLERS: OnceLock<DashMap<u32, BinaryMessageHandler>> = OnceLock::new();
 
 /// Get the binary handlers registry, initializing if needed
 fn binary_handlers() -> &'static DashMap<u32, BinaryMessageHandler> {

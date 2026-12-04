@@ -808,7 +808,7 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 | Pattern | Type | Usage |
 |---------|------|-------|
-| `OnceCell<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
+| `OnceLock<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
 | `Arc<T>` | Reference counting | Shared plugin instances, runtime handles |
 | `DashMap<K, V>` | Concurrent map | Lock-free handle storage |
 | `AtomicU8` | Lock-free state | PluginContext lifecycle state |

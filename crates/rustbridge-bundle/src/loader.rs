@@ -627,8 +627,8 @@ QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfN
         let loader = BundleLoader::open(&bundle_path).unwrap();
         let files = loader.list_files();
 
-        assert!(files.contains(&"manifest.json".to_string()));
-        assert!(files.contains(&"schema/messages.h".to_string()));
+        assert!(files.iter().any(|f| f == "manifest.json"));
+        assert!(files.iter().any(|f| f == "schema/messages.h"));
     }
 
     #[test]
