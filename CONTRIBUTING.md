@@ -17,7 +17,7 @@ Thank you for your interest in contributing to rustbridge! This document provide
 
 - **Rust**: Edition 2024, MSRV 1.93.1
 - **Java**: JDK 21+ (FFM)
-- **C#**: .NET 8.0+
+- **C#**: .NET 10 SDK, and the .NET 8 runtime for tests
 - **Python**: 3.10+
 
 ### Building

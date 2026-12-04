@@ -174,7 +174,7 @@ The `rustbridge-java/` directory contains:
 
 ## C# Integration
 
-**Requires .NET 8.0 or later.**
+**Requires .NET 8.0 or later.** Building from source needs the .NET 10 SDK; the tests also need the .NET 8 runtime.
 
 The `rustbridge-csharp/` directory contains:
 - `RustBridge.Core`: Core interfaces and types (IPlugin, PluginConfig)

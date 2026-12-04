@@ -36,6 +36,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
 - **Java/Kotlin**: Signatures are verified with the JDK's Ed25519 instead of `net.i2p.crypto:eddsa`, which is unmaintained and accepts altered copies of a valid signature (signature malleability)
 - **Java/Kotlin**: Updated dependencies, including Jackson 2.18.12 and Bouncy Castle 1.87, which fix published security advisories
+- **C#**: The packages now include builds for .NET 10 as well as .NET 8, and use newer versions of NSec
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 
 ### Added

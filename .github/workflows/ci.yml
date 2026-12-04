@@ -68,10 +68,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Set up .NET 8.0
+      - name: Set up .NET 8.0 + 10.0
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0'
+          dotnet-version: |
+            8.0
+            10.0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
