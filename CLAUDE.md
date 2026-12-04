@@ -268,6 +268,8 @@ See [docs/TESTING_RUST_CONSUMER.md](./docs/TESTING_RUST_CONSUMER.md) for Rust co
 
 The project is in maintenance mode: fixes, hardening and dependency upkeep across **all six ecosystems**, not new features (unless a GitHub issue justifies one). A maintenance pass covers the questions below. Report findings before changing anything, and do experiments in a scratch clone, not the working tree.
 
+Start with `./scripts/maintenance-check.sh`, which reports advisories, newer Rust dependencies, upcoming lints and CI warnings. It does not cover runtime support dates (section 3) or signing (section 5).
+
 ### 1. Rust
 
 ```bash

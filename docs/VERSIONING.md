@@ -139,9 +139,9 @@ The project maintains a single [CHANGELOG.md](../CHANGELOG.md) for all ecosystem
 ```bash
 # 1. Update version in root Cargo.toml [workspace.package]
 #    and the matching versions in [workspace.dependencies]
-# 2. Check the packages, then publish them (Cargo works out the order):
-cargo publish --workspace --dry-run
-cargo publish --workspace
+# 2. Add the release header to CHANGELOG.md, and merge to main
+# 3. Run all checks, then publish (--check only runs the checks):
+./scripts/publish.sh
 ```
 
 ### Java/Kotlin

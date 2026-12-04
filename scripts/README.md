@@ -71,3 +71,11 @@ chmod +x .git/hooks/pre-commit
 See `.github/workflows/ci.yml` for an example of using this script in GitHub Actions.
 
 The script is designed to be reusable in any CI system that supports bash scripts.
+
+## publish.sh
+
+Checks everything, asks for confirmation, then publishes the Rust crates to crates.io. `--check` only runs the checks. See [docs/VERSIONING.md](../docs/VERSIONING.md).
+
+## maintenance-check.sh
+
+Reports what needs attention in a maintenance pass. It changes nothing.

@@ -35,13 +35,13 @@ Changelog = "https://github.com/jrobhoward/rustbridge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0",
+    "pytest>=9.0.3",
     "pytest-cov>=4.0",
     "pytest-benchmark>=5.0",
 ]
 
 [build-system]
-requires = ["setuptools>=78.1.1"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
