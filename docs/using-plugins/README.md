@@ -11,7 +11,7 @@ This guide covers loading and using rustbridge plugins from your application. Ch
 | **C#** | [CSHARP.md](./CSHARP.md) | .NET 8.0+ | P/Invoke-based loader |
 | **Python** | [PYTHON.md](./PYTHON.md) | Python 3.11+ | ctypes-based loader |
 | **Rust** | [RUST.md](./RUST.md) | Rust 1.93.1+ | `rustbridge-consumer` crate |
-| **Go** | [GO.md](./GO.md) | Go 1.21+ | CGo + dlopen (Tier 2) |
+| **Go** | [GO.md](./GO.md) | Go 1.26+ | CGo + dlopen (Tier 2) |
 | **Erlang** | [ERLANG.md](./ERLANG.md) | Erlang/OTP 27+ | Port-based architecture (Tier 2) |
 
 > **Note**: Rust consumers use the `rustbridge-consumer` crate. Create a new project with `cargo new` and add `rustbridge-consumer` as a dependency. Unlike other languages, Rust consumers should be standalone projects to avoid Cargo workspace conflicts.

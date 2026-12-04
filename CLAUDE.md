@@ -60,7 +60,7 @@ python -m pytest tests/test_log_level.py::test_log_level___debug___has_correct_v
 | Java | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.11+ |
-| Go | 1.21+ |
+| Go | 1.26+ |
 | Erlang/OTP | 27+ |
 
 **Note**: Java 21 requires `--enable-preview` flag in addition to `--enable-native-access=ALL-UNNAMED`. Java 22+ only needs `--enable-native-access=ALL-UNNAMED`.
@@ -228,7 +228,7 @@ See [docs/TESTING_ERLANG.md](./docs/TESTING_ERLANG.md) for Erlang testing conven
 
 ## Go Integration
 
-**Requires Go 1.21+ and a C compiler (for CGo).**
+**Requires Go 1.26+ and a C compiler (for CGo).**
 
 The `rustbridge-go/` directory is a Go module that loads plugins via CGo + dlopen for direct in-process FFI calls.
 

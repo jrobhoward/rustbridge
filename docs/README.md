@@ -57,7 +57,7 @@ This directory contains the technical documentation for rustbridge.
 | C# | [CSHARP.md](./using-plugins/CSHARP.md) | .NET 8.0+ |
 | Python | [PYTHON.md](./using-plugins/PYTHON.md) | Python 3.11+ |
 | Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.93.1+ |
-| Go | [GO.md](./using-plugins/GO.md) | Go 1.21+ (Tier 2) |
+| Go | [GO.md](./using-plugins/GO.md) | Go 1.26+ (Tier 2) |
 | Erlang | [ERLANG.md](./using-plugins/ERLANG.md) | Erlang/OTP 27+ (Tier 2) |
 
 > **Rust consumers**: Use `cargo new` to create a standalone project and add `rustbridge-consumer` as a dependency.
@@ -91,5 +91,5 @@ Step-by-step tutorials for common tasks:
 | Java | 21+ (22+ recommended for FFM) |
 | .NET | 8.0+ |
 | Python | 3.11+ |
-| Go | 1.21+ (Tier 2) |
+| Go | 1.26+ (Tier 2) |
 | Erlang/OTP | 27+ (Tier 2) |

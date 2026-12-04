@@ -171,7 +171,7 @@ Java FFM provides excellent performance without JNI complexity. JDK version sign
 
 **Recommendation:** Use JDK 22+ for stable FFM APIs. JDK 25 provides measurable performance improvements.
 
-### Go (1.21+)
+### Go (1.26+)
 
 Go uses CGo with dlopen/dlsym for direct in-process FFI calls. CGo overhead (~100 ns per call) places Go between Java FFM and Python. Binary transport avoids JSON marshaling and achieves sub-microsecond latency.
 
@@ -313,7 +313,7 @@ Go's concurrent performance scales well with goroutines — concurrent throughpu
 |----------|-------------|-----|
 | Maximum performance | C# (.NET 8+) | Lowest latency, excellent ARM support |
 | Enterprise/Server | Java FFM (JDK 22+) | Mature ecosystem, good performance |
-| Systems/Infrastructure | Go 1.21+ | Low latency, excellent concurrency, single binary deployment |
+| Systems/Infrastructure | Go 1.26+ | Low latency, excellent concurrency, single binary deployment |
 | Scripting/Automation | Python 3.11+ | Rapid development, adequate performance |
 | Fault-tolerant/Telecom | Erlang/OTP 27+ | Crash isolation, supervisor trees, hot code loading |
 | Cross-platform desktop | C# or Java | Both have excellent cross-platform support |

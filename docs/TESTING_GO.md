@@ -125,6 +125,6 @@ func TestCall___UnknownType___ReturnsErrorCode6(t *testing.T) {
 
 ## Dependencies
 
-- Go 1.21+ (for `log/slog`)
+- Go 1.26+
 - C compiler (for CGo — `gcc` on Linux, `clang` on macOS)
 - hello-plugin built in release mode (`cargo build --release -p hello-plugin`)

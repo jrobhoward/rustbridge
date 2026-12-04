@@ -91,7 +91,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.26'
           cache-dependency-path: rustbridge-go/go.sum
 
       - name: Set up Erlang/OTP and rebar3

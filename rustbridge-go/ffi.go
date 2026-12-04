@@ -4,6 +4,7 @@ package rustbridge
 #cgo LDFLAGS: -ldl
 
 #include <dlfcn.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +33,7 @@ typedef void* (*plugin_init_fn)(void *plugin_ptr, const uint8_t *config_json,
 typedef FfiBuffer (*plugin_call_fn)(void *handle, const char *type_tag,
                                      const uint8_t *request, size_t request_len);
 typedef void (*plugin_free_buffer_fn)(FfiBuffer *buffer);
-typedef int (*plugin_shutdown_fn)(void *handle);
+typedef bool (*plugin_shutdown_fn)(void *handle);
 typedef void (*plugin_set_log_level_fn)(void *handle, uint8_t level);
 typedef uint8_t (*plugin_get_state_fn)(void *handle);
 typedef uint64_t (*plugin_get_rejected_count_fn)(void *handle);
@@ -60,7 +61,7 @@ static inline void tramp_free_buffer(void *fn, FfiBuffer *buf) {
 	((plugin_free_buffer_fn)fn)(buf);
 }
 
-static inline int tramp_shutdown(void *fn, void *h) {
+static inline bool tramp_shutdown(void *fn, void *h) {
 	return ((plugin_shutdown_fn)fn)(h);
 }
 
@@ -216,7 +217,7 @@ func ffiCall(fnCall, fnFree unsafe.Pointer, handle unsafe.Pointer, typeTag, requ
 }
 
 func ffiShutdown(fn unsafe.Pointer, handle unsafe.Pointer) bool {
-	return C.tramp_shutdown(fn, handle) != 0
+	return bool(C.tramp_shutdown(fn, handle))
 }
 
 func ffiGetState(fn unsafe.Pointer, handle unsafe.Pointer) uint8 {

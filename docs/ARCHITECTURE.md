@@ -61,7 +61,7 @@ flowchart TB
 | Java (FFM) | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.11+ |
-| Go | 1.21+ (Tier 2) |
+| Go | 1.26+ (Tier 2) |
 | Erlang/OTP | 27+ (Tier 2) |
 
 ## Crate Architecture
@@ -613,7 +613,7 @@ let plugin = NativePluginLoader::load_bundle_with_config(
 )?;
 ```
 
-### Go Integration (1.21+)
+### Go Integration (1.26+)
 
 Uses CGo with dlopen/dlsym for direct in-process FFI:
 

@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Go using CGo and dlop
 
 ## Prerequisites
 
-- **Go 1.21 or later** - For generics and modern standard library features
+- **Go 1.26 or later**
   ```bash
-  go version  # Should be >= 1.21
+  go version  # Should be >= 1.26
   ```
 - **C compiler** - Required for CGo (gcc on Linux, clang on macOS)
 - **A rustbridge plugin** - A native shared library built with the rustbridge framework
