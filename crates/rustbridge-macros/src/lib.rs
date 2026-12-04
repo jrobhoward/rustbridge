@@ -183,20 +183,27 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
 
         quote! {
             /// FFI entry point - creates a new plugin instance with default config
+            ///
+            /// Returns null if the constructor fails or panics.
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn plugin_create() -> *mut ::std::ffi::c_void {
-                let config = ::rustbridge::PluginConfig::default();
-                match <#type_path as ::rustbridge::PluginFactory>::create(&config) {
-                    Ok(plugin) => {
-                        let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(plugin);
-                        let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
-                        Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                ::std::panic::catch_unwind(|| {
+                    let config = ::rustbridge::PluginConfig::default();
+                    match <#type_path as ::rustbridge::PluginFactory>::create(&config) {
+                        Ok(plugin) => {
+                            let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(plugin);
+                            let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
+                            Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                        }
+                        Err(_) => ::std::ptr::null_mut(),
                     }
-                    Err(_) => ::std::ptr::null_mut()
-                }
+                })
+                .unwrap_or(::std::ptr::null_mut())
             }
 
             /// FFI entry point - creates a new plugin instance with provided config
+            ///
+            /// Returns null if the config is invalid, or if the constructor fails or panics.
             ///
             /// # Safety
             ///
@@ -208,36 +215,45 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
                 config_json: *const u8,
                 config_len: usize,
             ) -> *mut ::std::ffi::c_void {
-                let config = if config_json.is_null() || config_len == 0 {
-                    ::rustbridge::PluginConfig::default()
-                } else {
-                    // SAFETY: Caller guarantees config_json is valid for config_len bytes
-                    let bytes = unsafe { ::std::slice::from_raw_parts(config_json, config_len) };
-                    match ::rustbridge::PluginConfig::from_json(bytes) {
-                        Ok(c) => c,
-                        Err(_) => return ::std::ptr::null_mut(),
-                    }
-                };
+                ::std::panic::catch_unwind(|| {
+                    let config = if config_json.is_null() || config_len == 0 {
+                        ::rustbridge::PluginConfig::default()
+                    } else {
+                        // SAFETY: Caller guarantees config_json is valid for config_len bytes
+                        let bytes =
+                            unsafe { ::std::slice::from_raw_parts(config_json, config_len) };
+                        match ::rustbridge::PluginConfig::from_json(bytes) {
+                            Ok(c) => c,
+                            Err(_) => return ::std::ptr::null_mut(),
+                        }
+                    };
 
-                match <#type_path as ::rustbridge::PluginFactory>::create(&config) {
-                    Ok(plugin) => {
-                        let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(plugin);
-                        let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
-                        Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                    match <#type_path as ::rustbridge::PluginFactory>::create(&config) {
+                        Ok(plugin) => {
+                            let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(plugin);
+                            let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
+                            Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                        }
+                        Err(_) => ::std::ptr::null_mut(),
                     }
-                    Err(_) => ::std::ptr::null_mut()
-                }
+                })
+                .unwrap_or(::std::ptr::null_mut())
             }
         }
     } else {
         // Original behavior for ::default or other factory functions
         quote! {
             /// FFI entry point - creates a new plugin instance
+            ///
+            /// Returns null if the constructor panics.
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn plugin_create() -> *mut ::std::ffi::c_void {
-                let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(#factory_path());
-                let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
-                Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                ::std::panic::catch_unwind(|| {
+                    let plugin: Box<dyn ::rustbridge::Plugin> = Box::new(#factory_path());
+                    let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
+                    Box::into_raw(boxed) as *mut ::std::ffi::c_void
+                })
+                .unwrap_or(::std::ptr::null_mut())
             }
         }
     };
