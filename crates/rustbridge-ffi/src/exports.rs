@@ -368,6 +368,8 @@ pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
                 rustbridge_core::LifecycleState::Stopping => 3,
                 rustbridge_core::LifecycleState::Stopped => 4,
                 rustbridge_core::LifecycleState::Failed => 5,
+                // LifecycleState is non-exhaustive: a new state needs its own code here
+                _ => 255,
             },
             None => 255,
         }),

@@ -8,6 +8,7 @@ use tokio::runtime::{Builder, Runtime};
 
 /// Configuration for the async runtime
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RuntimeConfig {
     /// Number of worker threads (None = number of CPU cores)
     pub worker_threads: Option<usize>,

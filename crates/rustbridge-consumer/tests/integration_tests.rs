@@ -133,10 +133,7 @@ fn NativePluginLoader___load_with_config___applies_log_level() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Debug,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
     let plugin = NativePluginLoader::load_with_config(hello_plugin_path(), &config, None).unwrap();
 
@@ -159,10 +156,7 @@ fn NativePluginLoader___load_with_config___with_log_callback___receives_logs() {
             log_count_clone.fetch_add(1, Ordering::SeqCst);
         });
 
-    let config = PluginConfig {
-        log_level: LogLevel::Debug,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
     let plugin =
         NativePluginLoader::load_with_config(hello_plugin_path(), &config, Some(callback)).unwrap();
@@ -650,10 +644,7 @@ fn NativePlugin___rejected_request_count___increments_under_contention() {
 
     use std::thread;
 
-    let config = PluginConfig {
-        max_concurrent_ops: 1, // Very low limit to force rejections
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(1);
     let plugin =
         Arc::new(NativePluginLoader::load_with_config(hello_plugin_path(), &config, None).unwrap());
 

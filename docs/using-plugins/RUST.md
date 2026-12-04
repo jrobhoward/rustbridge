@@ -139,13 +139,11 @@ println!("Length: {}", response.length);
 ```rust
 use rustbridge_consumer::{NativePluginLoader, PluginConfig, LogLevel};
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    worker_threads: Some(4),
-    max_concurrent_ops: Some(100),
-    shutdown_timeout_ms: Some(5000),
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default()
+    .with_log_level(LogLevel::Debug)
+    .with_worker_threads(4)
+    .with_max_concurrent_ops(100)
+    .with_shutdown_timeout_ms(5000);
 
 let plugin = NativePluginLoader::load_with_config(plugin_path, &config, None)?;
 ```
@@ -161,10 +159,7 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
     println!("[{:?}] {}: {}", level, target, message);
 });
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
 let plugin = NativePluginLoader::load_with_config(
     plugin_path,
@@ -431,10 +426,7 @@ struct AddResponse {
 
 fn main() -> ConsumerResult<()> {
     // Configure with logging
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
 
     let log_callback: LogCallbackFn = Arc::new(|level, _target, message| {
         println!("[{:?}] {}", level, message);

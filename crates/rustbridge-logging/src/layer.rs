@@ -153,7 +153,6 @@ impl MessageVisitor {
 /// are no-ops since the subscriber is global.
 pub fn init_logging() {
     use once_cell::sync::OnceCell;
-    use tracing_subscriber::filter::LevelFilter;
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::reload;
 
@@ -164,15 +163,8 @@ pub fn init_logging() {
         let layer = FfiLoggingLayer::new();
 
         // Create a reloadable level filter
-        let initial_level = LogCallbackManager::global().level();
-        let initial_filter = match initial_level {
-            LogLevel::Trace => LevelFilter::TRACE,
-            LogLevel::Debug => LevelFilter::DEBUG,
-            LogLevel::Info => LevelFilter::INFO,
-            LogLevel::Warn => LevelFilter::WARN,
-            LogLevel::Error => LevelFilter::ERROR,
-            LogLevel::Off => LevelFilter::OFF,
-        };
+        let initial_filter =
+            crate::reload::convert_level_to_filter(LogCallbackManager::global().level());
 
         let (filter, reload_handle) = reload::Layer::new(initial_filter);
 

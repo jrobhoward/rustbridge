@@ -192,10 +192,7 @@ The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of 
 - **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced (default: 1000)
 
 ```rust
-let config = PluginConfig {
-    max_concurrent_ops: 100,  // Allow up to 100 concurrent requests
-    ..Default::default()
-};
+let config = PluginConfig::default().with_max_concurrent_ops(100);
 ```
 
 ### Implementation

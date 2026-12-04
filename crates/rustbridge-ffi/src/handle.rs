@@ -83,10 +83,8 @@ impl PluginHandle {
     /// Create a new plugin handle
     pub fn new(plugin: Box<dyn Plugin>, config: PluginConfig) -> PluginResult<Self> {
         // Create runtime configuration from plugin config
-        let runtime_config = RuntimeConfig {
-            worker_threads: config.worker_threads,
-            ..Default::default()
-        };
+        let mut runtime_config = RuntimeConfig::default();
+        runtime_config.worker_threads = config.worker_threads;
 
         // Create the async runtime
         let runtime = Arc::new(AsyncRuntime::new(runtime_config)?);

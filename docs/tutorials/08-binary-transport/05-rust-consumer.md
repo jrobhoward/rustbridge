@@ -459,10 +459,7 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
     println!("[{level_str}] {target}: {message}");
 });
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
 let plugin = NativePluginLoader::load_bundle_with_config(
     "thumbnail-plugin-0.1.0.rbp",

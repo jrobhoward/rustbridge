@@ -148,10 +148,7 @@ pub fn create(
 
     // Add SBOM files
     if !sbom_files.is_empty() {
-        let mut sbom = rustbridge_bundle::Sbom {
-            cyclonedx: None,
-            spdx: None,
-        };
+        let mut sbom = rustbridge_bundle::Sbom::default();
 
         for (source, archive_name) in sbom_files {
             println!("  Adding SBOM: {source} -> sbom/{archive_name}");
@@ -189,10 +186,8 @@ pub fn create(
     } else if !custom_metadata.is_empty() {
         // Even with --no-metadata, allow custom metadata
         let custom: HashMap<String, String> = custom_metadata.iter().cloned().collect();
-        let build_info = rustbridge_bundle::BuildInfo {
-            custom: Some(custom),
-            ..Default::default()
-        };
+        let mut build_info = rustbridge_bundle::BuildInfo::default();
+        build_info.custom = Some(custom);
         builder = builder.with_build_info(build_info);
         for (key, value) in custom_metadata {
             println!("  Custom metadata: {key}={value}");
@@ -768,15 +763,13 @@ fn collect_build_info() -> rustbridge_bundle::BuildInfo {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|v| v.trim().to_string());
 
-    BuildInfo {
-        built_at: Some(chrono_lite_now()),
-        built_by,
-        host: None,
-        compiler,
-        rustbridge_version: Some(env!("CARGO_PKG_VERSION").to_string()),
-        git: collect_git_info(),
-        custom: None,
-    }
+    let mut build_info = BuildInfo::default();
+    build_info.built_at = Some(chrono_lite_now());
+    build_info.built_by = built_by;
+    build_info.compiler = compiler;
+    build_info.rustbridge_version = Some(env!("CARGO_PKG_VERSION").to_string());
+    build_info.git = collect_git_info();
+    build_info
 }
 
 /// Collect git information.
@@ -798,12 +791,7 @@ fn collect_git_info() -> Option<rustbridge_bundle::GitInfo> {
         .trim()
         .to_string();
 
-    let mut git_info = GitInfo {
-        commit,
-        branch: None,
-        tag: None,
-        dirty: None,
-    };
+    let mut git_info = GitInfo::new(commit);
 
     // Get branch name
     if let Ok(output) = std::process::Command::new("git")

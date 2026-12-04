@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 /// The type_tag identifies the handler, and payload contains the
 /// serialized request data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RequestEnvelope {
     /// Message type identifier (e.g., "user.create", "order.submit")
     pub type_tag: String,
@@ -80,6 +81,7 @@ impl RequestEnvelope {
 /// Response status indicating success or failure
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ResponseStatus {
     /// Request completed successfully
     Success,
@@ -89,6 +91,7 @@ pub enum ResponseStatus {
 
 /// Response envelope wrapping a response for FFI transport
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ResponseEnvelope {
     /// Response status
     pub status: ResponseStatus,

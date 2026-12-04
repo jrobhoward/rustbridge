@@ -65,7 +65,7 @@ impl Default for ReloadHandle {
 }
 
 /// Convert LogLevel to tracing LevelFilter
-fn convert_level_to_filter(level: LogLevel) -> LevelFilter {
+pub(crate) fn convert_level_to_filter(level: LogLevel) -> LevelFilter {
     match level {
         LogLevel::Trace => LevelFilter::TRACE,
         LogLevel::Debug => LevelFilter::DEBUG,
@@ -73,5 +73,7 @@ fn convert_level_to_filter(level: LogLevel) -> LevelFilter {
         LogLevel::Warn => LevelFilter::WARN,
         LogLevel::Error => LevelFilter::ERROR,
         LogLevel::Off => LevelFilter::OFF,
+        // LogLevel is non-exhaustive: filter a level added later like the default one
+        _ => LevelFilter::INFO,
     }
 }

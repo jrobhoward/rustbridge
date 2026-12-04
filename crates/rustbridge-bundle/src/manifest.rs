@@ -12,6 +12,7 @@ use std::collections::HashMap;
 ///
 /// This corresponds to the `manifest.json` file in the bundle root.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Manifest {
     /// Bundle format version (e.g., "1.0").
     pub bundle_version: String,
@@ -57,6 +58,7 @@ pub struct Manifest {
 
 /// Plugin metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PluginInfo {
     /// Plugin name (e.g., "my-plugin").
     pub name: String,
@@ -85,7 +87,8 @@ pub struct PluginInfo {
 ///
 /// Each platform must have at least a `release` variant.
 /// The `release` variant is the implicit default when no variant is specified.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PlatformInfo {
     /// Available variants for this platform.
     /// Must contain at least `release` (mandatory).
@@ -95,20 +98,9 @@ pub struct PlatformInfo {
 impl PlatformInfo {
     /// Create new platform info with a single release variant.
     pub fn new(library: String, checksum: String) -> Self {
-        let mut variants = HashMap::new();
-        variants.insert(
-            "release".to_string(),
-            VariantInfo {
-                library,
-                checksum,
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
-        );
-        Self { variants }
+        let mut info = Self::default();
+        info.add_variant("release".to_string(), VariantInfo::new(library, checksum));
+        info
     }
 
     /// Get the release variant (always present after validation).
@@ -155,6 +147,7 @@ impl PlatformInfo {
 /// In bundle format v1.1, variants may carry their own `build_info`, `sbom`,
 /// `schema_checksum`, and `schemas` that override the top-level manifest values.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VariantInfo {
     /// Relative path to the library within the bundle.
     /// Example: "lib/linux-x86_64/release/libplugin.so"
@@ -192,11 +185,29 @@ pub struct VariantInfo {
     pub schemas: HashMap<String, SchemaInfo>,
 }
 
+impl VariantInfo {
+    /// Create variant info with no optional metadata.
+    ///
+    /// `checksum` has the form "sha256:hexstring".
+    pub fn new(library: impl Into<String>, checksum: impl Into<String>) -> Self {
+        Self {
+            library: library.into(),
+            checksum: checksum.into(),
+            build: None,
+            build_info: None,
+            sbom: None,
+            schema_checksum: None,
+            schemas: HashMap::new(),
+        }
+    }
+}
+
 /// Build information (all fields optional).
 ///
 /// Contains metadata about when and how the bundle was built.
 /// Useful for traceability and debugging but not required.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BuildInfo {
     /// Who/what built this bundle (e.g., "GitHub Actions", "local")
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,6 +244,7 @@ pub struct BuildInfo {
 /// All fields except `commit` are optional. This section is only
 /// present if the project uses git.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct GitInfo {
     /// Full commit hash (required if git section present).
     pub commit: String,
@@ -250,11 +262,24 @@ pub struct GitInfo {
     pub dirty: Option<bool>,
 }
 
+impl GitInfo {
+    /// Create git information for a commit, with no optional fields set.
+    pub fn new(commit: impl Into<String>) -> Self {
+        Self {
+            commit: commit.into(),
+            branch: None,
+            tag: None,
+            dirty: None,
+        }
+    }
+}
+
 /// SBOM (Software Bill of Materials) paths.
 ///
 /// Points to SBOM files within the bundle. Both CycloneDX and SPDX
 /// formats are supported and can be included simultaneously.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Sbom {
     /// Path to CycloneDX SBOM file (e.g., "sbom/sbom.cdx.json").
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +315,7 @@ fn is_valid_variant_name(name: &str) -> bool {
 
 /// Schema file information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SchemaInfo {
     /// Relative path to the schema file within the bundle.
     pub path: String,
@@ -303,6 +329,22 @@ pub struct SchemaInfo {
     /// Optional description of what this schema describes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+impl SchemaInfo {
+    /// Create schema info with no description.
+    pub fn new(
+        path: impl Into<String>,
+        format: impl Into<String>,
+        checksum: impl Into<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            format: format.into(),
+            checksum: checksum.into(),
+            description: None,
+        }
+    }
 }
 
 impl Manifest {
@@ -341,15 +383,7 @@ impl Manifest {
             // Platform exists, add/update release variant
             platform_info.variants.insert(
                 "release".to_string(),
-                VariantInfo {
-                    library: library_path.to_string(),
-                    checksum: format!("sha256:{checksum}"),
-                    build: None,
-                    build_info: None,
-                    sbom: None,
-                    schema_checksum: None,
-                    schemas: HashMap::new(),
-                },
+                VariantInfo::new(library_path, format!("sha256:{checksum}")),
             );
         } else {
             // New platform
@@ -373,25 +407,13 @@ impl Manifest {
     ) {
         let platform_key = platform.as_str().to_string();
 
-        let platform_info = self
-            .platforms
-            .entry(platform_key)
-            .or_insert_with(|| PlatformInfo {
-                variants: HashMap::new(),
-            });
+        let mut info = VariantInfo::new(library_path, format!("sha256:{checksum}"));
+        info.build = build;
 
-        platform_info.variants.insert(
-            variant.to_string(),
-            VariantInfo {
-                library: library_path.to_string(),
-                checksum: format!("sha256:{checksum}"),
-                build,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
-        );
+        self.platforms
+            .entry(platform_key)
+            .or_default()
+            .add_variant(variant.to_string(), info);
     }
 
     /// Set the public key for signature verification.

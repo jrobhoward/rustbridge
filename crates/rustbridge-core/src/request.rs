@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Context for an incoming request
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RequestContext {
     /// Unique request ID
     pub request_id: u64,
@@ -39,6 +40,7 @@ pub struct ResponseBuilder {
 
 /// Error information in a response
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ResponseError {
     /// Error code
     pub code: u32,
@@ -113,6 +115,7 @@ impl Default for ResponseBuilder {
 
 /// Result of building a response
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ResponseResult {
     /// Successful response with data
     Success(Vec<u8>),

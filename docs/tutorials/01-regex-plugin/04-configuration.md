@@ -128,10 +128,7 @@ async fn create___with_null_config___uses_default_cache_size() {
 #[tokio::test]
 async fn create___with_custom_config___uses_configured_cache_size() {
     let config_data = PluginConfigData { cache_size: 50 };
-    let config = PluginConfig {
-        data: serde_json::to_value(config_data).unwrap(),
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_data(serde_json::to_value(config_data).unwrap());
 
     let plugin = RegexPlugin::create(&config).unwrap();
 
@@ -141,10 +138,7 @@ async fn create___with_custom_config___uses_configured_cache_size() {
 #[tokio::test]
 async fn create___with_zero_cache_size___uses_default() {
     let config_data = PluginConfigData { cache_size: 0 };  // Invalid!
-    let config = PluginConfig {
-        data: serde_json::to_value(config_data).unwrap(),
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_data(serde_json::to_value(config_data).unwrap());
 
     let plugin = RegexPlugin::create(&config).unwrap();
 

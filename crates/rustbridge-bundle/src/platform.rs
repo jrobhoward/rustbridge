@@ -6,6 +6,7 @@ use std::fmt;
 /// Supported platform targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum Platform {
     /// Linux on x86_64.
     LinuxX86_64,
