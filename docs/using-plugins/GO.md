@@ -14,7 +14,7 @@ This guide walks you through using rustbridge plugins from Go using CGo and dlop
 ## Installation
 
 ```bash
-go get github.com/jrobhoward/rustbridge-go
+go get github.com/jrobhoward/rustbridge/rustbridge-go
 ```
 
 ### Local Development
@@ -26,7 +26,7 @@ For building against rustbridge source instead of the published module, see the 
 ```go
 import (
 	"log"
-	rustbridge "github.com/jrobhoward/rustbridge-go"
+	rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 )
 
 pluginPath := "target/release/libmyplugin.so"    // Linux
@@ -284,7 +284,7 @@ import (
 	"log"
 	"log/slog"
 
-	rustbridge "github.com/jrobhoward/rustbridge-go"
+	rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 )
 
 type AddRequest struct {

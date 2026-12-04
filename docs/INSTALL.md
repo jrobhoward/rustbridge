@@ -74,7 +74,7 @@ rustbridge-consumer = "2.0"
 ### Go
 
 ```bash
-go get github.com/jrobhoward/rustbridge-go
+go get github.com/jrobhoward/rustbridge/rustbridge-go
 ```
 
 ### Erlang

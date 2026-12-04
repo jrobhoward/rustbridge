@@ -563,7 +563,7 @@ def test_call___unknown_message_type___raises_PluginException():
 Errors from Rust become `*PluginError` in Go:
 
 ```go
-import rustbridge "github.com/jrobhoward/rustbridge-go"
+import rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 
 plugin, err := rustbridge.Load("libmyplugin.so")
 if err != nil {

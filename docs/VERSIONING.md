@@ -11,7 +11,7 @@ rustbridge is a monorepo with six language ecosystems. Each ecosystem is version
 | C# | 1.0.2 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
 | Python | 1.0.1 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
 | Erlang | 1.0.0 | hex.pm | `rustbridge` |
-| Go | 0.10.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge-go) | `github.com/jrobhoward/rustbridge-go` (git-tagged) |
+| Go | 0.10.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge/rustbridge-go) | `github.com/jrobhoward/rustbridge/rustbridge-go` (git-tagged) |
 
 ## Why Independent Versioning?
 

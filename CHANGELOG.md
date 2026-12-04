@@ -32,6 +32,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 - **Java/Kotlin**: `rustbridge-kotlin` needs Kotlin 2.3 or later (was 2.2)
 - **Python**: Python 3.11 or later is required. Python 3.10 is out of support
+- **Go**: The module is now `github.com/jrobhoward/rustbridge/rustbridge-go`, so that `go get` works. Under the old name, `github.com/jrobhoward/rustbridge-go`, it could not be installed
 - **Go**: Go 1.26 or later is required, by the current `golang.org/x/crypto`. Security scanners flag the version used before, although the affected parts were not used
 
 ### Changed

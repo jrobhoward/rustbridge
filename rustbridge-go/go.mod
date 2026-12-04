@@ -1,4 +1,4 @@
-module github.com/jrobhoward/rustbridge-go
+module github.com/jrobhoward/rustbridge/rustbridge-go
 
 go 1.26.0
 

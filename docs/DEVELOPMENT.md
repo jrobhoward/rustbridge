@@ -132,9 +132,9 @@ module myproject
 
 go 1.26
 
-require github.com/jrobhoward/rustbridge-go v0.0.0
+require github.com/jrobhoward/rustbridge/rustbridge-go v0.0.0
 
-replace github.com/jrobhoward/rustbridge-go => /path/to/rustbridge/rustbridge-go
+replace github.com/jrobhoward/rustbridge/rustbridge-go => /path/to/rustbridge/rustbridge-go
 ```
 
 ### Erlang
