@@ -65,10 +65,12 @@
 mod error;
 mod ffi_bindings;
 mod loader;
+mod log_callback;
 mod plugin;
 
 pub use error::{ConsumerError, ConsumerResult, LibraryLoadError};
-pub use loader::{LogCallbackFn, NativePluginLoader};
+pub use loader::NativePluginLoader;
+pub use log_callback::LogCallbackFn;
 pub use plugin::NativePlugin;
 
 // Re-export commonly used types from dependencies

@@ -2,77 +2,23 @@
 
 use crate::error::{ConsumerError, ConsumerResult, library_load_error};
 use crate::ffi_bindings::{
-    FfiPluginHandle, LogCallback, PluginCallFn, PluginCallRawFn, PluginCreateFn,
-    PluginFreeBufferFn, PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn,
-    PluginSetLogLevelFn, PluginShutdownFn, RbResponseFreeFn,
+    FfiPluginHandle, PluginCallFn, PluginCallRawFn, PluginCreateFn, PluginFreeBufferFn,
+    PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn, PluginSetLogLevelFn,
+    PluginShutdownFn, RbResponseFreeFn,
 };
+use crate::log_callback::{LogCallbackFn, LogSlot};
 use crate::plugin::NativePlugin;
 use libloading::Library;
 use rustbridge_bundle::{BundleLoader, SignatureCheck};
-use rustbridge_core::{LogLevel, PluginConfig};
-use std::ffi::c_char;
+use rustbridge_core::PluginConfig;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tracing::debug;
+use tracing::{debug, warn};
 
 /// Monotonic counter to ensure each bundle extraction gets a unique directory.
 /// This prevents SIGBUS when multiple threads extract to the same path concurrently
 /// (one thread truncates the .so file while another has it mmap'd).
 static EXTRACT_INSTANCE: AtomicU64 = AtomicU64::new(0);
-
-/// Rust-friendly log callback type.
-///
-/// This callback receives log messages from the plugin.
-pub type LogCallbackFn = Arc<dyn Fn(LogLevel, &str, &str) + Send + Sync>;
-
-// Global log callback storage.
-// Uses a RwLock so the FFI callback can read from any thread while
-// set_log_callback writes only during plugin load/unload.
-static LOG_CALLBACK: std::sync::RwLock<Option<LogCallbackFn>> = std::sync::RwLock::new(None);
-
-/// Set the global log callback.
-fn set_log_callback(callback: Option<LogCallbackFn>) {
-    if let Ok(mut guard) = LOG_CALLBACK.write() {
-        *guard = callback;
-    }
-}
-
-/// FFI-compatible log callback that forwards to the Rust callback.
-///
-/// # Safety
-/// - `target` must be a valid null-terminated C string or null
-/// - `message` must be valid for `message_len` bytes or null
-unsafe extern "C" fn ffi_log_callback(
-    level: u8,
-    target: *const c_char,
-    message: *const u8,
-    message_len: usize,
-) {
-    let callback = LOG_CALLBACK.read().ok().and_then(|guard| guard.clone());
-    if let Some(callback) = callback {
-        let log_level = LogLevel::from_u8(level);
-
-        // SAFETY: target is a valid null-terminated C string
-        let target_str = if target.is_null() {
-            ""
-        } else {
-            unsafe { std::ffi::CStr::from_ptr(target) }
-                .to_str()
-                .unwrap_or("")
-        };
-
-        // SAFETY: message is valid for message_len bytes (NOT null-terminated)
-        let message_str = if message.is_null() || message_len == 0 {
-            ""
-        } else {
-            let bytes = unsafe { std::slice::from_raw_parts(message, message_len) };
-            std::str::from_utf8(bytes).unwrap_or("")
-        };
-
-        callback(log_level, target_str, message_str);
-    }
-}
 
 /// Loader for native plugins.
 ///
@@ -173,14 +119,14 @@ impl NativePluginLoader {
         let rb_response_free: Option<RbResponseFreeFn> =
             unsafe { library.get(b"rb_response_free\0").ok().map(|s| *s) };
 
-        // Set up log callback if provided.
-        // Only update the global when a real callback is given — loading a
-        // plugin without a callback must not clobber an existing one, since
-        // the FFI layer uses a single global callback for all instances.
-        if log_callback.is_some() {
-            set_log_callback(log_callback);
-        }
-        let ffi_callback: LogCallback = Some(ffi_log_callback);
+        let log_slot = log_callback.and_then(|callback| {
+            let slot = LogSlot::new(callback);
+            if slot.is_none() {
+                warn!("Too many plugins have log callbacks, so this one's messages are dropped");
+            }
+            slot
+        });
+        let ffi_callback = log_slot.as_ref().and_then(LogSlot::ffi_callback);
 
         // Create the plugin instance
         // SAFETY: plugin_create returns a valid pointer or null
@@ -222,6 +168,7 @@ impl NativePluginLoader {
                 plugin_set_log_level,
                 plugin_free_buffer,
                 rb_response_free,
+                log_slot,
             )
         })
     }
@@ -493,8 +440,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use serial_test::serial;
-    use std::ffi::CString;
 
     #[test]
     fn NativePluginLoader___load___nonexistent_library___returns_error() {
@@ -528,79 +473,5 @@ mod tests {
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(matches!(err, ConsumerError::Bundle(_)));
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___no_callback_set___does_not_panic() {
-        // Clear any existing callback
-        set_log_callback(None);
-
-        // Create target as null-terminated C string, message as bytes with length
-        let target = CString::new("test").unwrap();
-        let message = b"test message";
-
-        // This should not panic
-        unsafe {
-            ffi_log_callback(2, target.as_ptr(), message.as_ptr(), message.len());
-        }
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___with_callback___invokes_callback() {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let called = Arc::new(AtomicBool::new(false));
-        let called_clone = called.clone();
-
-        let callback: LogCallbackFn = Arc::new(move |level, target, message| {
-            assert_eq!(level, LogLevel::Info);
-            assert_eq!(target, "test");
-            assert_eq!(message, "test message");
-            called_clone.store(true, Ordering::SeqCst);
-        });
-
-        set_log_callback(Some(callback));
-
-        let target = CString::new("test").unwrap();
-        let message = b"test message";
-
-        unsafe {
-            ffi_log_callback(2, target.as_ptr(), message.as_ptr(), message.len());
-        }
-
-        assert!(called.load(Ordering::SeqCst));
-
-        // Clean up
-        set_log_callback(None);
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___null_pointers___uses_empty_strings() {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let called = Arc::new(AtomicBool::new(false));
-        let called_clone = called.clone();
-
-        let callback: LogCallbackFn = Arc::new(move |_level, target, message| {
-            assert_eq!(target, "");
-            assert_eq!(message, "");
-            called_clone.store(true, Ordering::SeqCst);
-        });
-
-        set_log_callback(Some(callback));
-
-        unsafe {
-            ffi_log_callback(2, std::ptr::null(), std::ptr::null(), 0);
-        }
-
-        assert!(called.load(Ordering::SeqCst));
-
-        // Clean up
-        set_log_callback(None);
     }
 }

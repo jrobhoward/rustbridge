@@ -6,6 +6,7 @@ use crate::ffi_bindings::{
     PluginGetRejectedCountFn, PluginGetStateFn, PluginSetLogLevelFn, PluginShutdownFn, RbResponse,
     RbResponseFreeFn,
 };
+use crate::log_callback::LogSlot;
 use libloading::Library;
 use rustbridge_core::{LifecycleState, LogLevel, PluginError};
 use rustbridge_transport::ResponseEnvelope;
@@ -36,6 +37,9 @@ pub struct NativePlugin {
     set_log_level_fn: PluginSetLogLevelFn,
     free_buffer_fn: PluginFreeBufferFn,
     rb_response_free_fn: Option<RbResponseFreeFn>,
+
+    /// The log callback, kept until the plugin has shut down.
+    _log_slot: Option<LogSlot>,
 }
 
 impl NativePlugin {
@@ -59,6 +63,7 @@ impl NativePlugin {
         set_log_level_fn: PluginSetLogLevelFn,
         free_buffer_fn: PluginFreeBufferFn,
         rb_response_free_fn: Option<RbResponseFreeFn>,
+        log_slot: Option<LogSlot>,
     ) -> Self {
         Self {
             library,
@@ -72,6 +77,7 @@ impl NativePlugin {
             set_log_level_fn,
             free_buffer_fn,
             rb_response_free_fn,
+            _log_slot: log_slot,
         }
     }
 

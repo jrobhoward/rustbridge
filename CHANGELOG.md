@@ -42,6 +42,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Fixed
 - **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
 - **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected
+- **Rust**: Plugins loaded with `rustbridge-consumer` from different library files, or from bundles, each keep their own log callback. Previously the callback of the last plugin loaded received the messages of all of them, including plugins loaded without one. A callback that panics no longer aborts the process
 - **Rust**: `PluginFactory::create_configured` now receives the configuration data set by the host. Previously no host loader passed it on, so plugins using `rustbridge_entry!(MyPlugin::create)` were always built with `Default`. Plugins need to be rebuilt with this release; hosts do not. A constructor error now makes `plugin_init` fail and is sent to the host's log callback
 - **Rust**: The `log_level` setting now applies to every plugin instance. Previously only the first one in a process could turn on more verbose logging
 - **Rust**: The `shutdown_timeout_ms` setting is now respected. Previously the timeout was always 5 seconds
