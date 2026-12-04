@@ -19,6 +19,9 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: Binary transport responses are now freed with the same layout they were allocated with. Previously `rb_response_free` used a different alignment, which is undefined behaviour and can corrupt the heap with some allocators
 - **Rust**: A binary response too large for the 32-bit size fields of `RbResponse` is now returned as an error (code 11) instead of with truncated sizes. `RbStringOwned::from_string` and `RbBytesOwned::from_vec` return an empty value in that case
 - **Rust**: `RbResponse::as_ref` returns `None` if the payload is not aligned for the requested type
+- **Rust**: `RbString::as_str` and `RbString::to_string` return `None` for invalid UTF-8 instead of causing undefined behaviour
+- **Rust**: `plugin_init` reports an invalid config through the host's log callback instead of writing to the host's stderr
+- **Docs**: The binary transport examples read request and response structs with `ptr::read_unaligned`. They cast a byte pointer to a struct reference, which is undefined behaviour if the bytes are not aligned: plugins that copied this code should make the same change
 - **Docs**: The `RbResponse` struct in `docs/FFI.md` and `docs/TRANSPORT.md` had the wrong field order and types
 
 ## 2026-12-01 — Rust 2.0.0

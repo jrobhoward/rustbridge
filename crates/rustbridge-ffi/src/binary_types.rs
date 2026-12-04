@@ -40,17 +40,17 @@ use std::slice;
 ///
 /// # Invariants
 ///
-/// - If `data` is non-null, it must point to valid UTF-8 bytes
-/// - If `data` is non-null, it must be null-terminated (for C compatibility)
-/// - `len` is the byte length, NOT including the null terminator
+/// - If `data` is non-null, it must point to `len` bytes of UTF-8
+/// - The data is not necessarily null-terminated: use `len` to find its end
+/// - `len` is the byte length, NOT including any null terminator
 /// - If `len == 0` and `data == null`, the string is considered "not present" (None)
 /// - If `len == 0` and `data != null`, the string is an empty string
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct RbString {
-    /// Length in bytes (excluding null terminator)
+    /// Length in bytes (excluding any null terminator)
     pub len: u32,
-    /// Pointer to null-terminated UTF-8 data
+    /// Pointer to UTF-8 data
     pub data: *const u8,
 }
 
@@ -65,11 +65,6 @@ impl RbString {
     }
 
     /// Create a string from a static str
-    ///
-    /// # Safety
-    ///
-    /// The string must be null-terminated. Use this only with string literals
-    /// or strings known to have a null terminator.
     #[inline]
     pub const fn from_static(s: &'static str) -> Self {
         Self {
@@ -92,10 +87,11 @@ impl RbString {
 
     /// Convert to a Rust string slice
     ///
+    /// Returns `None` if the string is not present or is not valid UTF-8.
+    ///
     /// # Safety
     ///
     /// - `data` must be valid for reads of `len` bytes
-    /// - `data` must point to valid UTF-8
     /// - The memory must not be modified during the lifetime of the returned slice
     #[inline]
     pub unsafe fn as_str(&self) -> Option<&str> {
@@ -103,8 +99,7 @@ impl RbString {
             return None;
         }
         let bytes = unsafe { slice::from_raw_parts(self.data, self.len as usize) };
-        // SAFETY: Caller guarantees valid UTF-8
-        Some(unsafe { std::str::from_utf8_unchecked(bytes) })
+        std::str::from_utf8(bytes).ok()
     }
 
     /// Convert to a Rust String (copies data)

@@ -190,8 +190,10 @@ impl Default for LogCallbackManager {
 }
 
 // Ensure LogCallbackManager is thread-safe
-unsafe impl Send for LogCallbackManager {}
-unsafe impl Sync for LogCallbackManager {}
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<LogCallbackManager>();
+};
 
 #[cfg(test)]
 #[path = "callback/callback_tests.rs"]

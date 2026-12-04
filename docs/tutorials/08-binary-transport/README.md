@@ -367,8 +367,9 @@ fn handle_thumbnail_create(_handle: &PluginHandle, request: &[u8]) -> PluginResu
         )));
     }
 
-    // Parse header (safe: validated size, repr(C) struct)
-    let header = unsafe { &*(request.as_ptr() as *const ThumbnailRequestHeader) };
+    // Parse header (safe: validated size, repr(C) struct). The bytes are not
+    // necessarily aligned for the struct, so copy it out instead of casting.
+    let header = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<ThumbnailRequestHeader>()) };
 
     // Validate version
     if header.version != ThumbnailRequestHeader::VERSION {

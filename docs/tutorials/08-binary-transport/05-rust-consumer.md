@@ -130,12 +130,12 @@ impl ThumbnailResponseHeader {
     const VERSION: u8 = 1;
     const SIZE: usize = 20;
 
-    fn from_bytes(data: &[u8]) -> Option<&Self> {
+    fn from_bytes(data: &[u8]) -> Option<Self> {
         if data.len() < Self::SIZE {
             return None;
         }
-        // SAFETY: Validated size, repr(C) struct
-        Some(unsafe { &*(data.as_ptr() as *const Self) })
+        // SAFETY: Validated size, repr(C) struct; read_unaligned needs no alignment
+        Some(unsafe { std::ptr::read_unaligned(data.as_ptr().cast::<Self>()) })
     }
 
     fn format_name(&self) -> &'static str {
@@ -197,7 +197,7 @@ fn parse_response(data: &[u8]) -> Result<(ThumbnailResponseHeader, &[u8]), Consu
     }
 
     let thumbnail_data = &data[ThumbnailResponseHeader::SIZE..expected_size];
-    Ok((*header, thumbnail_data))
+    Ok((header, thumbnail_data))
 }
 
 // ============================================================================
@@ -387,21 +387,21 @@ Key points:
 - `_reserved` provides alignment padding
 - `transmute` for zero-copy serialization (careful with endianness!)
 
-### Zero-Copy Parsing
+### Header Parsing
 
-Response parsing uses pointer casting for efficiency:
+Response parsing copies the fixed-size header out of the byte slice:
 
 ```rust
-fn from_bytes(data: &[u8]) -> Option<&Self> {
+fn from_bytes(data: &[u8]) -> Option<Self> {
     if data.len() < Self::SIZE {
         return None;
     }
-    // SAFETY: Validated size, repr(C) struct
-    Some(unsafe { &*(data.as_ptr() as *const Self) })
+    // SAFETY: Validated size, repr(C) struct; read_unaligned needs no alignment
+    Some(unsafe { std::ptr::read_unaligned(data.as_ptr().cast::<Self>()) })
 }
 ```
 
-This avoids copying the header bytes; we just reinterpret the slice.
+A byte slice is not necessarily aligned for the struct, so casting its pointer to `&Self` would be undefined behaviour. The payload after the header is still borrowed, not copied.
 
 ### Memory Ownership
 

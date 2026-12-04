@@ -48,6 +48,19 @@ fn RbString___as_str___returns_none_for_null() {
 }
 
 #[test]
+fn RbString___as_str___returns_none_for_invalid_utf8() {
+    let data = [0xFF, 0xFE];
+    let s = RbString {
+        len: 2,
+        data: data.as_ptr(),
+    };
+
+    let result = unsafe { s.as_str() };
+
+    assert!(result.is_none());
+}
+
+#[test]
 fn RbString___to_string___copies_data() {
     let data = b"test string\0";
     let s = RbString {

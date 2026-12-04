@@ -65,7 +65,16 @@ impl Plugin for TestPlugin {
     }
 }
 
-extern "C" fn log_callback(_: u8, _: *const c_char, _: *const u8, _: usize) {}
+static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+extern "C" fn log_callback(_: u8, _: *const c_char, message: *const u8, len: usize) {
+    let message = unsafe { std::slice::from_raw_parts(message, len) };
+    let message = String::from_utf8_lossy(message).into_owned();
+    LOGGED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(message);
+}
 
 /// Returns the handle, and a flag that is set once the plugin is dropped.
 fn init(behaviour: Behaviour, config: &str) -> (*mut c_void, Arc<AtomicBool>) {
@@ -102,6 +111,34 @@ fn plugin_init___invalid_config___drops_plugin() {
     assert!(handle.is_null());
     assert!(dropped.load(Ordering::SeqCst));
     assert_log_callback_released();
+}
+
+#[test]
+fn plugin_init___invalid_config___logs_error_to_host() {
+    let _serial = serial();
+    LOGGED.lock().unwrap().clear();
+
+    let (handle, _) = init(Behaviour::Succeeds, "not json");
+
+    assert!(handle.is_null());
+    let logged = LOGGED.lock().unwrap();
+    assert!(
+        logged
+            .iter()
+            .any(|m| m.starts_with("Failed to parse config"))
+    );
+}
+
+#[test]
+fn plugin_init___invalid_config_with_other_instance_alive___keeps_log_callback() {
+    let _serial = serial();
+    let (alive, _) = init(Behaviour::Succeeds, "{}");
+
+    let (failed, _) = init(Behaviour::Succeeds, "not json");
+
+    assert!(failed.is_null());
+    assert!(LogCallbackManager::global().get_callback().is_some());
+    unsafe { plugin_shutdown(alive) };
 }
 
 #[test]

@@ -36,15 +36,15 @@ extern "C" {
  * The string data must remain valid for the duration of the FFI call.
  *
  * Invariants:
- * - If data is non-null, it must point to valid UTF-8 bytes
- * - If data is non-null, it must be null-terminated
- * - len is the byte length, NOT including the null terminator
+ * - If data is non-null, it must point to len bytes of UTF-8
+ * - The data is not necessarily null-terminated: use len to find its end
+ * - len is the byte length, NOT including any null terminator
  * - len=0 and data=NULL indicates "not present" (None)
  * - len=0 and data!=NULL indicates empty string ""
  */
 typedef struct {
-    uint32_t len;           /* Length in bytes (excluding null terminator) */
-    const uint8_t* data;    /* Pointer to null-terminated UTF-8 data */
+    uint32_t len;           /* Length in bytes (excluding any null terminator) */
+    const uint8_t* data;    /* Pointer to UTF-8 data */
 } RbString;
 
 /**

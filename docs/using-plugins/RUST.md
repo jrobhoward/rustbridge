@@ -230,9 +230,10 @@ if plugin.has_binary_transport() {
     // Call binary transport
     let response_bytes = plugin.call_raw(MSG_ECHO, request_bytes)?;
 
-    // Parse response
-    let result: &EchoResponseRaw = unsafe {
-        &*(response_bytes.as_ptr() as *const EchoResponseRaw)
+    // Parse response (the bytes are not necessarily aligned, so copy the struct out)
+    assert!(response_bytes.len() >= std::mem::size_of::<EchoResponseRaw>());
+    let result = unsafe {
+        std::ptr::read_unaligned(response_bytes.as_ptr().cast::<EchoResponseRaw>())
     };
     println!("Length: {}", result.length);
 }

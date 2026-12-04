@@ -263,9 +263,11 @@ impl PluginHandle {
     }
 }
 
-// Plugin handles are thread-safe
-unsafe impl Send for PluginHandle {}
-unsafe impl Sync for PluginHandle {}
+// Plugin handles are used from any host thread
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<PluginHandle>();
+};
 
 #[cfg(test)]
 #[path = "handle/handle_tests.rs"]

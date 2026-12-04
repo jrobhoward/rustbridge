@@ -94,8 +94,8 @@ Response buffer for binary transport. Must be freed with `rb_response_free()`.
 
 ```c
 typedef struct {
-    uint32_t len;        // Length in bytes (excluding null terminator)
-    const uint8_t* data; // Pointer to null-terminated UTF-8 data
+    uint32_t len;        // Length in bytes (excluding any null terminator)
+    const uint8_t* data; // Pointer to UTF-8 data, not necessarily null-terminated
 } RbString;
 ```
 

@@ -191,8 +191,9 @@ fn handle_echo_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResult<Vec<u
         return Err(PluginError::HandlerError("Request too small".into()));
     }
 
-    // Parse request (safe: validated size, repr(C) struct)
-    let req = unsafe { &*(request.as_ptr() as *const EchoRequestRaw) };
+    // Parse request (safe: validated size, repr(C) struct). The bytes are not
+    // necessarily aligned for the struct, so copy it out instead of casting.
+    let req = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<EchoRequestRaw>()) };
 
     // Validate version
     if req.version != EchoRequestRaw::VERSION {
@@ -387,9 +388,10 @@ fn call_binary(plugin: &rustbridge_consumer::NativePlugin) -> ConsumerResult<()>
     // Call binary transport
     let response = plugin.call_raw(MSG_ECHO, request_bytes)?;
 
-    // Parse response
-    let result: &EchoResponseRaw = unsafe {
-        &*(response.as_ptr() as *const EchoResponseRaw)
+    // Parse response (the bytes are not necessarily aligned, so copy the struct out)
+    assert!(response.len() >= std::mem::size_of::<EchoResponseRaw>());
+    let result = unsafe {
+        std::ptr::read_unaligned(response.as_ptr().cast::<EchoResponseRaw>())
     };
     println!("Length: {}", result.length);
 

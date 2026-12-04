@@ -79,7 +79,15 @@ unsafe fn plugin_init_impl(
             Ok(c) => c,
             Err(e) => {
                 // Can't use tracing yet since logging isn't initialized
-                eprintln!("Failed to parse config: {}", e);
+                if let Some(callback) = log_callback {
+                    let message = format!("Failed to parse config: {}", e);
+                    callback(
+                        LogLevel::Error as u8,
+                        c"rustbridge_ffi".as_ptr(),
+                        message.as_ptr(),
+                        message.len(),
+                    );
+                }
                 return ptr::null_mut();
             }
         }
