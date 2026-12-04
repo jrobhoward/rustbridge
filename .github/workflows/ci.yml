@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -50,7 +50,7 @@ jobs:
           tool: cargo-deny
 
       - name: Set up Java 21 + 22 + 25 (multi-release FFM build)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: |
@@ -59,7 +59,7 @@ jobs:
             25
 
       - name: Cache Gradle dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
@@ -69,19 +69,19 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Set up .NET 8.0 + 10.0
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0
             10.0
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Cache Python virtual environment
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: rustbridge-python/.venv
           key: ${{ runner.os }}-python-${{ hashFiles('rustbridge-python/pyproject.toml') }}
@@ -89,7 +89,7 @@ jobs:
             ${{ runner.os }}-python-
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.26'
           cache-dependency-path: rustbridge-go/go.sum
@@ -107,7 +107,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: |
@@ -124,7 +124,7 @@ jobs:
   # `crates/rustbridge-bundle/src/platform.rs` as closely as GitHub's runner
   # fleet allows:
   #
-  #   linux-x86_64    ubuntu-latest
+  #   linux-x86_64    ubuntu-24.04
   #   linux-aarch64   ubuntu-24.04-arm
   #   darwin-aarch64  macos-latest      (Apple silicon since the label moved)
   #   windows-x86_64  windows-latest
@@ -153,7 +153,7 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - ubuntu-latest
+          - ubuntu-24.04 # Same image as the ARM job, so both use the same glibc
           - ubuntu-24.04-arm
           - macos-latest
           - windows-latest
@@ -161,7 +161,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -213,7 +213,7 @@ jobs:
           cargo test -p rustbridge-consumer -- --ignored
 
       - name: Run clippy
-        run: cargo clippy --workspace --examples --tests -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       # rustbridge-cli turns the feature on for the whole workspace above
       - name: Run clippy without the "sign" feature
@@ -232,7 +232,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -246,7 +246,7 @@ jobs:
         run: cargo build --release -p hello-plugin
 
       - name: Set up Python ${{ matrix.python }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 
@@ -268,7 +268,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -296,7 +296,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -314,13 +314,18 @@ jobs:
         # Note: cargo-deny includes advisory checks (same as cargo-audit)
         # so a separate cargo-audit step is not needed
 
+      # Outside the workspace, so not covered above
+      - name: Run cargo deny on the Erlang port driver
+        working-directory: rustbridge-erlang/port-driver
+        run: cargo deny check advisories
+
   # Minimum Supported Rust Version check
   msrv:
     name: MSRV (Rust 1.93.1)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust 1.93.1
         uses: dtolnay/rust-toolchain@master
@@ -332,3 +337,65 @@ jobs:
 
       - name: Check MSRV
         run: cargo check --workspace --all-targets
+
+  # Broken links and other rustdoc warnings
+  docs:
+    name: Rust docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build docs
+        run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # Finds undefined behaviour in the code that passes memory to the host, such as
+  # freeing with the wrong layout. Clippy cannot.
+  miri:
+    name: Miri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri, rust-src
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run FFI buffer tests
+        run: cargo miri test -p rustbridge-ffi --lib -- buffer binary_types
+
+  # Fails if the public API has a breaking change since the last release, and the
+  # workspace version does not allow for it.
+  semver:
+    name: Semver
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+
+      - name: Check the public API
+        run: cargo semver-checks --workspace

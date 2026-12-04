@@ -18,8 +18,8 @@
 # single commit, which is the whole point of an advisory database.
 #
 # Scope note: `rustbridge-erlang/port-driver` is deliberately outside the Cargo
-# workspace (see the root Cargo.toml `exclude`), so it is NOT covered here. If
-# that crate grows a non-trivial dependency graph it needs its own check.
+# workspace (see the root Cargo.toml `exclude`), so it is NOT covered here.
+# CI checks its advisories separately.
 
 [graph]
 # The six platforms rustbridge supports. These mirror the `Platform` enum in
