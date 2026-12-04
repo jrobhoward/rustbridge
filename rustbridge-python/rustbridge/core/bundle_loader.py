@@ -36,7 +36,7 @@ class BundleLoader:
 
     Example:
         # Load with signature verification (default)
-        loader = BundleLoader(verify_signatures=True)
+        loader = BundleLoader(trusted_public_key="RWS...")
         with loader.load("my-plugin-1.0.0.rbp") as plugin:
             response = plugin.call("echo", '{"message": "hello"}')
 
@@ -49,17 +49,24 @@ class BundleLoader:
     def __init__(
         self,
         verify_signatures: bool = True,
-        public_key_override: str | None = None,
+        trusted_public_key: str | None = None,
+        embedded_key_integrity_only: bool = False,
     ) -> None:
         """
         Create a new BundleLoader.
 
         Args:
             verify_signatures: Whether to verify minisign signatures (default: True).
-            public_key_override: Optional public key to use instead of manifest's key.
+            trusted_public_key: The minisign public key that signatures must match. Required
+                unless verify_signatures is False. Get it from the plugin's author, not from
+                the bundle.
+            embedded_key_integrity_only: Without a trusted_public_key, verify signatures
+                against the key inside the bundle. This detects corruption, but not tampering:
+                anyone can change a bundle and sign it again with their own key.
         """
         self._verify_signatures = verify_signatures
-        self._public_key_override = public_key_override
+        self._trusted_public_key = trusted_public_key
+        self._embedded_key_integrity_only = embedded_key_integrity_only
 
     def load(self, bundle_path: str | Path) -> "NativePlugin":
         """
@@ -722,17 +729,24 @@ class BundleLoader:
         manifest_data = self._read_zip_entry(zip_file, "manifest.json")
         return BundleManifest.from_json(manifest_data.decode("utf-8"))
 
+    def _verification_key(self, manifest: BundleManifest) -> str:
+        """Get the public key that signatures must match."""
+        if self._trusted_public_key:
+            return self._trusted_public_key
+        if not self._embedded_key_integrity_only:
+            raise PluginException(
+                "No trusted public key to verify the bundle's signatures with. Pass one as "
+                "trusted_public_key, or turn verification off with verify_signatures=False."
+            )
+        if not manifest.public_key:
+            raise PluginException("The bundle does not contain a public key")
+        return manifest.public_key
+
     def _verify_manifest_signature(
         self, zip_file: zipfile.ZipFile, manifest: BundleManifest
     ) -> None:
         """Verify the manifest signature."""
-        public_key = self._public_key_override or manifest.public_key
-
-        if not public_key:
-            raise PluginException(
-                "Signature verification enabled but no public key available. "
-                "Bundle must include public_key in manifest, or provide via public_key_override."
-            )
+        public_key = self._verification_key(manifest)
 
         # Read manifest data
         manifest_data = self._read_zip_entry(zip_file, "manifest.json")
@@ -760,10 +774,7 @@ class BundleLoader:
         library_data: bytes,
     ) -> None:
         """Verify the library signature."""
-        public_key = self._public_key_override or manifest.public_key
-
-        if not public_key:
-            raise PluginException("No public key available for signature verification")
+        public_key = self._verification_key(manifest)
 
         # Read signature
         sig_path = library_path + ".minisig"

@@ -76,15 +76,18 @@ end,
 ### From a Bundle
 
 ```erlang
-%% Load from a .rbp bundle
+%% Load from a .rbp bundle signed with the publisher's key
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
-    "my-plugin-1.0.0.rbp", #plugin_config{}).
+    "my-plugin-1.0.0.rbp", #plugin_config{},
+    #{trusted_public_key => <<"RWQ...">>}).
 
-%% Named bundle plugin with signature verification
+%% Named plugin, without signature verification (development only)
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
     my_plugin, "my-plugin-1.0.0.rbp", #plugin_config{},
-    #{verify_signatures => true, public_key => <<"RWQ...">>}).
+    #{verify_signatures => false}).
 ```
+
+Signatures are verified by default. Without a `trusted_public_key`, loading fails with error 204.
 
 ### Under a Supervisor
 

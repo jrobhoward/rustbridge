@@ -39,8 +39,8 @@ with NativePluginLoader.load_with_config("libmyplugin.so", config) as plugin:
 ```python
 from rustbridge import BundleLoader, PluginConfig
 
-# Load with signature verification (default)
-loader = BundleLoader(verify_signatures=True)
+# Load a bundle signed with the publisher's key
+loader = BundleLoader(trusted_public_key="RWS...")
 with loader.load("my-plugin-1.0.0.rbp") as plugin:
     response = plugin.call("echo", '{"message": "hello"}')
 
@@ -99,7 +99,7 @@ config = (PluginConfig.defaults()
 
 ### Bundle Loading
 
-- `BundleLoader(verify_signatures=True)` - Create a loader
+- `BundleLoader(trusted_public_key="RWS...")` - Create a loader
 - `loader.load(path)` - Load plugin from bundle
 - `loader.load_with_config(path, config, callback)` - Load with configuration
 - `loader.get_manifest(path)` - Read bundle manifest

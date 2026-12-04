@@ -20,6 +20,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BundleLoaderTest {
 
+    // A signed bundle shared by every loader's tests
+    private static final Path SIGNED_BUNDLE = Path.of("../../crates/rustbridge-bundle/testdata/signed.rbp");
+    private static final String SIGNED_BUNDLE_KEY = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
+    private static final String OTHER_KEY = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
+
     @TempDir
     Path tempDir;
 
@@ -78,8 +83,52 @@ class BundleLoaderTest {
                     .build();
         });
 
-        assertTrue(exception.getMessage().contains("public key") ||
-                exception.getMessage().contains("signature"));
+        assertTrue(exception.getMessage().contains("trustedPublicKey()"));
+    }
+
+    @Test
+    void builder___signed_bundle_without_trusted_key___throws_exception() {
+        IOException exception = assertThrows(IOException.class, () ->
+                BundleLoader.builder().bundlePath(SIGNED_BUNDLE).build());
+
+        assertTrue(exception.getMessage().contains("trustedPublicKey()"));
+    }
+
+    // The signed bundle also has a file and manifest fields that this version does not know
+    @Test
+    void extractLibrary___trusted_key___succeeds() throws Exception {
+        try (BundleLoader loader = BundleLoader.builder()
+                .bundlePath(SIGNED_BUNDLE)
+                .trustedPublicKey(SIGNED_BUNDLE_KEY)
+                .build()) {
+
+            Path library = loader.extractLibrary();
+
+            assertTrue(Files.exists(library));
+        }
+    }
+
+    @Test
+    void builder___other_trusted_key___throws_exception() {
+        assertThrows(IOException.class, () ->
+                BundleLoader.builder()
+                        .bundlePath(SIGNED_BUNDLE)
+                        .trustedPublicKey(OTHER_KEY)
+                        .embeddedKeyIntegrityOnly(true)
+                        .build());
+    }
+
+    @Test
+    void extractLibrary___embedded_key_integrity_only___succeeds() throws Exception {
+        try (BundleLoader loader = BundleLoader.builder()
+                .bundlePath(SIGNED_BUNDLE)
+                .embeddedKeyIntegrityOnly(true)
+                .build()) {
+
+            Path library = loader.extractLibrary();
+
+            assertTrue(Files.exists(library));
+        }
     }
 
     @Test

@@ -135,9 +135,11 @@ rustbridge bundle create \
 
 Load from any language; rustbridge will auto-detect the platform:
 
-```java
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp");
+```python
+plugin = BundleLoader(verify_signatures=False).load("my-plugin-1.0.0.rbp")
 ```
+
+In production, [sign your bundles](./docs/BUNDLE_FORMAT.md#code-signing-optional) and pass the loader your public key instead.
 
 ## Quick Example
 

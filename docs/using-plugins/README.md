@@ -32,7 +32,7 @@ All languages follow the same pattern:
 ```kotlin
 val bundleLoader = BundleLoader.builder()
     .bundlePath("my-plugin-1.0.0.rbp")
-    .verifySignatures(false)  // Set true for production
+    .verifySignatures(false)  // Development only
     .build()
 
 val libraryPath = bundleLoader.extractLibrary()
@@ -123,7 +123,7 @@ A `.rbp` bundle is a ZIP file containing native libraries for multiple platforms
 
 ### Signature Verification
 
-Bundles can be signed for authenticity. Verification is **enabled by default** in production:
+Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher:
 
 ```kotlin
 // Development - skip verification
@@ -132,13 +132,14 @@ BundleLoader.builder()
     .verifySignatures(false)
     .build()
 
-// Production - verify (default)
+// Production - verify
 BundleLoader.builder()
     .bundlePath("plugin.rbp")
-    .verifySignatures(true)
-    .publicKey("RWS...")  // Optional: override manifest key
+    .trustedPublicKey("RWS...")
     .build()
 ```
+
+See [Verifying Signatures](../BUNDLE_FORMAT.md#verifying-signatures) for the other languages.
 
 ### Plugin Configuration
 
@@ -298,6 +299,12 @@ print(response.result)  # 30
 **Symptom**: "Manifest signature verification failed"
 **Cause**: Bundle was tampered with or signed with a different key
 **Fix**: Verify bundle source, or use `verifySignatures(false)` for development
+
+### No Trusted Public Key
+
+**Symptom**: "No trusted public key to verify the bundle's signatures with"
+**Cause**: Signature verification is on by default, and needs a key
+**Fix**: Pass the publisher's public key, or turn verification off for development
 
 ### Library Already Exists
 

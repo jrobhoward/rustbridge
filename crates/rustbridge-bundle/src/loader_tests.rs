@@ -65,6 +65,22 @@ fn verify_minisign_signature___shared_vectors___match_expected_result() {
     assert_eq!(wrong, Vec::<&str>::new());
 }
 
+// signed.rbp also has a file and manifest fields that this version does not know
+#[test]
+fn extract_library_verified___signed_bundle_from_future_version___succeeds() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/signed.rbp");
+    let temp_dir = TempDir::new().unwrap();
+    let mut loader = BundleLoader::open(path).unwrap();
+
+    let result = loader.extract_library_verified(
+        Platform::LinuxX86_64,
+        temp_dir.path(),
+        SignatureCheck::TrustedKey("RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"),
+    );
+
+    assert!(result.unwrap().exists());
+}
+
 fn create_test_bundle(temp_dir: &TempDir) -> PathBuf {
     let bundle_path = temp_dir.path().join("test.rbp");
 

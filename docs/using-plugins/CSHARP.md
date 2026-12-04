@@ -43,7 +43,7 @@ using RustBridge.Native;
 // Load bundle and extract library for current platform
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("my-plugin-1.0.0.rbp")
-    .WithSignatureVerification(false)  // Set true for production
+    .WithSignatureVerification(false)  // Development only
     .Build();
 
 string libraryPath = bundleLoader.ExtractLibrary();

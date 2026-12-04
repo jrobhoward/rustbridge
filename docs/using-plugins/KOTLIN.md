@@ -94,7 +94,7 @@ import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 fun main() {
     val bundleLoader = BundleLoader.builder()
         .bundlePath("my-plugin-1.0.0.rbp")
-        .verifySignatures(false)  // Set true for production
+        .verifySignatures(false)  // Development only
         .build()
 
     val libraryPath = bundleLoader.extractLibrary()

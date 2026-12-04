@@ -30,7 +30,7 @@ Example:
     # Bundle loading (with signature verification)
     from rustbridge import BundleLoader
 
-    loader = BundleLoader(verify_signatures=True)
+    loader = BundleLoader(trusted_public_key="RWS...")
     with loader.load("my-plugin-1.0.0.rbp") as plugin:
         response = plugin.call("echo", '{"message": "hello"}')
 """

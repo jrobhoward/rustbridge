@@ -1,11 +1,15 @@
-"""Writes minisign_vectors.json, the signature test cases shared by every loader.
+"""Writes the test data shared by every loader:
 
-Run with PyNaCl installed: python generate_minisign_vectors.py
+- minisign_vectors.json: signature test cases
+- signed.rbp: a signed bundle, with a file and manifest fields from a future version
+
+Run with PyNaCl installed: python generate.py
 The keys are derived from fixed strings, so the output only changes when the cases do.
 """
 
 import hashlib
 import json
+import zipfile
 from base64 import b64encode
 from pathlib import Path
 
@@ -43,7 +47,7 @@ def sign(
     change=lambda signature: signature,
     change_global=lambda signature: signature,
 ):
-    message = data.encode()
+    message = data.encode() if isinstance(data, str) else data
     if prehash:
         message = hashlib.blake2b(message).digest()
     signature = change(key.sign(message).signature)
@@ -129,3 +133,39 @@ CASES = [
 
 output = Path(__file__).with_name("minisign_vectors.json")
 output.write_text(json.dumps(CASES, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def write_signed_bundle(path):
+    """All platforms share one fake library, so the bundle can be extracted anywhere."""
+    library = b"not a real library"
+    info = {
+        "library": "lib/libtest.so",
+        "checksum": "sha256:" + hashlib.sha256(library).hexdigest(),
+        "future_variant_field": True,
+    }
+    platforms = [
+        f"{system}-{arch}" for system in ("linux", "darwin", "windows") for arch in ("x86_64", "aarch64")
+    ]
+    manifest = {
+        "bundle_version": "1.0",
+        "plugin": {"name": "signed-test", "version": "1.0.0", "future_plugin_field": 1},
+        "platforms": {
+            platform: {"variants": {"release": info}, "future_platform_field": []} for platform in platforms
+        },
+        "public_key": public_key(),
+        "future_field": {"a": 1},
+    }
+    manifest = json.dumps(manifest, indent=2).encode()
+    files = {
+        "manifest.json": manifest,
+        "manifest.json.minisig": sign(manifest),
+        "manifest.json.minisig2": "a signature in a future format",
+        "lib/libtest.so": library,
+        "lib/libtest.so.minisig": sign(library),
+    }
+    with zipfile.ZipFile(path, "w") as bundle:
+        for name, contents in files.items():
+            bundle.writestr(zipfile.ZipInfo(name), contents)
+
+
+write_signed_bundle(Path(__file__).with_name("signed.rbp"))

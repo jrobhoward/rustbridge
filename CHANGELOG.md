@@ -18,6 +18,16 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `RbResponse::as_ref` is replaced by `RbResponse::read`, which copies the struct out and so works for any alignment. `RbResponse::success` needs a `Copy` type
 - **Rust**: `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` are now documented as implementation details of `rustbridge`, and expose less: their `prelude` modules, the types `rustbridge-ffi` re-exported from other crates (other than `LogCallback`), `AsyncRuntime::handle`, `FfiLoggingLayer` and `ReloadHandle` (use `rustbridge_logging::set_log_level`) are gone. `rustbridge` no longer re-exports `PluginHandleManager`. Plugins that depend on `rustbridge` and use its `prelude` are not affected
 - **Rust**: Signing bundles with `rustbridge-bundle` (`SigningKey` and `BundleBuilder::with_signing_key`) needs its new `sign` feature. Verifying signatures does not
+- **Java/Kotlin**, **C#**, **Python**, **Go**, **Erlang**: Verifying a bundle's signatures needs a trusted public key, and loading fails without one. Previously the key inside the bundle was used, which does not show who made it. Pass the publisher's key, or turn verification off:
+  - **Java/Kotlin**: `trustedPublicKey("RWS...")` (was `publicKey`) or `verifySignatures(false)`
+  - **C#**: `WithTrustedPublicKey("RWS...")` (was `WithPublicKey`) or `WithSignatureVerification(false)`
+  - **Python**: `BundleLoader(trusted_public_key="RWS...")` (was `public_key_override`) or `verify_signatures=False`
+  - **Go**: `WithTrustedPublicKey("RWS...")` (was `WithPublicKeyOverride`) or `WithVerifySignatures(false)`
+  - **Erlang**: `trusted_public_key => <<"RWS...">>` (was `public_key`) or `verify_signatures => false`
+
+  To keep checking against the key inside the bundle, which detects corruption but not tampering, use the new `embeddedKeyIntegrityOnly` option (`WithEmbeddedKeyIntegrityOnly` in C# and Go, `embedded_key_integrity_only` in Python and Erlang)
+- **Go**: `LoadBundle` now verifies signatures, and takes the trusted public key as its second argument. To load a bundle without verifying it, replace `LoadBundle(path, opts...)` with `NewBundleLoader(WithVerifySignatures(false)).Load(path, opts...)`
+- **Erlang**: `start_link_bundle` now verifies signatures by default, and always takes an options map: use `start_link_bundle(Path, Config, Opts)` or `start_link_bundle(Name, Path, Config, Opts)`. To load a bundle without verifying it, pass `#{verify_signatures => false}`
 - **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 
 ### Changed
@@ -45,6 +55,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `plugin_init` reports an invalid config through the host's log callback instead of writing to the host's stderr
 - **Docs**: The binary transport examples read request and response structs with `ptr::read_unaligned`. They cast a byte pointer to a struct reference, which is undefined behaviour if the bytes are not aligned: plugins that copied this code should make the same change
 - **Rust**: `SigningKey::from_minisign` loads a key without a password when `password` is `None`, as documented. It rejected those keys, and prompted on the terminal for encrypted ones
+- **Docs**: The examples of loading bundles used a static `BundleLoader.load` method that does not exist
 - **Docs**: The guide in `docs/creating-plugins` depends on the `rustbridge` crate. It listed only the sub-crates, and did not compile
 - **Docs**: `RbLogCallback` in `include/rustbridge_types.h` was missing its `target` parameter: C hosts that use it need to add the parameter to their callback. The binary transport error codes in `docs/TRANSPORT.md` were wrong
 - **Docs**: The `RbResponse` struct in `docs/FFI.md` and `docs/TRANSPORT.md` had the wrong field order and types

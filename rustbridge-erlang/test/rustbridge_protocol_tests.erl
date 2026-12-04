@@ -87,14 +87,19 @@ encode_shutdown___basic___produces_valid_json_test() ->
     ?assertEqual(8, maps:get(<<"id">>, Map)).
 
 encode_load_bundle___with_verify___produces_valid_json_test() ->
-    Opts = #{verify_signatures => true, public_key => <<"abc123">>},
+    Opts = #{
+        verify_signatures => true,
+        trusted_public_key => <<"abc123">>,
+        embedded_key_integrity_only => true
+    },
 
     Bin = rustbridge_protocol:encode_load_bundle(9, "/tmp/plugin.rbp", #{}, Opts),
 
     Map = json:decode(Bin),
     ?assertEqual(<<"load_bundle">>, maps:get(<<"type">>, Map)),
     ?assertEqual(true, maps:get(<<"verify_signatures">>, Map)),
-    ?assertEqual(<<"abc123">>, maps:get(<<"public_key">>, Map)).
+    ?assertEqual(<<"abc123">>, maps:get(<<"trusted_public_key">>, Map)),
+    ?assertEqual(true, maps:get(<<"embedded_key_integrity_only">>, Map)).
 
 %% ---------------------------------------------------------------------------
 %% Decoding tests

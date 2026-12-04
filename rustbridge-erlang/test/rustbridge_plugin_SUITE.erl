@@ -25,7 +25,8 @@
     set_log_level___changes_level___returns_ok/1,
     concurrent_calls___multiple_processes___all_succeed/1,
     log_callback___receives_log_messages/1,
-    load_bundle___hello_plugin___is_active/1
+    load_bundle___hello_plugin___is_active/1,
+    load_bundle___no_trusted_key___returns_error/1
 ]).
 
 %% Note: rejected_request_count stress test is not applicable to the Erlang
@@ -47,7 +48,8 @@ all() ->
         set_log_level___changes_level___returns_ok,
         concurrent_calls___multiple_processes___all_succeed,
         log_callback___receives_log_messages,
-        load_bundle___hello_plugin___is_active
+        load_bundle___hello_plugin___is_active,
+        load_bundle___no_trusted_key___returns_error
     ].
 
 init_per_suite(Config) ->
@@ -111,7 +113,9 @@ init_per_testcase(load_bundle___hello_plugin___is_active, Config) ->
         undefined ->
             {skip, bundle_not_found};
         BundlePath ->
-            {ok, Pid} = rustbridge_plugin:start_link_bundle(BundlePath, #{}),
+            {ok, Pid} = rustbridge_plugin:start_link_bundle(
+                BundlePath, #{}, #{verify_signatures => false}
+            ),
             [{plugin, Pid} | Config]
     end;
 init_per_testcase(log_callback___receives_log_messages, Config) ->
@@ -292,3 +296,10 @@ load_bundle___hello_plugin___is_active(Config) ->
 
     Map = json:decode(Response),
     <<"from bundle">> = maps:get(<<"message">>, Map).
+
+load_bundle___no_trusted_key___returns_error(_Config) ->
+    process_flag(trap_exit, true),
+
+    {error, Reason} = rustbridge_plugin:start_link_bundle("plugin.rbp", #{}, #{}),
+
+    {204, _Message} = Reason.

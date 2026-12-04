@@ -477,20 +477,34 @@ rustbridge bundle create \
 
 ### Verifying Signatures
 
-```python
-# Python - verification enabled by default
-plugin = BundleLoader.load("my-plugin-1.0.0.rbp")
+The Java, Kotlin, C#, Python, Go and Erlang loaders verify signatures by default, and need a
+trusted public key to do it. Without one, loading fails. See the [Trust Model](#trust-model).
 
-# Disable verification (testing only)
-plugin = BundleLoader.load("my-plugin-1.0.0.rbp", verify_signatures=False)
+| Language | Trusted key | No verification (testing only) | Key inside the bundle (integrity only) |
+|----------|-------------|--------------------------------|----------------------------------------|
+| Java/Kotlin | `.trustedPublicKey("RWS...")` | `.verifySignatures(false)` | `.embeddedKeyIntegrityOnly(true)` |
+| C# | `.WithTrustedPublicKey("RWS...")` | `.WithSignatureVerification(false)` | `.WithEmbeddedKeyIntegrityOnly(true)` |
+| Python | `trusted_public_key="RWS..."` | `verify_signatures=False` | `embedded_key_integrity_only=True` |
+| Go | `WithTrustedPublicKey("RWS...")` | `WithVerifySignatures(false)` | `WithEmbeddedKeyIntegrityOnly()` |
+| Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` | `embedded_key_integrity_only => true` |
+
+In Rust, `load_bundle_with_verification` takes a `SignatureCheck`. `load_bundle` does not
+verify signatures.
+
+```python
+from rustbridge import BundleLoader
+
+loader = BundleLoader(trusted_public_key="RWS...")
+plugin = loader.load("my-plugin-1.0.0.rbp")
 ```
 
 ```java
-// Java - verification enabled by default
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp");
-
-// Disable verification (testing only)
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp", false);
+try (var loader = BundleLoader.builder()
+        .bundlePath("my-plugin-1.0.0.rbp")
+        .trustedPublicKey("RWS...")
+        .build()) {
+    Path library = loader.extractLibrary();
+}
 ```
 
 ## Schema Embedding
@@ -707,21 +721,24 @@ rustbridge bundle info --json my-plugin-1.0.0.rbp
 
 ### Default Behavior
 
-All loaders automatically select the `release` variant:
+All loaders automatically select the `release` variant. These examples use a Python, Java or C#
+`loader` set up with a trusted key, as in [Verifying Signatures](#verifying-signatures):
 
 ```python
 # Python
-plugin = BundleLoader.load("plugin.rbp")
+plugin = loader.load("plugin.rbp")
 ```
 
 ```java
 // Java
-Plugin plugin = BundleLoader.load("plugin.rbp");
+Path library = loader.extractLibrary();
+Plugin plugin = FfmPluginLoader.load(library.toString());
 ```
 
 ```csharp
 // C#
-var plugin = BundleLoader.Load("plugin.rbp");
+var library = loader.ExtractLibrary();
+using var plugin = NativePluginLoader.Load(library);
 ```
 
 ### Selecting a Variant
@@ -730,30 +747,30 @@ To load a specific variant (e.g., debug):
 
 ```python
 # Python
-plugin = BundleLoader.load("plugin.rbp", variant="debug")
+plugin = loader.load_variant_with_config("plugin.rbp", "debug", PluginConfig.defaults())
 ```
 
 ```java
 // Java
-Plugin plugin = BundleLoader.load("plugin.rbp", "debug");
+Path library = loader.extractLibrary("linux-x86_64", "debug", outputDir);
 ```
 
 ```csharp
 // C#
-var plugin = BundleLoader.Load("plugin.rbp", variant: "debug");
+var library = loader.ExtractLibrary("linux-x86_64", "debug", outputDir);
 ```
 
 ### Listing Available Variants
 
 ```python
 # Python
-variants = BundleLoader.list_variants("plugin.rbp", "linux-x86_64")
+variants = loader.list_variants("plugin.rbp", "linux-x86_64")
 # Returns: ["release", "debug"]
 ```
 
 ```java
 // Java
-List<String> variants = BundleLoader.listVariants("plugin.rbp", "linux-x86_64");
+List<String> variants = loader.listVariants("linux-x86_64");
 ```
 
 ## For Non-Rust Developers

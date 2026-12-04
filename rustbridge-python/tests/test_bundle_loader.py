@@ -482,3 +482,42 @@ class TestBundleLoaderEdgeCases:
                 loader.load(bundle_path)
         finally:
             bundle_path.unlink()
+
+
+# A signed bundle shared by every loader's tests
+SIGNED_BUNDLE = Path(__file__).parents[2] / "crates/rustbridge-bundle/testdata/signed.rbp"
+SIGNED_BUNDLE_KEY = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"
+OTHER_KEY = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0"
+
+
+class TestBundleLoaderSignatures:
+    """Tests for the key that signatures are verified with."""
+
+    def test_extract_library___no_trusted_key___raises_plugin_exception(self, tmp_path: Path) -> None:
+        loader = BundleLoader()
+
+        with pytest.raises(PluginException, match="trusted_public_key"):
+            loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+    # The signed bundle also has a file and manifest fields that this version does not know
+    def test_extract_library___trusted_key___succeeds(self, tmp_path: Path) -> None:
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.exists()
+
+    def test_extract_library___other_trusted_key___raises_plugin_exception(
+        self, tmp_path: Path
+    ) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY, embedded_key_integrity_only=True)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+    def test_extract_library___embedded_key_integrity_only___succeeds(self, tmp_path: Path) -> None:
+        loader = BundleLoader(embedded_key_integrity_only=True)
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.exists()

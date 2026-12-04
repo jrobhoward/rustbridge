@@ -69,7 +69,7 @@ public class Example {
         // Load bundle and extract library for current platform
         BundleLoader bundleLoader = BundleLoader.builder()
             .bundlePath("my-plugin-1.0.0.rbp")
-            .verifySignatures(false)  // Set true for production
+            .verifySignatures(false)  // Development only
             .build();
 
         Path libraryPath = bundleLoader.extractLibrary();

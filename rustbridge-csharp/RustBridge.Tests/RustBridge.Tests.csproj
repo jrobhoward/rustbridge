@@ -15,10 +15,12 @@
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Signature test cases shared by every loader -->
+  <!-- Test data shared by every loader -->
   <ItemGroup>
     <Content Include="..\..\crates\rustbridge-bundle\testdata\minisign_vectors.json"
              Link="minisign_vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\signed.rbp"
+             Link="signed.rbp" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

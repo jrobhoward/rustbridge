@@ -201,7 +201,7 @@ rustbridge keygen --output ~/.rustbridge/signing.key
 
 This creates:
 - `~/.rustbridge/signing.key` - Secret key (keep secure!)
-- `~/.rustbridge/signing.key.pub` - Public key (distribute with your plugin)
+- `~/.rustbridge/signing.pub` - Public key (distribute with your plugin)
 
 ### Sign During Bundle Creation
 
@@ -221,21 +221,16 @@ rustbridge bundle create \
 
 ### Verification
 
-Host loaders verify signatures by default:
+Host loaders verify signatures by default, and need your public key to do it:
 
 ```java
-// Java - verification enabled by default
 BundleLoader.builder()
     .bundlePath("my-plugin.rbp")
-    .verifySignatures(true)  // default
-    .build();
-
-// Override public key (defense in depth)
-BundleLoader.builder()
-    .bundlePath("my-plugin.rbp")
-    .publicKey("RWS...")  // trusted key, not from manifest
+    .trustedPublicKey("RWS...")
     .build();
 ```
+
+See [Verifying Signatures](../BUNDLE_FORMAT.md#verifying-signatures) for the other languages.
 
 ## Adding Schemas
 

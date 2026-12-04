@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
     // Extract library from bundle and load plugin
     BundleLoader.builder()
         .bundlePath(bundlePath)
-        .verifySignatures(false)  // Set to true in production
+        .verifySignatures(false)  // Development only
         .build().use { bundle ->
             val libraryPath = bundle.extractLibrary()
             FfmPluginLoader.load(libraryPath.toString()).use { plugin ->

@@ -216,7 +216,7 @@ Or programmatically:
 ```java
 try (var loader = BundleLoader.builder()
         .bundlePath("json-plugin-0.1.0.rbp")
-        .verifySignatures(false)  // Set true in production with public key
+        .verifySignatures(false)  // Development only
         .build()) {
 
     // Get schema as string
@@ -232,7 +232,7 @@ try (var loader = BundleLoader.builder()
 ```python
 from rustbridge import BundleLoader
 
-loader = BundleLoader(verify_signatures=False)  # Set True in production
+loader = BundleLoader(verify_signatures=False)  # Development only
 schema = loader.read_schema("json-plugin-0.1.0.rbp", "messages.json")
 
 # Or extract to file
@@ -285,8 +285,8 @@ if (errors.isEmpty()) {
 import jsonschema
 import json
 
-bundle = BundleLoader("json-plugin-0.1.0.rbp")
-schema = json.loads(bundle.get_schema("messages.json"))
+loader = BundleLoader(verify_signatures=False)  # Development only
+schema = json.loads(loader.read_schema("json-plugin-0.1.0.rbp", "messages.json"))
 
 # Validate a request
 request = {"json": '{"test": true}'}

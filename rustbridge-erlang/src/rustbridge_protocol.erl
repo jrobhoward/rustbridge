@@ -42,11 +42,16 @@ encode_load_bundle(Id, Path, ConfigMap, Opts) ->
             V -> Cmd0#{<<"verify_signatures">> => V}
         end,
     Cmd2 =
-        case maps:get(public_key, Opts, undefined) of
+        case maps:get(trusted_public_key, Opts, undefined) of
             undefined -> Cmd1;
-            K -> Cmd1#{<<"public_key">> => to_binary(K)}
+            K -> Cmd1#{<<"trusted_public_key">> => to_binary(K)}
         end,
-    iolist_to_binary(json:encode(Cmd2)).
+    Cmd3 =
+        case maps:get(embedded_key_integrity_only, Opts, undefined) of
+            undefined -> Cmd2;
+            I -> Cmd2#{<<"embedded_key_integrity_only">> => I}
+        end,
+    iolist_to_binary(json:encode(Cmd3)).
 
 -spec encode_call(non_neg_integer(), type_tag(), binary()) -> binary().
 encode_call(Id, TypeTag, Payload) ->
