@@ -172,7 +172,7 @@ class NativePluginLoader:
         """Get the platform-specific library filename."""
         system = platform.system()
 
-        if system == "Linux":
+        if system in ("Linux", "FreeBSD"):
             return f"lib{library_name}.so"
         elif system == "Darwin":
             return f"lib{library_name}.dylib"

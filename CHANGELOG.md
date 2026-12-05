@@ -50,7 +50,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
 
 ### Added
-- **Rust**: Bundles can contain plugins for FreeBSD on x86_64 (`freebsd-x86_64`), and Rust applications can load them there. CI does not test this platform
+- **Rust**, **Python**: Bundles can contain plugins for FreeBSD on x86_64 (`freebsd-x86_64`), and Rust and Python applications can load them there. CI does not test this platform
 - **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
