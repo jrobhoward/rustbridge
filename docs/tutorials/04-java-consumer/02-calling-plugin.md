@@ -81,7 +81,7 @@ public class Main {
 Expected output:
 
 ```
-Loaded library from: /tmp/rustbridge-bundles/json-plugin/0.1.0/release/libjson_plugin.so
+Loaded library from: /tmp/rustbridge-1234567890/libjson_plugin.so
 Is valid: true
 Prettified:
 {

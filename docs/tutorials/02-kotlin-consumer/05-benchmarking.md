@@ -34,7 +34,7 @@ rustbridge bundle create \
   --output regex-plugin-0.1.0.rbp
 
 # Copy to Kotlin app
-cp regex-plugin-0.1.0.rbp $RUSTBRIDGE_WORKSPACE/regex-kotlin-app/
+cp regex-plugin-0.1.0.rbp $RUSTBRIDGE_WORKSPACE/regex-kotlin-app/consumers/kotlin/
 ```
 
 > **Note**: Format is `PLATFORM:VARIANT:PATH`. If variant is omitted, it defaults to "release".
@@ -212,7 +212,7 @@ fun detectPlatform(): String {
 ## Run the Benchmark
 
 ```bash
-cd $RUSTBRIDGE_WORKSPACE/regex-kotlin-app
+cd $RUSTBRIDGE_WORKSPACE/regex-kotlin-app/consumers/kotlin
 ./gradlew run
 ```
 

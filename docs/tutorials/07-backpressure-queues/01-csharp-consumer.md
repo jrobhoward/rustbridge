@@ -143,8 +143,9 @@ public sealed class SynchronizedPlugin : IDisposable
         {
             _workQueue.Add(workItem, linkedCts.Token);
         }
-        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+        catch (InvalidOperationException)
         {
+            // Disposed while waiting for space in the queue
             throw new ObjectDisposedException(nameof(SynchronizedPlugin));
         }
 
@@ -205,9 +206,10 @@ public sealed class SynchronizedPlugin : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _shutdownCts.Cancel();
+        // Stop accepting requests, and give the worker time to process the queued ones
         _workQueue.CompleteAdding();
         _workerThread.Join(TimeSpan.FromSeconds(5));
+        _shutdownCts.Cancel();
 
         while (_workQueue.TryTake(out var workItem))
         {
@@ -353,8 +355,8 @@ Demo 3: Backpressure (queue size = 5)
   [00] Submit@0ms, Complete@52ms
   [01] Submit@0ms, Complete@103ms
   ...
-  [18] Submit@650ms, Complete@1002ms
-  [19] Submit@700ms, Complete@1052ms
+  [18] Submit@1ms, Complete@1002ms
+  [19] Submit@1ms, Complete@1052ms
 
 Total time: 1052ms
 
@@ -373,7 +375,7 @@ Total time is approximately `10 × 100ms = 1000ms`.
 With a queue size of 5:
 - First 6 requests submit immediately (1 processing + 5 queued)
 - Requests 6+ block until queue has space
-- Submit times show delays as callers wait for queue capacity
+- Callers wait inside `CallAsync`, so most `Submit` times (taken just before it) are close to 0
 
 ## Understanding the Implementation
 

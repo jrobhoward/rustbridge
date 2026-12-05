@@ -57,7 +57,7 @@ plugins {
 }
 
 group = "com.example"
-version = "0.1.0"
+version = "1.0.0"
 
 application {
     mainClass.set("com.example.Main")
@@ -86,8 +86,13 @@ java {
 }
 
 // Check if running Java 21 (needs --enable-preview for FFM)
+// Java 22+ has FFM as a stable feature and doesn't need this flag
 val needsPreview = provider {
     java.toolchain.languageVersion.get().asInt() == 21
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.withType<JavaCompile> {
@@ -97,10 +102,17 @@ tasks.withType<JavaCompile> {
 }
 
 tasks.withType<JavaExec> {
+    // --enable-native-access is always required for FFM
     if (needsPreview.get()) {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+tasks.withType<Test> {
+    if (needsPreview.get()) {
+        jvmArgs("--enable-preview")
+    }
 }
 ```
 

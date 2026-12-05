@@ -85,7 +85,7 @@ Success:
 }
 
 Attempting to prettify invalid JSON...
-Plugin error: Invalid JSON: expected value at line 1 column 2
+Plugin error: handler error: Invalid JSON: key must be a string at line 1 column 2
 Error code: 7
 ```
 

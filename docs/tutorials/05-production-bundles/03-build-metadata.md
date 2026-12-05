@@ -16,7 +16,7 @@ Build metadata provides:
 By default, `rustbridge pack` (and `rustbridge bundle create`) automatically collects:
 
 - Build timestamp
-- Host platform
+- Where it was built (`local`, or the CI system)
 - Rust compiler version
 - rustbridge CLI version
 - Git information (if in a git repository)
@@ -28,13 +28,13 @@ rustbridge pack --no-sign
 ## View Build Metadata
 
 ```bash
-rustbridge bundle list --show-build json-plugin-0.1.0.rbp
+rustbridge bundle list --show-build target/bundle/json-plugin-0.1.0.rbp
 ```
 
 Or extract and inspect the manifest directly:
 
 ```bash
-unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
+unzip -p target/bundle/json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
 ```
 
 ## Manifest Structure
@@ -44,11 +44,10 @@ The build information is stored in `manifest.json`:
 ```json
 {
   "build_info": {
-    "built_by": "jhoward",
+    "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
-    "host": "x86_64-unknown-linux-gnu",
-    "compiler": "rustc 1.90.0",
-    "rustbridge_version": "1.0.0",
+    "compiler": "rustc 1.93.1",
+    "rustbridge_version": "3.0.0",
     "git": {
       "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
       "branch": "main",
@@ -105,9 +104,10 @@ If not in a git repository, the `git` section is omitted:
 ```json
 {
   "build_info": {
-    "built_by": "jhoward",
+    "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
-    "host": "x86_64-unknown-linux-gnu"
+    "compiler": "rustc 1.93.1",
+    "rustbridge_version": "3.0.0"
   }
 }
 ```
@@ -155,7 +155,7 @@ Custom metadata appears in `build_info.custom`:
 {
   "build_info": {
     "built_at": "2025-01-30T14:32:00Z",
-    "compiler": "rustc 1.90.0",
+    "compiler": "rustc 1.93.1",
     "git": {
       "commit": "a1b2c3d4...",
       "branch": "main"
@@ -177,12 +177,15 @@ rustbridge bundle list --show-build json-plugin-0.1.0.rbp
 
 ```
 Build Info:
+  Built by: local
   Built at: 2025-01-30T14:32:00Z
-  Compiler: rustc 1.90.0
+  Compiler: rustc 1.93.1
   Git commit: a1b2c3d4...
+  Git branch: main
   Custom metadata:
     repository: https://github.com/jrobhoward/rustbridge
     ci_job_id: 12345
+    pipeline: release
 ```
 
 > **Note**: Custom metadata is purely informational. rustbridge doesn't validate or use these values—they're for your
@@ -274,11 +277,10 @@ unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
 
 ```json
 {
-  "built_by": "jhoward",
+  "built_by": "local",
   "built_at": "2025-01-30T14:32:00Z",
-  "host": "x86_64-unknown-linux-gnu",
-  "compiler": "rustc 1.90.0",
-  "rustbridge_version": "1.0.0",
+  "compiler": "rustc 1.93.1",
+  "rustbridge_version": "3.0.0",
   "git": {
     "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
     "branch": "main",
@@ -300,6 +302,8 @@ The `--license` flag lets you include your plugin's own LICENSE file in the bund
 - Dependency license info in the SBOM
 
 ### Including Your License
+
+With a `LICENSE` file in your project:
 
 ```bash
 rustbridge bundle create \
@@ -334,8 +338,7 @@ The license file path is recorded in the manifest:
 {
   "plugin": {
     "name": "json-plugin",
-    "version": "0.1.0",
-    "license": "MIT"
+    "version": "0.1.0"
   },
   "license_file": "legal/LICENSE"
 }

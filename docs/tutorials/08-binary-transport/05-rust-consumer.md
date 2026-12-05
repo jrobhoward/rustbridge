@@ -39,7 +39,7 @@ rustbridge-consumer = "3.0"
 
 ## Define Binary Structs
 
-Create the binary struct definitions matching the plugin. These mirror the Rust plugin's types:
+Replace `src/main.rs`. The binary structs match the plugin's types:
 
 ```rust
 //! thumbnail-consumer - Binary transport demo
@@ -320,7 +320,7 @@ rustbridge pack --no-sign
 Copy a test image to the consumer directory:
 
 ```bash
-cp test-image.jpg $RUSTBRIDGE_WORKSPACE/thumbnail-rust-consumer/
+cp consumers/test-image.jpg $RUSTBRIDGE_WORKSPACE/thumbnail-rust-consumer/
 ```
 
 Then run the consumer:
@@ -415,7 +415,7 @@ let response = plugin.call_raw(MSG_THUMBNAIL_CREATE, &request)?;
 // Vec<u8> is dropped automatically when it goes out of scope
 ```
 
-Unlike the Java/C#/Python implementations that must call `freeBuffer()`, the Rust consumer receives an owned `Vec<u8>` that's automatically cleaned up.
+As in the Java, C# and Python packages, `call_raw` copies the response and frees the plugin's buffer for you.
 
 ## Error Handling
 
@@ -454,7 +454,7 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
         LogLevel::Info => "INFO",
         LogLevel::Warn => "WARN",
         LogLevel::Error => "ERROR",
-        LogLevel::Off => return, // Don't log if level is Off
+        _ => return, // Don't log if level is Off
     };
     println!("[{level_str}] {target}: {message}");
 });
@@ -478,7 +478,7 @@ Rust-to-Rust binary transport is extremely efficient:
 | Header serialization | ~5 ns (transmute) |
 | Request allocation | ~100 ns (Vec allocation) |
 | FFI call overhead | ~50 ns |
-| Response parsing | ~10 ns (pointer cast) |
+| Response parsing | ~10 ns (header copy) |
 
 The actual image processing dominates; FFI overhead is negligible.
 
@@ -491,7 +491,7 @@ You've now implemented binary transport in Java FFM, Kotlin, C#, Python, and Rus
 - Zero-copy parsing where possible
 - Proper memory management
 
-You've completed the rustbridge tutorial series! Key takeaways:
+Key takeaways:
 
 1. **JSON transport** is flexible and works for most use cases
 2. **Binary transport** provides 7x faster latency and ~25% smaller payloads for binary data
@@ -502,3 +502,5 @@ For more information, see:
 - [docs/TRANSPORT.md](../../TRANSPORT.md) - Transport layer details
 - [docs/ARCHITECTURE.md](../../ARCHITECTURE.md) - System architecture
 - [docs/ERROR_HANDLING.md](../../ERROR_HANDLING.md) - Error handling patterns
+
+[Continue to Chapter 9: Tracing](../09-tracing/README.md)

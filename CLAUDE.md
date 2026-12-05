@@ -270,6 +270,8 @@ The project is in maintenance mode: fixes, hardening and dependency upkeep acros
 
 Start with `./scripts/maintenance-check.sh`, which reports advisories, newer Rust dependencies, upcoming lints and CI warnings. It does not cover runtime support dates (section 3) or signing (section 5).
 
+Before a release, run `./scripts/tutorial-env.sh`. It builds every package locally, checks a new project in each language, and prints how to follow the tutorials with those packages. If a change could affect a tutorial, follow it.
+
 ### 1. Rust
 
 ```bash

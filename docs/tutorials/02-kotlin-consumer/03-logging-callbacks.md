@@ -73,11 +73,13 @@ Output:
 ```
 [INFO] regex_plugin: regex-plugin started cache_size=100
 [INFO] rustbridge_ffi::handle: Plugin started successfully
+[DEBUG] regex_plugin: Processing match request pattern=\d+ text_len=7
 [DEBUG] regex_plugin: Match completed pattern=\d+ matches=true cached=false
-Response: {"cached":false,"matches":true}
+Response: {"matches":true,"cached":false}
 
+[DEBUG] regex_plugin: Processing match request pattern=\d+ text_len=3
 [DEBUG] regex_plugin: Match completed pattern=\d+ matches=true cached=true
-Response: {"cached":true,"matches":true}
+Response: {"matches":true,"cached":true}
 
 [INFO] regex_plugin: regex-plugin stopped cached_patterns=1
 [INFO] rustbridge_runtime::runtime: Initiating runtime shutdown
@@ -136,6 +138,7 @@ val logCallback = LogCallback { level, target, message ->
         LogLevel.INFO -> logger.info(message)
         LogLevel.WARN -> logger.warn(message)
         LogLevel.ERROR -> logger.error(message)
+        LogLevel.OFF -> {}
     }
 }
 
@@ -155,8 +158,8 @@ Add SLF4J to `build.gradle.kts`:
 ```kotlin
 dependencies {
     // ... existing dependencies ...
-    implementation("org.slf4j:slf4j-api:2.0.9")
-    runtimeOnly("ch.qos.logback:logback-classic:1.4.14")
+    implementation("org.slf4j:slf4j-api:2.0.20")
+    runtimeOnly("ch.qos.logback:logback-classic:1.5.38")
 }
 ```
 

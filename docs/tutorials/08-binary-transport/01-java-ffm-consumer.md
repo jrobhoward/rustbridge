@@ -23,8 +23,8 @@ cd $RUSTBRIDGE_WORKSPACE/thumbnail-plugin/consumers/java-ffm
 You should see the basic echo response:
 
 ```
-Response: Hello from Java FFM!
-Length: 19
+Response: Hello from Java!
+Length: 16
 ```
 
 ## Understanding the Generated Code
@@ -39,25 +39,37 @@ import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
 import com.google.gson.Gson;
 
 public class Main {
+    // Define your request/response types to match your plugin's API
+    record EchoRequest(String message) {}
+    record EchoResponse(String message, int length) {}
+
+    private static final Gson gson = new Gson();
+
     public static void main(String[] args) throws Exception {
+        // Update this path to your .rbp bundle file
         String bundlePath = "thumbnail-plugin-0.1.0.rbp";
 
-        BundleLoader bundleLoader = BundleLoader.builder()
+        var bundleLoader = BundleLoader.builder()
             .bundlePath(bundlePath)
-            .verifySignatures(false)
+            .verifySignatures(false)  // Development only
             .build();
 
-        try (var plugin = FfmPluginLoader.load(bundleLoader.extractLibrary().toString())) {
-            // JSON call example
-            var request = new Gson().toJson(new EchoRequest("Hello from Java FFM!"));
-            var response = plugin.call("echo", request);
-            System.out.println("Response: " + response);
+        var libraryPath = bundleLoader.extractLibrary();
+
+        try (var plugin = FfmPluginLoader.load(libraryPath.toString())) {
+            // Example: Call the "echo" message type
+            var request = new EchoRequest("Hello from Java!");
+            var requestJson = gson.toJson(request);
+
+            var responseJson = plugin.call("echo", requestJson);
+            var response = gson.fromJson(responseJson, EchoResponse.class);
+
+            System.out.println("Response: " + response.message());
+            System.out.println("Length: " + response.length());
         }
 
         bundleLoader.close();
     }
-
-    record EchoRequest(String message) {}
 }
 ```
 
@@ -161,7 +173,7 @@ Create `src/main/java/com/example/ThumbnailStructs.java`:
 package com.example;
 
 import java.lang.foreign.*;
-import java.lang.invoke.VarHandle;
+import java.lang.foreign.MemoryLayout.PathElement;
 
 /**
  * Response parsing for thumbnail plugin.
@@ -198,17 +210,17 @@ public final class ThumbnailStructs {
 
     public static final long RESPONSE_HEADER_SIZE = RESPONSE_HEADER_LAYOUT.byteSize(); // 20
 
-    // VarHandles for response header fields
-    private static final VarHandle VH_RESP_VERSION =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("version"));
-    private static final VarHandle VH_RESP_WIDTH =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("width"));
-    private static final VarHandle VH_RESP_HEIGHT =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("height"));
-    private static final VarHandle VH_RESP_FORMAT =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("format"));
-    private static final VarHandle VH_RESP_PAYLOAD_SIZE =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("payload_size"));
+    // Offsets of response header fields
+    private static final long RESP_VERSION_OFFSET =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("version"));
+    private static final long RESP_WIDTH_OFFSET =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("width"));
+    private static final long RESP_HEIGHT_OFFSET =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("height"));
+    private static final long RESP_FORMAT_OFFSET =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("format"));
+    private static final long RESP_PAYLOAD_SIZE_OFFSET =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("payload_size"));
 
     /**
      * Parsed thumbnail response.
@@ -236,7 +248,7 @@ public final class ThumbnailStructs {
      * @return Parsed ThumbnailResponse
      */
     public static ThumbnailResponse parseResponse(byte[] responseBytes) {
-        // Wrap byte[] as a MemorySegment for VarHandle access
+        // Wrap byte[] as a MemorySegment to read fields by offset
         MemorySegment response = MemorySegment.ofArray(responseBytes);
 
         // Validate minimum size
@@ -246,15 +258,15 @@ public final class ThumbnailStructs {
         }
 
         // Read header fields
-        byte version = (byte) VH_RESP_VERSION.get(response, 0L);
+        byte version = response.get(ValueLayout.JAVA_BYTE, RESP_VERSION_OFFSET);
         if (version != 1) {
             throw new IllegalArgumentException("Unsupported version: " + version);
         }
 
-        int width = (int) VH_RESP_WIDTH.get(response, 0L);
-        int height = (int) VH_RESP_HEIGHT.get(response, 0L);
-        int format = (int) VH_RESP_FORMAT.get(response, 0L);
-        int payloadSize = (int) VH_RESP_PAYLOAD_SIZE.get(response, 0L);
+        int width = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_WIDTH_OFFSET);
+        int height = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_HEIGHT_OFFSET);
+        int format = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_FORMAT_OFFSET);
+        int payloadSize = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_PAYLOAD_SIZE_OFFSET);
 
         // Validate total size
         long expectedSize = RESPONSE_HEADER_SIZE + payloadSize;
@@ -416,39 +428,29 @@ public class Main {
 }
 ```
 
-## Update build.gradle.kts
+## Check build.gradle.kts
 
-Ensure FFM is enabled:
+The generated `build.gradle.kts` already enables FFM, so you don't need to change it:
 
 ```kotlin
-plugins {
-    java
-    application
-}
-
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
-    implementation("com.google.code.gson:gson:2.11.0")
-}
-
 java {
     toolchain {
-        // Java 22+ required for FFM
-        languageVersion.set(JavaLanguageVersion.of(22))
+        // FFM requires Java 21+
+        languageVersion.set(JavaLanguageVersion.of(21))
     }
 }
 
-application {
-    mainClass.set("com.example.Main")
+// Check if running Java 21 (needs --enable-preview for FFM)
+// Java 22+ has FFM as a stable feature and doesn't need this flag
+val needsPreview = provider {
+    java.toolchain.languageVersion.get().asInt() == 21
 }
 
 tasks.withType<JavaExec> {
-    // Required for FFM native access
+    // --enable-native-access is always required for FFM
+    if (needsPreview.get()) {
+        jvmArgs("--enable-preview")
+    }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 ```
@@ -529,17 +531,17 @@ try (Arena arena = Arena.ofConfined()) {
 - **Response**: `callRawBytes()` returns a Java `byte[]` — memory is managed by the JVM
 - **No manual freeing**: Unlike raw FFI calls, `callRawBytes()` handles native memory cleanup internally
 
-### VarHandle Access
+### Field Access by Offset
 
-VarHandles provide type-safe field access for parsing responses:
+The struct layout provides each field's offset for parsing responses:
 
 ```java
-private static final VarHandle VH_RESP_VERSION =
-    RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("version"));
+private static final long RESP_VERSION_OFFSET =
+    RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("version"));
 
 // Usage with byte[] via MemorySegment.ofArray():
 MemorySegment response = MemorySegment.ofArray(responseBytes);
-byte version = (byte) VH_RESP_VERSION.get(response, 0L);
+byte version = response.get(ValueLayout.JAVA_BYTE, RESP_VERSION_OFFSET);
 ```
 
 ## Error Handling
@@ -551,9 +553,9 @@ try {
     byte[] responseBytes = ffmPlugin.callRawBytes(MSG_THUMBNAIL_CREATE, request);
     ThumbnailResponse response = ThumbnailStructs.parseResponse(responseBytes);
 } catch (PluginException e) {
-    if (e.getErrorCode() == 2) {
-        System.err.println("Invalid request format");
-    } else if (e.getErrorCode() == 5) {
+    if (e.getErrorCode() == 6) {
+        System.err.println("Unknown message ID");
+    } else if (e.getErrorCode() == 7) {
         System.err.println("Handler error: " + e.getMessage());
     }
 }

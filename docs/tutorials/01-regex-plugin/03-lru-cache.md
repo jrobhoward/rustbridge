@@ -23,7 +23,7 @@ serde = { version = "1.0", features = ["derive"] }
 regex = "1.10"
 
 # Add this line
-lru = "0.12"
+lru = "0.19"
 ```
 
 ## Update the Response Type

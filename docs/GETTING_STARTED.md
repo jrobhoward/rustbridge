@@ -25,7 +25,7 @@ guide walks you through creating a plugin, packaging it, and running it from you
 Verify your installation:
 
 ```bash
-rustbridge --version  # Should show rustbridge 1.0.0 or later
+rustbridge --version  # Should show rustbridge 3.0.0 or later
 ```
 
 ---
@@ -141,7 +141,8 @@ python main.py
 
 ### Rust
 
-You can also call rustbridge plugins from other Rust applications using `rustbridge-consumer`:
+You can also call rustbridge plugins from other Rust applications using `rustbridge-consumer`. Create the project
+next to `my-plugin`, not inside it:
 
 ```bash
 cargo new my-consumer
@@ -153,6 +154,7 @@ Add to `Cargo.toml`:
 ```toml
 [dependencies]
 rustbridge-consumer = "3.0"
+serde = { version = "1.0", features = ["derive"] }
 ```
 
 Update `src/main.rs`:
@@ -169,7 +171,7 @@ struct EchoResponse { message: String, length: usize }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load from bundle (or direct library path)
-    let plugin = NativePluginLoader::load_bundle("../my-plugin-0.1.0.rbp", SignatureCheck::Skip)?;
+    let plugin = NativePluginLoader::load_bundle("../my-plugin/target/bundle/my-plugin-0.1.0.rbp", SignatureCheck::Skip)?;
 
     let response: EchoResponse = plugin.call_typed("echo", &EchoRequest {
         message: "Hello from Rust!".to_string(),
@@ -265,7 +267,7 @@ rustbridge new my-plugin --all              # Rust + all consumers
 | rust      | Rust plugin                       | Rust 1.93.1+ |
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
-| csharp    | C# consumer                       | .NET 8.0+    |
+| csharp    | C# consumer                       | .NET 10+     |
 | python    | Python consumer                   | Python 3.11+ |
 
 ---

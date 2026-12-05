@@ -4,13 +4,7 @@ Learn rustbridge through hands-on tutorials, from building your first plugin to 
 
 ## Prerequisites
 
-Before starting these tutorials, complete the installation steps in the [README](../../README.md#install-from-source):
-
-1. Clone the repository
-2. Install the rustbridge CLI
-3. Install host language libraries for your target language(s)
-
-Verify your installation:
+Before starting these tutorials, [install](../INSTALL.md) the rustbridge CLI. Then check that it works:
 
 ```bash
 rustbridge --version
@@ -20,7 +14,7 @@ You should also complete the [Getting Started Guide](../GETTING_STARTED.md) to b
 
 ## Environment Setup
 
-To make commands easy to copy-paste, set up a workspace directory for rustbridge and your tutorial projects.
+To make commands easy to copy-paste, set up a workspace directory for your tutorial projects.
 
 **Linux/macOS** - Add to your `~/.bashrc`, `~/.zshrc`, or `~/.profile`:
 
@@ -40,11 +34,10 @@ Then reload your shell (`source ~/.bashrc` or open a new terminal).
 
 ### Workspace Structure
 
-Your workspace will contain the rustbridge repository and tutorial projects:
+Your workspace will contain the tutorial projects:
 
 ```
 $RUSTBRIDGE_WORKSPACE/
-├── rustbridge/              # Clone of the rustbridge repo (from README installation)
 ├── regex-plugin/            # Chapter 1: Your regex plugin
 ├── regex-kotlin-app/        # Chapter 2: Kotlin consumer project
 ├── json-plugin/             # Chapter 3: Your JSON plugin
@@ -207,7 +200,7 @@ Build an image thumbnail generator using binary transport for efficient large pa
 
 | Section | What You'll Learn |
 |---------|-------------------|
-| [01-java-ffm-consumer.md](./08-binary-transport/01-java-ffm-consumer.md) | Java 21+ FFM with StructLayout and VarHandle |
+| [01-java-ffm-consumer.md](./08-binary-transport/01-java-ffm-consumer.md) | Java 21+ FFM with StructLayout |
 | [02-kotlin-consumer.md](./08-binary-transport/02-kotlin-consumer.md) | Kotlin FFM with extension functions |
 | [03-csharp-consumer.md](./08-binary-transport/03-csharp-consumer.md) | C# with StructLayout and Marshal |
 | [04-python-consumer.md](./08-binary-transport/04-python-consumer.md) | Python with ctypes.Structure |

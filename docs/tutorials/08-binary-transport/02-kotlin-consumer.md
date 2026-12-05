@@ -1,4 +1,4 @@
-# Section 3: Kotlin Consumer
+# Section 2: Kotlin Consumer
 
 In this section, you'll implement binary transport in Kotlin using FFM with idiomatic Kotlin patterns including extension functions and data classes.
 
@@ -24,7 +24,7 @@ You should see the basic echo response:
 
 ```
 Response: Hello from Kotlin!
-Length: 17
+Length: 18
 ```
 
 ## Define Struct Layouts
@@ -102,7 +102,7 @@ Create `src/main/kotlin/com/example/ThumbnailStructs.kt`:
 package com.example
 
 import java.lang.foreign.*
-import java.lang.invoke.VarHandle
+import java.lang.foreign.MemoryLayout.PathElement
 
 /**
  * Response parsing for thumbnail plugin.
@@ -137,23 +137,23 @@ object ThumbnailStructs {
 
     val RESPONSE_HEADER_SIZE: Long = RESPONSE_HEADER_LAYOUT.byteSize() // 20
 
-    // VarHandles for response header fields
-    private val VH_RESP_VERSION: VarHandle =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("version"))
-    private val VH_RESP_WIDTH: VarHandle =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("width"))
-    private val VH_RESP_HEIGHT: VarHandle =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("height"))
-    private val VH_RESP_FORMAT: VarHandle =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("format"))
-    private val VH_RESP_PAYLOAD_SIZE: VarHandle =
-        RESPONSE_HEADER_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("payload_size"))
+    // Offsets of response header fields
+    private val RESP_VERSION_OFFSET: Long =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("version"))
+    private val RESP_WIDTH_OFFSET: Long =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("width"))
+    private val RESP_HEIGHT_OFFSET: Long =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("height"))
+    private val RESP_FORMAT_OFFSET: Long =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("format"))
+    private val RESP_PAYLOAD_SIZE_OFFSET: Long =
+        RESPONSE_HEADER_LAYOUT.byteOffset(PathElement.groupElement("payload_size"))
 
     /**
      * Parse a thumbnail response from a byte array.
      */
     fun parseResponse(responseBytes: ByteArray): ThumbnailResponse {
-        // Wrap ByteArray as a MemorySegment for VarHandle access
+        // Wrap ByteArray as a MemorySegment to read fields by offset
         val response = MemorySegment.ofArray(responseBytes)
 
         // Validate minimum size
@@ -162,13 +162,13 @@ object ThumbnailStructs {
         }
 
         // Read header fields
-        val version = VH_RESP_VERSION.get(response, 0L) as Byte
+        val version = response.get(ValueLayout.JAVA_BYTE, RESP_VERSION_OFFSET)
         require(version.toInt() == 1) { "Unsupported version: $version" }
 
-        val width = VH_RESP_WIDTH.get(response, 0L) as Int
-        val height = VH_RESP_HEIGHT.get(response, 0L) as Int
-        val format = VH_RESP_FORMAT.get(response, 0L) as Int
-        val payloadSize = VH_RESP_PAYLOAD_SIZE.get(response, 0L) as Int
+        val width = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_WIDTH_OFFSET)
+        val height = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_HEIGHT_OFFSET)
+        val format = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_FORMAT_OFFSET)
+        val payloadSize = response.get(ValueLayout.JAVA_INT_UNALIGNED, RESP_PAYLOAD_SIZE_OFFSET)
 
         // Validate total size
         val expectedSize = RESPONSE_HEADER_SIZE + payloadSize
@@ -333,7 +333,7 @@ import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 import java.io.File
 import kotlin.time.measureTime
 
-fun main() {
+fun main(args: Array<String>) {
     println("=== Binary Transport Demo (Kotlin) ===\n")
 
     val bundlePath = "thumbnail-plugin-0.1.0.rbp"
@@ -436,36 +436,27 @@ fun main() {
 }
 ```
 
-## Update build.gradle.kts
+## Check build.gradle.kts
+
+The generated `build.gradle.kts` already enables FFM, so you don't need to change it:
 
 ```kotlin
-plugins {
-    kotlin("jvm") version "2.3.0"
-    application
-}
-
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")
-    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
-}
-
 kotlin {
-    // Java 22+ required for FFM
-    jvmToolchain(22)
+    // FFM requires Java 21+
+    jvmToolchain(21)
 }
 
-application {
-    mainClass.set("com.example.MainKt")
+// Check if running Java 21 (needs --enable-preview for FFM)
+// Java 22+ has FFM as a stable feature and doesn't need this flag
+val needsPreview = provider {
+    java.toolchain.languageVersion.get().asInt() == 21
 }
 
 tasks.withType<JavaExec> {
-    // Required for Foreign Function & Memory API
+    // --enable-native-access is always required for FFM
+    if (needsPreview.get()) {
+        jvmArgs("--enable-preview")
+    }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 ```
@@ -493,9 +484,9 @@ Demo 2: Proportional sizing (width=200, height=0)
   Saved: thumbnail-kt-200xN.png
 
 Demo 3: Multiple sizes
-  50x37: 987 bytes
+  50x38: 987 bytes
   100x75: 2847 bytes
-  150x112: 5234 bytes
+  150x113: 5234 bytes
   200x150: 8456 bytes
 
 Demo 4: Quality comparison (JPEG)
@@ -634,4 +625,4 @@ val result = runCatching {
 
 Continue to the C# implementation, which uses unsafe structs and StructLayout.
 
-[Continue to Section 4: C# Consumer](./04-csharp-consumer.md)
+[Continue to Section 3: C# Consumer](./03-csharp-consumer.md)

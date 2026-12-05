@@ -1,4 +1,4 @@
-# Section 5: Python Consumer
+# Section 4: Python Consumer
 
 In this section, you'll implement binary transport in Python using `ctypes` for struct definitions and direct memory manipulation. Python's ctypes module provides C-compatible data types that map directly to Rust's `#[repr(C)]` structs.
 
@@ -33,7 +33,7 @@ pip install rustbridge
 Copy the bundle and verify it works:
 
 ```bash
-cp ../../thumbnail-plugin-0.1.0.rbp .
+cp ../../target/bundle/thumbnail-plugin-0.1.0.rbp .
 cp ../../consumers/test-image.jpg .
 python main.py
 ```
@@ -575,9 +575,9 @@ Demo 2: Proportional sizing (width=200, height=0)
   Saved: thumbnail-py-200xN.png
 
 Demo 3: Multiple sizes
-  50x37: 987 bytes
+  50x38: 987 bytes
   100x75: 2847 bytes
-  150x112: 5234 bytes
+  150x113: 5234 bytes
   200x150: 8456 bytes
 
 Demo 4: Quality comparison (JPEG)
@@ -597,9 +597,9 @@ Demo 6: Format comparison (150x150)
   WEBP: 5234 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
-  50x37: 9 ms
+  50x38: 9 ms
   100x75: 8 ms
-  150x112: 10 ms
+  150x113: 10 ms
   200x150: 12 ms
 
 Demo 8: Struct size verification
@@ -647,15 +647,7 @@ header = ThumbnailResponseHeader.from_buffer_copy(response[:20])
 
 ### Byte Order
 
-Python's ctypes uses native byte order by default, which matches Rust on x86/ARM (little-endian). For explicit control:
-
-```python
-# For big-endian systems, you might need:
-from ctypes import BigEndianStructure
-
-class MyStructBE(BigEndianStructure):
-    # ...
-```
+Python's ctypes uses native byte order by default. So does the plugin, so the two always match.
 
 ### Verification at Import Time
 
@@ -717,7 +709,7 @@ except ValueError as e:
 
 ## Summary
 
-You've now implemented binary transport in all four languages:
+You've now implemented binary transport in four languages. The next section adds Rust:
 
 | Language | Struct System | Memory Management | Key API |
 |----------|--------------|-------------------|---------|
@@ -736,9 +728,11 @@ The pattern is consistent across languages:
 
 ## Next Steps
 
-You now have production-ready patterns for binary transport in all supported languages. Consider:
+You now have production-ready patterns for binary transport in these languages. Consider:
 
 - Adding compression for large images before transport
 - Implementing batch operations for multiple thumbnails
 - Adding progress callbacks for large files
 - Creating a unified API wrapper in each language
+
+[Continue to Section 5: Rust Consumer](./05-rust-consumer.md)

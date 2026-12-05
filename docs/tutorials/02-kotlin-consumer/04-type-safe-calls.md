@@ -78,6 +78,7 @@ Now you can write:
 ```kotlin
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.LogCallback
+import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.PluginConfig as RbPluginConfig
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 
@@ -234,7 +235,8 @@ fun main(args: Array<String>) {
 Output:
 
 ```
-[INFO] regex_plugin: regex-plugin started cache_size=100
+[INFO] regex_plugin: Creating regex plugin with custom configuration cache_size=50
+[INFO] regex_plugin: regex-plugin started cache_size=50
 [INFO] rustbridge_ffi::handle: Plugin started successfully
 
 === Pattern Matching ===

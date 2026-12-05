@@ -160,8 +160,10 @@ my-plugin-0.1.0.rbp
 | Platform | Minimum Version | Notes                   |
 |----------|-----------------|-------------------------|
 | Linux    | glibc 2.17+     | CentOS 7, Ubuntu 14.04+ |
-| macOS    | 10.12+          | Sierra or later         |
+| macOS    | 10.12+          | Apple Silicon: 11.0+    |
 | Windows  | Windows 10+     | MSVC runtime required   |
+
+> **Note**: A Linux library can need a newer glibc if it was built on a newer system. Build on the oldest distribution you want to support.
 
 ## Summary
 

@@ -94,8 +94,8 @@ lipo -create \
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib darwin-aarch64:target/aarch64-apple-darwin/release/libjson_plugin.dylib \
-  --lib darwin-x86_64:target/x86_64-apple-darwin/release/libjson_plugin.dylib \
+  --lib darwin-aarch64:libjson_plugin.dylib \
+  --lib darwin-x86_64:libjson_plugin.dylib \
   --output json-plugin-darwin.rbp
 ```
 
@@ -147,26 +147,34 @@ rustbridge bundle list json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-├── manifest.json.minisig
-└── lib/
-    ├── linux-x86_64/
-    │   └── release/
-    │       ├── libjson_plugin.so
-    │       └── libjson_plugin.so.minisig
-    ├── linux-aarch64/
-    │   └── release/
-    │       └── libjson_plugin.so
-    ├── darwin-x86_64/
-    │   └── release/
-    │       └── libjson_plugin.dylib
-    ├── darwin-aarch64/
-    │   └── release/
-    │       └── libjson_plugin.dylib
-    └── windows-x86_64/
-        └── release/
-            └── json_plugin.dll
+Bundle: json-plugin v0.1.0
+Bundle format: v1.1
+
+Platforms:
+  darwin-aarch64:
+    Variants: release
+  darwin-x86_64:
+    Variants: release
+  linux-aarch64:
+    Variants: release
+  linux-x86_64:
+    Variants: release
+  windows-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  manifest.json.minisig
+  lib/linux-x86_64/release/libjson_plugin.so
+  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-aarch64/release/libjson_plugin.so
+  lib/linux-aarch64/release/libjson_plugin.so.minisig
+  lib/darwin-aarch64/release/libjson_plugin.dylib
+  lib/darwin-aarch64/release/libjson_plugin.dylib.minisig
+  lib/darwin-x86_64/release/libjson_plugin.dylib
+  lib/darwin-x86_64/release/libjson_plugin.dylib.minisig
+  lib/windows-x86_64/release/json_plugin.dll
+  lib/windows-x86_64/release/json_plugin.dll.minisig
 ```
 
 ## Build Scripts

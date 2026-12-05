@@ -9,7 +9,7 @@ This guide covers best practices for managing the rustbridge plugin lifecycle, i
 3. [Plugin Initialization](#plugin-initialization)
 4. [Plugin Operation](#plugin-operation)
 5. [Plugin Shutdown](#plugin-shutdown)
-6. [Plugin Reload](#plugin-reload)
+6. [Plugin Unloading and Reloading](#plugin-unloading-and-reloading)
 7. [Global State Management](#global-state-management)
 8. [Resource Cleanup](#resource-cleanup)
 9. [Common Patterns](#common-patterns)

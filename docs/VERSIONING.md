@@ -134,6 +134,8 @@ The project maintains a single [CHANGELOG.md](../CHANGELOG.md) for all ecosystem
 
 ## Release Process
 
+Before publishing anything, run `./scripts/tutorial-env.sh`. It checks that a new project works in each language with the packages about to be released.
+
 ### Rust Crates
 
 ```bash

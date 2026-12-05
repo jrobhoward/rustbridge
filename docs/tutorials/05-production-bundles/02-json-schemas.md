@@ -1,6 +1,6 @@
 # Section 2: JSON Schemas
 
-In this section, you'll add JSON schema generation to your plugin and embed schemas in bundles.
+In this section, you'll generate a JSON schema from your plugin's message types and embed it in the bundle.
 
 ## Why Embed Schemas?
 
@@ -11,88 +11,9 @@ Embedded schemas provide:
 - **Code Generation**: Generate type-safe clients from schemas
 - **Tooling**: IDE support, schema explorers, API documentation
 
-## Add Schema Generation to Your Plugin
-
-We'll update the json-plugin from Chapter 3 to generate schemas automatically
-using [schemars](https://docs.rs/schemars).
-
-### Step 1: Add the schemars Dependency
-
-```bash
-cd $RUSTBRIDGE_WORKSPACE/json-plugin
-cargo add schemars
-```
-
-This adds to your `Cargo.toml`:
-
-```toml
-[dependencies]
-schemars = "1"
-```
-
-### Step 2: Derive JsonSchema on Message Types
-
-Update `src/lib.rs` to add `#[derive(JsonSchema)]` to your request and response types:
-
-```rust
-use rustbridge::prelude::*;
-use rustbridge::{serde_json, tracing};
-use schemars::JsonSchema;  // Add this import
-use serde::Serialize;
-use serde_json::ser::PrettyFormatter;
-
-/// Request to validate a JSON string
-#[derive(Debug, Clone, Serialize, Deserialize, Message, JsonSchema)]  // Add JsonSchema
-#[message(tag = "validate")]
-pub struct ValidateRequest {
-    /// The string to validate as JSON
-    pub json: String,
-}
-
-/// Response indicating whether the JSON is valid
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]  // Add JsonSchema
-pub struct ValidateResponse {
-    /// True if the input is valid JSON
-    pub valid: bool,
-}
-
-/// Request to pretty-print a JSON string
-#[derive(Debug, Clone, Serialize, Deserialize, Message, JsonSchema)]  // Add JsonSchema
-#[message(tag = "prettify")]
-pub struct PrettifyRequest {
-    /// The JSON string to format
-    pub json: String,
-    /// Number of spaces for indentation (default: 2)
-    #[serde(default = "default_indent")]
-    pub indent: usize,
-}
-
-/// Response containing the formatted JSON
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]  // Add JsonSchema
-pub struct PrettifyResponse {
-    /// The pretty-printed JSON string
-    pub result: String,
-}
-
-/// Default indentation for prettify (2 spaces)
-fn default_indent() -> usize {
-    2
-}
-
-// ... rest of implementation unchanged
-```
-
-The doc comments (`///`) become `description` fields in the generated schema.
-
-### Step 3: Build and Verify
-
-```bash
-cargo build --release
-```
-
 ## Generate Schema During Bundle Creation
 
-Declare the schema source in your `Cargo.toml`:
+We'll use the json-plugin from Chapter 3. Declare the schema source in its `Cargo.toml`:
 
 ```toml
 [package.metadata.rustbridge]
@@ -102,30 +23,32 @@ schema-source = "src/lib.rs:messages.json"
 Then `rustbridge pack` auto-generates the schema and embeds it in the bundle:
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
 rustbridge pack --no-sign
 ```
 
-This parses your Rust source file, finds types with `#[derive(JsonSchema)]`, generates a JSON Schema file, and embeds it in the bundle.
+This parses your Rust source file, finds the message types (structs that derive `Message`, or both `Serialize` and `Deserialize`), generates a JSON Schema file, and embeds it in the bundle. The doc comments (`///`) on the types become `description` fields.
 
 > **Tip**: You can also pass `--generate-schema src/lib.rs:messages.json` to `rustbridge bundle create` for one-off builds without modifying `Cargo.toml`.
 
 ## Verify Schema Inclusion
 
 ```bash
-rustbridge bundle list json-plugin-0.1.0.rbp
+rustbridge bundle list target/bundle/json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-├── manifest.json.minisig
-├── lib/
-│   └── linux-x86_64/
-│       └── release/
-│           ├── libjson_plugin.so
-│           └── libjson_plugin.so.minisig
-└── schema/
-    └── messages.json                    ← Generated schema
+Bundle: json-plugin v0.1.0
+Bundle format: v1.0
+
+Platforms:
+  linux-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  lib/linux-x86_64/release/libjson_plugin.so
+  schema/messages.json
 ```
 
 ## Generated Schema Example
@@ -140,15 +63,15 @@ The generated `messages.json` will look like:
       "description": "Request to pretty-print a JSON string",
       "properties": {
         "indent": {
-          "$ref": "#/definitions/usize"
+          "minimum": 0,
+          "type": "integer"
         },
         "json": {
           "type": "string"
         }
       },
       "required": [
-        "json",
-        "indent"
+        "json"
       ],
       "type": "object"
     },
@@ -192,24 +115,19 @@ The generated `messages.json` will look like:
 }
 ```
 
-> **Note**: The `indent` field appears as `required` even though it has `#[serde(default)]` because
-> schemars doesn't automatically detect serde defaults. To mark it optional in the schema, add
-> `#[schemars(default)]` alongside `#[serde(default)]`. The `usize` type appears as a `$ref`
-> rather than an inline integer type.
-
 ## Extract Schema from Bundle
 
 Consumers can extract schemas for tooling. Since `.rbp` bundles are ZIP archives, you can use standard tools:
 
 ```bash
 # Extract just the schema file
-unzip -j json-plugin-0.1.0.rbp "schema/*" -d ./schemas/
+unzip -j target/bundle/json-plugin-0.1.0.rbp "schema/*" -d ./schemas/
 
 # Or extract everything
-unzip json-plugin-0.1.0.rbp -d ./extracted/
+unzip target/bundle/json-plugin-0.1.0.rbp -d ./extracted/
 ```
 
-Or programmatically:
+Or programmatically, after copying the new bundle to your consumer project:
 
 ### Java
 
@@ -254,22 +172,23 @@ dependencies {
 Validate requests before calling the plugin:
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.networknt.schema.*;
 
-// Load schema from bundle
-String schemaJson = bundleLoader.getSchema("messages.json");
+// Load schema from bundle, and choose the type to validate
+var objectMapper = new ObjectMapper();
+var schemaNode = (ObjectNode) objectMapper.readTree(bundleLoader.readSchema("messages.json"));
+schemaNode.put("$ref", "#/definitions/ValidateRequest");
 JsonSchema schema = JsonSchemaFactory
     .getInstance(SpecVersion.VersionFlag.V7)
-    .getSchema(schemaJson);
+    .getSchema(schemaNode);
 
 // Validate a request
 var request = new ValidateRequest("{\"test\": true}");
 String requestJson = gson.toJson(request);
 
-Set<ValidationMessage> errors = schema.validate(
-    objectMapper.readTree(requestJson),
-    "$defs/ValidateRequest"
-);
+Set<ValidationMessage> errors = schema.validate(objectMapper.readTree(requestJson));
 
 if (errors.isEmpty()) {
     // Request is valid, send to plugin
@@ -284,6 +203,7 @@ if (errors.isEmpty()) {
 ```python
 import jsonschema
 import json
+from rustbridge import BundleLoader
 
 loader = BundleLoader(verify_signatures=False)  # Development only
 schema = json.loads(loader.read_schema("json-plugin-0.1.0.rbp", "messages.json"))
@@ -306,7 +226,7 @@ rustbridge bundle combine \
   --output combined.rbp \
   linux-bundle.rbp macos-bundle.rbp
 
-# Error: Schema checksum mismatch between bundles
+# Error: Schema mismatch between linux-bundle.rbp and macos-bundle.rbp
 ```
 
 Options for mismatched schemas:
@@ -323,8 +243,7 @@ rustbridge bundle combine --schema-mismatch ignore ...
 
 You've learned to:
 
-- Add `schemars` and `#[derive(JsonSchema)]` to message types
-- Auto-generate schemas with `--generate-schema`
+- Auto-generate schemas with `schema-source` or `--generate-schema`
 - Extract and use schemas in consumer applications
 - Validate requests against schemas before calling plugins
 

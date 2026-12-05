@@ -224,10 +224,6 @@ impl Drop for SynchronizedPlugin {
     }
 }
 
-// SynchronizedPlugin is Send + Sync because it only holds Send types
-unsafe impl Send for SynchronizedPlugin {}
-unsafe impl Sync for SynchronizedPlugin {}
-
 // ============================================================================
 // Demo
 // ============================================================================
@@ -403,8 +399,8 @@ Demo 3: Backpressure (queue size = 5)
   [00] Submit@1.23ms, Complete@52.45ms
   [01] Submit@1.45ms, Complete@103.67ms
   ...
-  [18] Submit@650.12ms, Complete@1002.34ms
-  [19] Submit@700.45ms, Complete@1052.67ms
+  [18] Submit@1.67ms, Complete@1.00s
+  [19] Submit@1.89ms, Complete@1.05s
 
 Total time: 1.05s
 
@@ -423,7 +419,7 @@ Total time is approximately `10 x 100ms = 1000ms`.
 With a queue size of 5:
 - First 6 requests submit immediately (1 processing + 5 queued)
 - Requests 6+ block until queue has space
-- Submit times show delays as callers wait for queue capacity
+- Callers wait inside `call_typed`, so `Submit` times (taken just before it) are all close to 0
 
 ## Understanding the Implementation
 

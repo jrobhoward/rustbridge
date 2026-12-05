@@ -14,7 +14,7 @@ In this chapter, you'll build an image thumbnail generator plugin that uses bina
 |                                                                              |
 |  +------------------------+       +-----------------------------------+      |
 |  | Image File (10 KB)     |       | ThumbnailRequestHeader (24 bytes) |      |
-|  | PNG/JPEG/WebP          |  -->  | + Raw Image Bytes (10 KB)         |      |
+|  | PNG/JPEG               |  -->  | + Raw Image Bytes (10 KB)         |      |
 |  +------------------------+       +-----------------------------------+      |
 |                                              |                               |
 |                                              | plugin.call_raw(100, data)   |
@@ -600,7 +600,7 @@ Before starting this chapter:
 - **Language-specific setup**:
   - Java FFM: JDK 21+ (22+ recommended)
   - Kotlin: JDK 21+ (22+ recommended)
-  - C#: .NET 8.0+
+  - C#: .NET 10 SDK
   - Python: Python 3.11+
 
 ## Key Concepts
@@ -639,7 +639,7 @@ Binary transport requires careful memory handling:
 
 1. **Validate sizes**: Always check buffer sizes before casting to structs
 2. **Check versions**: Reject unknown versions early
-3. **Rust allocates, host frees**: The plugin allocates response memory; the host must free it
+3. **Rust allocates, host frees**: The plugin allocates response memory; the host must free it (the host packages do this for you)
 4. **Copy immediately**: Copy response data to managed memory before freeing
 
 ## What You'll Learn

@@ -100,7 +100,7 @@ Verify everything compiles:
 ./gradlew build
 ```
 
-You might see warnings about the echo plugin not being found - that's expected since we haven't updated Main.kt yet.
+Don't run it yet: `Main.kt` still calls the `echo` message, which the regex plugin doesn't have.
 
 ## Verify Your Bundle
 

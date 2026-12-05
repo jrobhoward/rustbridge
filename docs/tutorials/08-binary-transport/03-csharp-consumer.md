@@ -1,4 +1,4 @@
-# Section 4: C# Consumer
+# Section 3: C# Consumer
 
 In this section, you'll implement binary transport in C# using `StructLayout` and unsafe code for direct memory manipulation. C#'s struct system maps naturally to Rust's `#[repr(C)]` structs.
 
@@ -450,7 +450,7 @@ Update the `.csproj` file to enable unsafe code:
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -487,9 +487,9 @@ Demo 2: Proportional sizing (width=200, height=0)
   Saved: thumbnail-cs-200xN.png
 
 Demo 3: Multiple sizes
-  50x37: 987 bytes
+  50x38: 987 bytes
   100x75: 2847 bytes
-  150x112: 5234 bytes
+  150x113: 5234 bytes
   200x150: 8456 bytes
 
 Demo 4: Quality comparison (JPEG)
@@ -509,9 +509,9 @@ Demo 6: Format comparison (150x150)
   WebP: 5234 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
-  50x37: 9 ms
+  50x38: 9 ms
   100x75: 8 ms
-  150x112: 10 ms
+  150x113: 10 ms
   200x150: 12 ms
 
 === Demo Complete ===
@@ -538,7 +538,7 @@ public struct ThumbnailRequestHeader
 
 Key points:
 - `LayoutKind.Sequential`: Fields are laid out in declaration order
-- `Pack = 1`: No padding between fields (matches Rust `#[repr(C)]`)
+- `Pack = 1`: No padding between fields (the Rust structs have none either)
 - Private reserved fields ensure alignment matches Rust
 
 ### Marshal for Struct Conversion
@@ -657,4 +657,4 @@ catch (ArgumentException ex)
 
 Continue to the Python implementation, which uses ctypes for struct handling.
 
-[Continue to Section 5: Python Consumer](./05-python-consumer.md)
+[Continue to Section 4: Python Consumer](./04-python-consumer.md)

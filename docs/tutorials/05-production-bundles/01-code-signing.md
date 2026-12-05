@@ -55,18 +55,22 @@ You'll be prompted for the key password.
 The bundle now includes signature files:
 
 ```bash
-rustbridge bundle list json-plugin-0.1.0.rbp
+rustbridge bundle list target/bundle/json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-├── manifest.json.minisig              ← Manifest signature
-└── lib/
-    └── linux-x86_64/
-        └── release/
-            ├── libjson_plugin.so
-            └── libjson_plugin.so.minisig   ← Library signature
+Bundle: json-plugin v0.1.0
+Bundle format: v1.0
+
+Platforms:
+  linux-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  manifest.json.minisig
+  lib/linux-x86_64/release/libjson_plugin.so
+  lib/linux-x86_64/release/libjson_plugin.so.minisig
 ```
 
 The manifest also includes the public key:
@@ -83,6 +87,8 @@ The manifest also includes the public key:
 Loaders verify signatures by default, and need your public key (the contents of
 `~/.rustbridge/signing.pub`, without the comment line) to do it. Loading fails if the key is
 missing, or if the bundle was signed with a different one.
+
+To try it, copy the signed bundle to your consumer project first.
 
 ### Java and Kotlin
 
