@@ -20,6 +20,25 @@ fn write_key_pair(dir: &Path) -> String {
     secret.to_string_lossy().to_string()
 }
 
+/// Take away the terminal: redirect standard input and, on Unix, start a new session so
+/// that `/dev/tty` cannot be opened, even when the tests run in a terminal.
+fn without_terminal(command: &mut Command) {
+    command.stdin(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe, and nothing else runs between fork and exec
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
 /// Run `bundle create` with no terminal to prompt on.
 fn create_signed_bundle(dir: &Path, password: Option<&str>) -> Output {
     let library = dir.join("libtest.so");
@@ -41,8 +60,8 @@ fn create_signed_bundle(dir: &Path, password: Option<&str>) -> Output {
         .arg(write_key_pair(dir))
         .arg("--output")
         .arg(dir.join("test.rbp"))
-        .env_remove("RUSTBRIDGE_SIGNING_KEY_PASSWORD")
-        .stdin(Stdio::null());
+        .env_remove("RUSTBRIDGE_SIGNING_KEY_PASSWORD");
+    without_terminal(&mut command);
     if let Some(password) = password {
         command.env("RUSTBRIDGE_SIGNING_KEY_PASSWORD", password);
     }
@@ -91,8 +110,8 @@ fn keygen(dir: &Path, password: Option<&str>) -> Output {
         .arg("keygen")
         .arg("--output")
         .arg(dir.join("signing.key"))
-        .env_remove("RUSTBRIDGE_SIGNING_KEY_PASSWORD")
-        .stdin(Stdio::null());
+        .env_remove("RUSTBRIDGE_SIGNING_KEY_PASSWORD");
+    without_terminal(&mut command);
     if let Some(password) = password {
         command.env("RUSTBRIDGE_SIGNING_KEY_PASSWORD", password);
     }

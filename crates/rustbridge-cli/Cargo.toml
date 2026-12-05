@@ -35,6 +35,9 @@ yansi = { version = "1.0", features = ["detect-tty"] }
 
 [dev-dependencies]
 
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"  # setsid, to run the CLI with no controlling terminal in tests
+
 # CLI binary - explicitly configure lints (can't override workspace lints)
 # Allow unwrap/expect since CLI binaries can panic with clear error messages
 [lints.clippy]
