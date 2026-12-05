@@ -433,6 +433,7 @@ Results are printed in the Common Test log output. The port driver and hello-plu
 ### Changes in v3.0.0
 - **Linux measured again** on the same machine as 1.0.0. JSON calls are faster in C#, Java, Go and Python, partly because a plugin's JSON response is now passed to the host without being parsed and written again
 - **Newer runtimes account for part of the change.** For example, the 1.0.0 plugin takes 3.6 μs per Go JSON call with Go 1.27, against 5.68 μs measured with Go 1.25; the 3.0.0 plugin takes 3.1-3.4 μs. Compare versions on the same runtime before you credit a change to rustbridge
+- **Erlang binary calls are slower than the 1.0.0 figure, but not because of rustbridge.** On OTP 28, the whole 1.0.0 stack (Erlang code, port driver and plugin) takes as long per binary call as 3.0.0 (31-35 μs from run to run), against 25.6 μs measured on OTP 27. With the same setup, 3.0.0 JSON calls are 10-20% faster than 1.0.0
 - **Java on JDK 21 and 25:** the benchmarks now build for either, with `-PbenchmarkJava`
 
 ### Changes in v1.0.0
