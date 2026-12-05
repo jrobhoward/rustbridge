@@ -31,6 +31,12 @@ if ! dotnet --list-sdks | grep -q '^10\.'; then
     echo "The .NET 10 SDK is not installed" >&2
     exit 1
 fi
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+    found=$(python3 --version 2>&1) || found="no python3"
+    echo "Needs Python 3.11 or later as python3 on PATH, found: $found" >&2
+    echo "On macOS, /usr/bin/python3 is too old: put a newer python3 first on PATH" >&2
+    exit 1
+fi
 
 mkdir -p "$dir"/{bin,home,nuget,wheels,gradle/init.d,workspace/.cargo}
 

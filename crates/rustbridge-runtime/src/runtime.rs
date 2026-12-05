@@ -71,7 +71,8 @@ impl AsyncRuntime {
 
         builder
             .thread_name(&config.thread_name)
-            .max_blocking_threads(config.max_blocking_threads);
+            .max_blocking_threads(config.max_blocking_threads)
+            .on_thread_start(crate::caller::mark_runtime_thread);
 
         if config.enable_io {
             builder.enable_io();
@@ -115,6 +116,19 @@ impl AsyncRuntime {
         F: std::future::Future,
     {
         self.runtime.block_on(future)
+    }
+
+    /// Run a future to completion on this thread, with less contention
+    /// between threads than [`Self::block_on`] (see [`crate::caller::run`])
+    pub(crate) fn run_on_caller<F>(&self, future: F) -> F::Output
+    where
+        F: std::future::Future,
+    {
+        if crate::caller::on_runtime_thread() {
+            // Keeps Tokio's behaviour there: it panics rather than block a worker
+            return self.runtime.block_on(future);
+        }
+        crate::caller::run(self.runtime.handle(), future)
     }
 
     /// Spawn a task on the runtime

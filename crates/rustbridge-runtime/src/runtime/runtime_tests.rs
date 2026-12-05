@@ -103,3 +103,41 @@ fn AsyncRuntime___is_shutting_down___initially_false() {
 
     assert!(!runtime.is_shutting_down());
 }
+
+#[test]
+fn AsyncRuntime___run_on_caller___runs_future_with_runtime_context() {
+    let runtime = AsyncRuntime::with_defaults().unwrap();
+
+    let result = runtime.run_on_caller(async { tokio::spawn(async { 3 }).await.unwrap() });
+
+    assert_eq!(result, 3);
+}
+
+#[test]
+fn AsyncRuntime___run_on_caller_from_worker___panics_as_block_on_does() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
+
+    let result = runtime
+        .block_on(runtime.spawn(async move {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                inner.run_on_caller(async { 1 })
+            }))
+            .is_err()
+        }))
+        .unwrap();
+
+    assert!(result);
+}
+
+#[test]
+fn AsyncRuntime___run_on_caller_from_blocking_thread___completes() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
+
+    let result = runtime
+        .block_on(runtime.spawn_blocking(move || inner.run_on_caller(async { 2 })))
+        .unwrap();
+
+    assert_eq!(result, 2);
+}

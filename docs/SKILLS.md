@@ -490,9 +490,9 @@ rustbridge is designed to support plugin reload cycles (load → shutdown → re
 
 The framework uses the following global state:
 
-1. **HANDLE_MANAGER** (`OnceLock<PluginHandleManager>`) - Stores active plugin handles in a DashMap
+1. **HANDLE_MANAGER** (`OnceLock<PluginHandleManager>`) - Stores active plugin handles in a table that calls read without a lock
 2. **CALLBACK_MANAGER** (`OnceLock<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
-3. **BINARY_HANDLERS** (`OnceLock<DashMap>`) - Stores binary message handlers, shared by all plugin instances
+3. **BINARY_HANDLERS** (`AtomicPtr` to a table) - Stores binary message handlers, shared by all plugin instances
 4. **FILTER** (`OnceLock`) - Tracing subscriber level filter
 
 ### Reload Safety Guarantees

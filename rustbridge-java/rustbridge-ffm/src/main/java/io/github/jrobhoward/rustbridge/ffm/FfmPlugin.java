@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 /**
  * FFM-based plugin implementation using Java 21+ Foreign Function and Memory API.
@@ -25,7 +26,10 @@ import java.nio.charset.StandardCharsets;
  * The plugin uses two types of arenas:
  * <ul>
  *   <li><b>Plugin-lifetime arena</b>: Created at load time using {@link Arena#ofShared()},
- *       holds library symbols and upcall stubs, closed when plugin is closed.</li>
+ *       holds the library and the log upcall stub. {@link #close} closes it, unloading the
+ *       library, once calls in progress on other threads have returned. Calls do not
+ *       acquire it: each counts itself in a {@link CallGuard} slot of its own thread, so
+ *       calls on several threads do not contend.</li>
  *   <li><b>Per-call arenas</b>: Created for each {@link #call} using {@link Arena#ofConfined()},
  *       which is faster than shared arenas since no synchronization is needed.</li>
  * </ul>
@@ -40,12 +44,15 @@ import java.nio.charset.StandardCharsets;
 public class FfmPlugin implements Plugin {
     private static final Logger log = LoggerFactory.getLogger(FfmPlugin.class);
 
+    /** How long {@link #close} waits for calls on other threads before leaving the library loaded */
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5);
+
     private final Arena pluginArena;
     private final MemorySegment handle;
     private final NativeBindings bindings;
     private final LogCallback logCallback;
 
-    private volatile boolean closed = false;
+    private final CallGuard calls = new CallGuard();
 
     /**
      * Create a new FFM plugin wrapper.
@@ -65,7 +72,8 @@ public class FfmPlugin implements Plugin {
     @Override
     public @NotNull LifecycleState getState() {
         // After close, return STOPPED instead of throwing
-        if (closed) {
+        int slot = calls.enter();
+        if (slot < 0) {
             return LifecycleState.STOPPED;
         }
         try {
@@ -77,15 +85,22 @@ public class FfmPlugin implements Plugin {
             return LifecycleState.fromCode(stateCodeInt);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to get plugin state", t);
+        } finally {
+            calls.exit(slot);
         }
     }
 
     @Override
     public @NotNull String call(@NotNull String typeTag, @NotNull String request) throws PluginException {
-        if (closed) {
-            throw new PluginException(1, "Plugin has been closed");
+        int slot = enterCall();
+        try {
+            return callNative(typeTag, request);
+        } finally {
+            calls.exit(slot);
         }
+    }
 
+    private @NotNull String callNative(@NotNull String typeTag, @NotNull String request) throws PluginException {
         // Use confined arena - faster than shared, safe since we only use it in this thread
         try (Arena callArena = Arena.ofConfined()) {
             // Allocate type tag as null-terminated string
@@ -131,9 +146,15 @@ public class FfmPlugin implements Plugin {
      * @throws PluginException if the call fails
      */
     public byte @NotNull [] callRawBytes(int messageId, @NotNull BinaryStruct request) throws PluginException {
-        if (closed) {
-            throw new PluginException(1, "Plugin has been closed");
+        int slot = enterCall();
+        try {
+            return callRawBytesNative(messageId, request);
+        } finally {
+            calls.exit(slot);
         }
+    }
+
+    private byte @NotNull [] callRawBytesNative(int messageId, @NotNull BinaryStruct request) throws PluginException {
         if (!bindings.hasBinaryTransport()) {
             throw new PluginException(1, "Binary transport not supported by this plugin");
         }
@@ -198,21 +219,25 @@ public class FfmPlugin implements Plugin {
 
     @Override
     public void setLogLevel(@NotNull LogLevel level) {
-        checkNotClosed();
+        int slot = enterOrThrowIllegalState();
         try {
             bindings.pluginSetLogLevel().invokeExact(handle, (byte) level.getCode());
         } catch (Throwable t) {
             throw new RuntimeException("Failed to set log level", t);
+        } finally {
+            calls.exit(slot);
         }
     }
 
     @Override
     public long getRejectedRequestCount() {
-        checkNotClosed();
+        int slot = enterOrThrowIllegalState();
         try {
             return (long) bindings.pluginGetRejectedCount().invokeExact(handle);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to get rejected request count", t);
+        } finally {
+            calls.exit(slot);
         }
     }
 
@@ -229,12 +254,19 @@ public class FfmPlugin implements Plugin {
         return bindings.hasBinaryTransport();
     }
 
+    /**
+     * Close the plugin and unload its library.
+     * <p>
+     * New calls are refused at once. Calls in progress on other threads finish or fail, and
+     * the library is unloaded once they have returned. If they have not returned within 5
+     * seconds, for example because one is waiting for the thread calling {@code close}, the
+     * library is left loaded and a warning is logged.
+     */
     @Override
     public void close() {
-        if (closed) {
+        if (!calls.close()) {
             return;
         }
-        closed = true;
 
         try {
             boolean success = (boolean) bindings.pluginShutdown().invokeExact(handle);
@@ -245,8 +277,14 @@ public class FfmPlugin implements Plugin {
             log.warn("Exception during plugin shutdown: {}", t.getMessage());
         }
 
-        // Close the plugin-lifetime arena (releases all allocated memory)
-        pluginArena.close();
+        // Calls in progress may still be running library code: unload it only once they have returned
+        if (calls.awaitIdle(CLOSE_TIMEOUT)) {
+            // Close the plugin-lifetime arena (unloads the library, frees the upcall stub)
+            pluginArena.close();
+        } else {
+            log.warn("{} call(s) still in progress {} after close; leaving the plugin's library loaded",
+                    calls.inProgress(), CLOSE_TIMEOUT);
+        }
     }
 
     /**
@@ -320,9 +358,26 @@ public class FfmPlugin implements Plugin {
         }
     }
 
-    private void checkNotClosed() {
-        if (closed) {
+    /** Whether the plugin's library is still loaded (its arena open); for tests */
+    boolean isLibraryLoaded() {
+        return pluginArena.scope().isAlive();
+    }
+
+    /** Start a call, or throw if the plugin is closed; returns the slot for {@link CallGuard#exit} */
+    private int enterCall() throws PluginException {
+        int slot = calls.enter();
+        if (slot < 0) {
+            throw new PluginException(1, "Plugin has been closed");
+        }
+        return slot;
+    }
+
+    /** As {@link #enterCall}, for methods that report a closed plugin with {@link IllegalStateException} */
+    private int enterOrThrowIllegalState() {
+        int slot = calls.enter();
+        if (slot < 0) {
             throw new IllegalStateException("Plugin has been closed");
         }
+        return slot;
     }
 }

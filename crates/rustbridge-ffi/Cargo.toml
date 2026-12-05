@@ -24,15 +24,17 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 parking_lot = { workspace = true }
-dashmap = { workspace = true }
 tracing = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 async-trait = "0.1"
 proptest = { workspace = true }
 test-case = { workspace = true }
+
+# Model checking: RUSTFLAGS="--cfg rustbridge_loom" (see src/sync.rs)
+[target.'cfg(rustbridge_loom)'.dev-dependencies]
+loom = "0.7"
 
 [lints]
 workspace = true

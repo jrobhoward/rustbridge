@@ -134,7 +134,7 @@ impl NativePlugin {
             (self.free_buffer_fn)(&mut buffer);
         }
 
-        result
+        self.explain_failure(result)
     }
 
     /// Make a typed call to the plugin with automatic serialization.
@@ -231,7 +231,7 @@ impl NativePlugin {
             rb_response_free_fn(&mut response);
         }
 
-        result
+        self.explain_failure(result)
     }
 
     /// Get the current lifecycle state of the plugin.
@@ -291,14 +291,29 @@ impl NativePlugin {
         }
     }
 
-    /// Ensure the plugin is in Active state.
+    /// Refuse calls after shutdown, when the handle is no longer valid.
+    ///
+    /// The plugin checks its own state on every call, so its state is asked
+    /// for only after a call fails (see [`Self::explain_failure`]). Asking
+    /// before every call made calls on several threads contend for the
+    /// plugin's handle.
     fn ensure_active(&self) -> ConsumerResult<()> {
-        let state = self.state();
-        if state.can_handle_requests() {
-            Ok(())
+        if self.shutdown.load(Ordering::SeqCst) {
+            Err(ConsumerError::NotActive(LifecycleState::Stopped))
         } else {
-            Err(ConsumerError::NotActive(state))
+            Ok(())
         }
+    }
+
+    /// Report a failed call as `NotActive` if the plugin is not active.
+    fn explain_failure<T>(&self, result: ConsumerResult<T>) -> ConsumerResult<T> {
+        if result.is_err() {
+            let state = self.state();
+            if !state.can_handle_requests() {
+                return Err(ConsumerError::NotActive(state));
+            }
+        }
+        result
     }
 
     /// Process a buffer response from the plugin.
@@ -334,9 +349,9 @@ impl Drop for NativePlugin {
 // The FFI functions are designed to be called from any thread.
 unsafe impl Send for NativePlugin {}
 
-// SAFETY: The FFI calls are thread-safe.
-// The plugin's internal state uses proper synchronization (Arc<RwLock>, DashMap, etc.)
-// and all function pointers are constant after initialization.
+// SAFETY: The FFI functions may be called from several threads at once; the
+// plugin synchronizes its own state. All function pointers are constant after
+// initialization, and `shutdown` is atomic.
 unsafe impl Sync for NativePlugin {}
 
 /// Convert a u8 state code to LifecycleState.

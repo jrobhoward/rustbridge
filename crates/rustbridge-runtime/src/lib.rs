@@ -12,6 +12,7 @@
 //! does not re-export can change in any release.
 
 mod bridge;
+mod caller;
 mod runtime;
 mod shutdown;
 

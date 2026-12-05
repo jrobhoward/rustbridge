@@ -67,7 +67,6 @@ toml = "1.0"
 # Utilities
 parking_lot = "0.12"
 anyprobe = { version = "0.9", default-features = false }
-dashmap = "6.1"
 
 # Archive handling
 zip = "9"
@@ -88,6 +87,8 @@ test-case = "3.3"
 
 [workspace.lints.rust]
 missing_debug_implementations = "warn"
+# rustbridge-ffi's loom models (see crates/rustbridge-ffi/src/sync.rs)
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(rustbridge_loom)"] }
 
 [workspace.lints.clippy]
 # Safety: Prevent panics in production code

@@ -7,7 +7,6 @@ use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
 use crate::panic_guard::{catch_panic, catch_panic_or};
 use crate::probes::Call;
-use dashmap::DashMap;
 use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{LogCallback, LogCallbackManager};
@@ -17,7 +16,7 @@ use serde_json::value::RawValue;
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Opaque handle type for FFI
 pub type FfiPluginHandle = *mut c_void;
@@ -220,7 +219,7 @@ unsafe fn plugin_call_impl(
 ) -> FfiBuffer {
     // Validate handle
     let id = handle as u64;
-    let plugin_handle = match PluginHandleManager::global().get(id) {
+    let plugin_handle = match PluginHandleManager::global().lookup(id) {
         Some(h) => h,
         None => return FfiBuffer::error(1, "Invalid handle"),
     };
@@ -368,7 +367,7 @@ pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8
         id,
         (),
         AssertUnwindSafe(|| {
-            if let Some(plugin_handle) = PluginHandleManager::global().get(id) {
+            if let Some(plugin_handle) = PluginHandleManager::global().lookup(id) {
                 plugin_handle.set_log_level(LogLevel::from_u8(level));
             }
         }),
@@ -393,7 +392,7 @@ pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
     catch_panic_or(
         id,
         255,
-        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+        AssertUnwindSafe(|| match PluginHandleManager::global().lookup(id) {
             Some(h) => match h.state() {
                 rustbridge_core::LifecycleState::Installed => 0,
                 rustbridge_core::LifecycleState::Starting => 1,
@@ -427,7 +426,7 @@ pub unsafe extern "C" fn plugin_get_rejected_count(handle: FfiPluginHandle) -> u
     catch_panic_or(
         id,
         0,
-        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+        AssertUnwindSafe(|| match PluginHandleManager::global().lookup(id) {
             Some(h) => h.rejected_request_count(),
             None => 0,
         }),
@@ -446,29 +445,82 @@ pub unsafe extern "C" fn plugin_get_rejected_count(handle: FfiPluginHandle) -> u
 pub type BinaryMessageHandler =
     fn(handle: &PluginHandle, request: &[u8]) -> Result<Vec<u8>, rustbridge_core::PluginError>;
 
-/// Global registry for binary message handlers
-///
-/// This uses a thread-safe DashMap so handlers registered from the Tokio
-/// worker thread are visible when plugin_call_raw is called from the host
-/// language thread. It is shared by every plugin instance in the process and
-/// cleared when the last one goes away (see [`BinaryHandlerClaim`]).
-static BINARY_HANDLERS: OnceLock<DashMap<u32, BinaryMessageHandler>> = OnceLock::new();
+/// Binary message handlers, sorted by message ID. A table is never changed
+/// once published: registering a handler publishes a new one.
+type HandlerTable = Vec<(u32, BinaryMessageHandler)>;
 
-/// Get the binary handlers registry, initializing if needed
-fn binary_handlers() -> &'static DashMap<u32, BinaryMessageHandler> {
-    BINARY_HANDLERS.get_or_init(DashMap::new)
+/// The current handler table, shared by every plugin instance in the process,
+/// or null if none has been registered
+///
+/// Calls read it with one atomic load and no lock, so calls on many threads
+/// do not contend for it. Tables that are replaced are kept in
+/// [`HandlerRegistry::retired`] until the last [`BinaryHandlerClaim`] is
+/// dropped: a call holds a claim through its `PluginHandle`, so no call can
+/// still be reading them then.
+static BINARY_HANDLERS: AtomicPtr<HandlerTable> = AtomicPtr::new(ptr::null_mut());
+
+/// State that changes only when handlers are registered or claims change
+struct HandlerRegistry {
+    /// Number of live [`BinaryHandlerClaim`]s
+    claims: usize,
+    /// Tables replaced since the registry was last cleared, which calls may
+    /// still be reading
+    retired: Vec<RetiredTable>,
 }
+
+/// A replaced handler table, kept as a raw pointer rather than a `Box` until
+/// it is freed: a `Box` asserts that nothing else refers to the table, and
+/// calls still may (Miri reports this as a data race on the `Box`'s retag)
+struct RetiredTable(ptr::NonNull<HandlerTable>);
+
+// SAFETY: a retired table is only freed, under HANDLER_REGISTRY, and the
+// table itself (message IDs and function pointers) is Send
+unsafe impl Send for RetiredTable {}
+
+static HANDLER_REGISTRY: Mutex<HandlerRegistry> = Mutex::new(HandlerRegistry {
+    claims: 0,
+    retired: Vec::new(),
+});
 
 /// Register a binary message handler
 ///
 /// Call this during plugin initialization to register handlers for
 /// binary transport message types.
 pub fn register_binary_handler(message_id: u32, handler: BinaryMessageHandler) {
-    binary_handlers().insert(message_id, handler);
+    let mut registry = HANDLER_REGISTRY.lock();
+    let current = BINARY_HANDLERS.load(Ordering::Acquire);
+    let mut table = if current.is_null() {
+        HandlerTable::new()
+    } else {
+        // SAFETY: tables are freed only under HANDLER_REGISTRY, which we hold
+        unsafe { (*current).clone() }
+    };
+    match table.binary_search_by_key(&message_id, |&(id, _)| id) {
+        Ok(i) => table[i].1 = handler,
+        Err(i) => table.insert(i, (message_id, handler)),
+    }
+    BINARY_HANDLERS.store(Box::into_raw(Box::new(table)), Ordering::Release);
+    // Calls that loaded it before the store can still read it until it is freed
+    if let Some(current) = ptr::NonNull::new(current) {
+        registry.retired.push(RetiredTable(current));
+    }
 }
 
-/// Number of live [`BinaryHandlerClaim`]s
-static BINARY_HANDLER_CLAIMS: Mutex<usize> = Mutex::new(0);
+/// Look up the handler for a message ID
+///
+/// The caller must hold a [`BinaryHandlerClaim`], as every `PluginHandle` does.
+fn binary_handler(message_id: u32) -> Option<BinaryMessageHandler> {
+    let table = BINARY_HANDLERS.load(Ordering::Acquire);
+    if table.is_null() {
+        return None;
+    }
+    // SAFETY: tables are freed only when no claim is held, and the caller holds one
+    let table = unsafe { &*table };
+    table
+        .binary_search_by_key(&message_id, |&(id, _)| id)
+        .ok()
+        .map(|i| table[i].1)
+}
 
 /// A plugin instance's claim on the shared binary handler registry
 ///
@@ -479,7 +531,7 @@ pub(crate) struct BinaryHandlerClaim(());
 
 impl BinaryHandlerClaim {
     pub(crate) fn new() -> Self {
-        *BINARY_HANDLER_CLAIMS.lock() += 1;
+        HANDLER_REGISTRY.lock().claims += 1;
         Self(())
     }
 }
@@ -488,10 +540,20 @@ impl Drop for BinaryHandlerClaim {
     fn drop(&mut self) {
         // Clear under the lock: an instance starting on another thread either
         // holds its claim already or registers its handlers after the clear.
-        let mut claims = BINARY_HANDLER_CLAIMS.lock();
-        *claims -= 1;
-        if *claims == 0 {
-            binary_handlers().clear();
+        let mut registry = HANDLER_REGISTRY.lock();
+        registry.claims -= 1;
+        if registry.claims == 0 {
+            let current = BINARY_HANDLERS.swap(ptr::null_mut(), Ordering::AcqRel);
+            if !current.is_null() {
+                // SAFETY: current came from Box::into_raw, and with no claims
+                // held no call can be reading it
+                drop(unsafe { Box::from_raw(current) });
+            }
+            for RetiredTable(table) in registry.retired.drain(..) {
+                // SAFETY: tables come from Box::into_raw, and with no claims
+                // held no call can be reading them
+                drop(unsafe { Box::from_raw(table.as_ptr()) });
+            }
         }
     }
 }
@@ -556,7 +618,7 @@ unsafe fn plugin_call_raw_impl(
 ) -> RbResponse {
     // Validate handle
     let id = handle as u64;
-    let plugin_handle = match PluginHandleManager::global().get(id) {
+    let plugin_handle = match PluginHandleManager::global().lookup(id) {
         Some(h) => h,
         None => return RbResponse::error(1, "Invalid handle"),
     };
@@ -575,7 +637,7 @@ unsafe fn plugin_call_raw_impl(
     };
 
     // Look up handler
-    let handler = binary_handlers().get(&message_id).map(|r| *r);
+    let handler = binary_handler(message_id);
 
     let call = Call::binary(message_id, request_data);
     let response = match handler {

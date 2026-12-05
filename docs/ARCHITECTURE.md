@@ -47,8 +47,9 @@ flowchart TB
     PG --> HM
     HM --> PH
     PH --> AB
-    AB -->|block_on| RT
-    RT --> PL
+    AB -->|enters context| RT
+    AB -->|polls on calling thread| PL
+    RT -.->|spawned tasks| PL
     PL --> LC
     LG -.->|callback| LB
 ```
@@ -167,7 +168,7 @@ sequenceDiagram
 
     H->>F: plugin_call(handle, "user.create", json)
     F->>F: Validate inputs
-    F->>F: Acquire semaphore permit
+    F->>F: Look up handle, acquire request permit
     F->>R: AsyncBridge::call_sync()
     R->>P: handle_request("user.create", payload)
     P->>P: Deserialize, process, serialize
@@ -197,15 +198,17 @@ let config = PluginConfig::default().with_max_concurrent_ops(100);
 
 ### Implementation
 
-The concurrency limit is enforced using a Tokio semaphore in `PluginHandle`:
+The concurrency limit is enforced by a `RequestLimiter` in `PluginHandle` (`rustbridge-ffi/src/limiter.rs`):
 
 ```rust
 pub struct PluginHandle {
     // ... other fields
-    request_limiter: Option<Arc<tokio::sync::Semaphore>>,
+    request_limiter: Option<RequestLimiter>,
     rejected_requests: AtomicU64,
 }
 ```
+
+Permits are spread over per-thread slots, each on its own cache line. A request takes a permit from its thread's slot and returns it there; an empty slot refills from a shared pool, and a request takes from other slots before it is refused. Every permit is always in one place, so the limit is never exceeded. See [Call Scaling](./CALL_SCALING.md).
 
 **Request flow with concurrency limiting:**
 
@@ -240,11 +243,11 @@ Callers should implement retry with backoff or load shedding strategies.
 - Caller decides retry strategy
 - Simpler reasoning about resource usage
 
-**Why semaphore instead of atomic counter:**
-- Tokio semaphore is well-tested and efficient
-- RAII permit automatically releases
-- Handles edge cases (overflow, fairness)
-- Lock-free implementation
+**Why per-thread slots instead of a semaphore or an atomic counter:**
+- Tokio's semaphore takes a mutex on every release: with 16 threads, JSON calls fell to a fifth of the 8-thread rate
+- A single atomic counter is written by every request, so the cache line moves between cores on every call (5-11% slower than no limit with 8-16 threads)
+- Per-thread slots cost the same as no limit
+- Trade-off: a request near the limit can be refused while a permit moves between a slot and the pool
 
 ### Tuning Recommendations
 
@@ -365,11 +368,11 @@ flowchart TB
     end
 
     FC --> AB
-    AB -->|block_on| RT
+    AB -->|enters context| RT
+    AB -->|polls on calling thread| HR
     RT --> W1 & W2 & W3
-    W1 --> HR
     HR --> AS
-    AS -.->|await| HR
+    AS -.->|spawned tasks, timers, I/O| W1
     HR -.->|result| AB
 ```
 
@@ -384,7 +387,9 @@ impl AsyncBridge {
     where
         F: Future<Output = T>,
     {
-        self.runtime.block_on(future)
+        // Enters the runtime's context and polls the future on this thread,
+        // parking it while the future waits (see "Calls on Many Threads")
+        self.runtime.run_on_caller(future)
     }
 
     // With timeout support
@@ -394,6 +399,16 @@ impl AsyncBridge {
     pub fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>;
 }
 ```
+
+A JSON call's handler runs on the host thread that made the call, inside the runtime's context, so `tokio::spawn`, timers and I/O work in it. Tasks it spawns run on the runtime's workers. On the runtime's own threads, calls use Tokio's `block_on` instead, which refuses to block a worker.
+
+### Design Decision: Calls on Many Threads
+
+**Problem**: Calls from many host threads to one plugin contended for a few cache lines that every call wrote: the handle map's lock and the handle's reference count, the concurrency semaphore's mutex, and the mutex and reference counts in Tokio's `block_on`. On a 16-core Threadripper, two threads on different dies made fewer calls than one.
+
+**Decision**: The per-call path writes only cache lines that belong to the calling thread. Handles and binary handlers are in immutable tables behind an `AtomicPtr`, replaced on the rare register or remove; calls count themselves in per-thread slots; the limiter keeps its permits in the same slots; and JSON calls are polled on the calling thread after one context enter instead of going through `block_on`. Binary calls now scale almost linearly (86M per second with 16 threads), and JSON calls 9.4x.
+
+**Alternatives rejected**: per-thread caches of the handle, raw pointers as handles, keeping threads inside the runtime context between calls, and a synchronous handler API. They were faster or simpler, but leaked memory, lost validation or changed behaviour. See [Call Scaling](./CALL_SCALING.md) for the measurements, the alternatives and what remains.
 
 ### Design Decision: Mandatory Async
 
@@ -811,7 +826,7 @@ tracing::info!("State: {:?}", state);  // Lock released
 |---------|------|-------|
 | `OnceLock<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
 | `Arc<T>` | Reference counting | Shared plugin instances, runtime handles |
-| `DashMap<K, V>` | Concurrent map | Lock-free handle storage |
+| `AtomicPtr<T>` to an immutable table | Read without a lock | Plugin handles and binary handlers, read on every call |
 | `AtomicU8` | Lock-free state | PluginContext lifecycle state |
 
 ### Callback Safety

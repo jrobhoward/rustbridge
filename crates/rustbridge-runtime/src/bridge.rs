@@ -39,7 +39,7 @@ impl AsyncBridge {
                 "Runtime is shutting down".to_string(),
             ));
         }
-        self.runtime.block_on(future)
+        self.runtime.run_on_caller(future)
     }
 
     /// Execute an async operation with timeout

@@ -368,6 +368,7 @@ Dated facts, to be re-verified rather than trusted:
 - [docs/GETTING_STARTED.md](./docs/GETTING_STARTED.md) - Tutorial for creating your first plugin
 - [docs/CLI.md](./docs/CLI.md) - CLI reference (new, pack, promote, bundle, keygen, generate-header)
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) - System architecture and design decisions
+- [docs/CALL_SCALING.md](./docs/CALL_SCALING.md) - How calls on many threads avoid contending; findings and alternatives
 - [docs/BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md) - .rbp bundle specification
 - [docs/TRANSPORT.md](./docs/TRANSPORT.md) - JSON and binary transport (binary is 7x faster)
 - [docs/MEMORY_MODEL.md](./docs/MEMORY_MODEL.md) - Memory ownership patterns

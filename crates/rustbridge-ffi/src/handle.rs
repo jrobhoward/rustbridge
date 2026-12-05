@@ -1,7 +1,8 @@
 //! Plugin handle management
 
 use crate::exports::BinaryHandlerClaim;
-use dashmap::DashMap;
+use crate::limiter::RequestLimiter;
+use crate::registry::{Ref, Registry};
 use parking_lot::RwLock;
 use rustbridge_core::{
     LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
@@ -14,19 +15,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Global handle manager
 static HANDLE_MANAGER: OnceLock<PluginHandleManager> = OnceLock::new();
 
+/// A call's use of a handle found by [`PluginHandleManager::lookup`]
+pub(crate) type HandleRef<'a> = Ref<'a, PluginHandle>;
+
 /// Manages plugin handles
-#[derive(Debug)]
+///
+/// Calls find their handle without a lock and without touching its reference
+/// count, so calls on many threads do not write the same cache lines (see
+/// `docs/CALL_SCALING.md`).
 pub struct PluginHandleManager {
-    handles: DashMap<u64, Arc<PluginHandle>>,
-    next_id: AtomicU64,
+    handles: Registry<PluginHandle>,
+}
+
+impl std::fmt::Debug for PluginHandleManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginHandleManager")
+            .finish_non_exhaustive()
+    }
 }
 
 impl PluginHandleManager {
     /// Create a new handle manager
     pub fn new() -> Self {
         Self {
-            handles: DashMap::new(),
-            next_id: AtomicU64::new(1),
+            handles: Registry::new(),
         }
     }
 
@@ -37,19 +49,22 @@ impl PluginHandleManager {
 
     /// Register a new handle
     pub fn register(&self, handle: PluginHandle) -> u64 {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        self.handles.insert(id, Arc::new(handle));
-        id
+        self.handles.insert(Arc::new(handle))
     }
 
     /// Get a handle by ID
     pub fn get(&self, id: u64) -> Option<Arc<PluginHandle>> {
-        self.handles.get(&id).map(|r| r.clone())
+        self.handles.lookup(id).map(|h| Arc::clone(h.arc()))
+    }
+
+    /// Find a handle for the length of a call, without cloning its `Arc`
+    pub(crate) fn lookup(&self, id: u64) -> Option<HandleRef<'_>> {
+        self.handles.lookup(id)
     }
 
     /// Remove a handle
     pub fn remove(&self, id: u64) -> Option<Arc<PluginHandle>> {
-        self.handles.remove(&id).map(|(_, v)| v)
+        self.handles.remove(id)
     }
 }
 
@@ -72,7 +87,7 @@ pub struct PluginHandle {
     /// Handle ID (set after registration)
     id: RwLock<Option<u64>>,
     /// Optional request limiter (None = unlimited)
-    request_limiter: Option<Arc<tokio::sync::Semaphore>>,
+    request_limiter: Option<RequestLimiter>,
     /// Counter for requests rejected due to concurrency limit
     rejected_requests: AtomicU64,
     /// Keeps the shared binary handlers registered while this instance exists
@@ -103,9 +118,7 @@ impl PluginHandle {
 
         // Create request limiter based on max_concurrent_ops
         let request_limiter = if config.max_concurrent_ops > 0 {
-            Some(Arc::new(tokio::sync::Semaphore::new(
-                config.max_concurrent_ops,
-            )))
+            Some(RequestLimiter::new(config.max_concurrent_ops))
         } else {
             None // 0 means unlimited
         };
@@ -178,8 +191,8 @@ impl PluginHandle {
         // Try to acquire permit (immediate, non-blocking)
         let _permit = if let Some(sem) = &self.request_limiter {
             match sem.try_acquire() {
-                Ok(permit) => Some(permit),
-                Err(_) => {
+                Some(permit) => Some(permit),
+                None => {
                     self.rejected_requests.fetch_add(1, Ordering::Relaxed);
                     return Err(PluginError::TooManyRequests);
                 }

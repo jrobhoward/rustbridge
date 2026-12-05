@@ -42,6 +42,9 @@ public class NativeBindings {
 
     /**
      * Create bindings from a symbol lookup.
+     * <p>
+     * The method handles do not keep the library loaded: whoever calls them must keep the
+     * lookup's arena open until the calls have returned, as {@link FfmPlugin} does.
      *
      * @param lookup the symbol lookup for the native library
      * @param linker the native linker
@@ -59,7 +62,7 @@ public class NativeBindings {
 
         // plugin_init(plugin_ptr, config_json, config_len, log_callback) -> handle
         this.pluginInit = linker.downcallHandle(
-                lookup.find("plugin_init").orElseThrow(),
+                unscoped(lookup.find("plugin_init").orElseThrow()),
                 FunctionDescriptor.of(
                         ValueLayout.ADDRESS,  // return: handle
                         ValueLayout.ADDRESS,  // plugin_ptr
@@ -71,7 +74,7 @@ public class NativeBindings {
 
         // plugin_call(handle, type_tag, request, request_len) -> FfiBuffer
         this.pluginCall = linker.downcallHandle(
-                lookup.find("plugin_call").orElseThrow(),
+                unscoped(lookup.find("plugin_call").orElseThrow()),
                 FunctionDescriptor.of(
                         ffiBufferLayout,      // return: FfiBuffer
                         ValueLayout.ADDRESS,  // handle
@@ -86,7 +89,7 @@ public class NativeBindings {
         var callRawSymbol = lookup.find("plugin_call_raw");
         if (callRawSymbol.isPresent()) {
             this.pluginCallRaw = linker.downcallHandle(
-                    callRawSymbol.get(),
+                    unscoped(callRawSymbol.get()),
                     FunctionDescriptor.of(
                             RB_RESPONSE_LAYOUT,   // return: RbResponse
                             ValueLayout.ADDRESS,  // handle
@@ -101,7 +104,7 @@ public class NativeBindings {
 
         // plugin_free_buffer(buffer)
         this.pluginFreeBuffer = linker.downcallHandle(
-                lookup.find("plugin_free_buffer").orElseThrow(),
+                unscoped(lookup.find("plugin_free_buffer").orElseThrow()),
                 FunctionDescriptor.ofVoid(
                         ValueLayout.ADDRESS   // buffer pointer
                 )
@@ -112,7 +115,7 @@ public class NativeBindings {
         var rbResponseFreeSymbol = lookup.find("rb_response_free");
         if (rbResponseFreeSymbol.isPresent()) {
             this.rbResponseFree = linker.downcallHandle(
-                    rbResponseFreeSymbol.get(),
+                    unscoped(rbResponseFreeSymbol.get()),
                     FunctionDescriptor.ofVoid(
                             ValueLayout.ADDRESS   // response pointer
                     )
@@ -126,7 +129,7 @@ public class NativeBindings {
 
         // plugin_shutdown(handle) -> bool
         this.pluginShutdown = linker.downcallHandle(
-                lookup.find("plugin_shutdown").orElseThrow(),
+                unscoped(lookup.find("plugin_shutdown").orElseThrow()),
                 FunctionDescriptor.of(
                         ValueLayout.JAVA_BOOLEAN, // return: success
                         ValueLayout.ADDRESS       // handle
@@ -135,7 +138,7 @@ public class NativeBindings {
 
         // plugin_set_log_level(handle, level)
         this.pluginSetLogLevel = linker.downcallHandle(
-                lookup.find("plugin_set_log_level").orElseThrow(),
+                unscoped(lookup.find("plugin_set_log_level").orElseThrow()),
                 FunctionDescriptor.ofVoid(
                         ValueLayout.ADDRESS,  // handle
                         ValueLayout.JAVA_BYTE // level
@@ -144,7 +147,7 @@ public class NativeBindings {
 
         // plugin_get_state(handle) -> u8
         this.pluginGetState = linker.downcallHandle(
-                lookup.find("plugin_get_state").orElseThrow(),
+                unscoped(lookup.find("plugin_get_state").orElseThrow()),
                 FunctionDescriptor.of(
                         ValueLayout.JAVA_BYTE, // return: state code
                         ValueLayout.ADDRESS    // handle
@@ -153,12 +156,24 @@ public class NativeBindings {
 
         // plugin_get_rejected_count(handle) -> u64
         this.pluginGetRejectedCount = linker.downcallHandle(
-                lookup.find("plugin_get_rejected_count").orElseThrow(),
+                unscoped(lookup.find("plugin_get_rejected_count").orElseThrow()),
                 FunctionDescriptor.of(
                         ValueLayout.JAVA_LONG, // return: rejected count
                         ValueLayout.ADDRESS    // handle
                 )
         );
+    }
+
+    /**
+     * A function's address, without the scope of the arena the library was loaded in.
+     * <p>
+     * A downcall handle made from a symbol in a shared arena acquires and releases the arena's
+     * session on every call, and every calling thread writes it. With several threads that
+     * limited binary calls to about one thread's throughput. {@link FfmPlugin} keeps the
+     * library loaded during calls itself, with a {@link CallGuard}.
+     */
+    private static MemorySegment unscoped(MemorySegment symbol) {
+        return MemorySegment.ofAddress(symbol.address());
     }
 
     public MethodHandle pluginInit() {

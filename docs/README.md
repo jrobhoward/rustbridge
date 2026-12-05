@@ -23,6 +23,7 @@ This directory contains the technical documentation for rustbridge.
 | [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md) | Plugin lifecycle states and transitions |
 | [TRANSPORT.md](./TRANSPORT.md) | JSON and binary transport layer |
 | [BUNDLE_FORMAT.md](./BUNDLE_FORMAT.md) | `.rbp` bundle format specification |
+| [CALL_SCALING.md](./CALL_SCALING.md) | How calls on many threads avoid contending, and the alternatives considered |
 
 ## Development
 
