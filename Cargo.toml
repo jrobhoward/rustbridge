@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.0.0"
+version = "3.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jrobhoward/rustbridge"
@@ -27,14 +27,14 @@ rust-version = "1.93.1"
 
 [workspace.dependencies]
 # Internal crates. Exact versions, because they use each other's unstable internals
-rustbridge = { path = "crates/rustbridge", version = "=2.0.0" }
-rustbridge-core = { path = "crates/rustbridge-core", version = "=2.0.0" }
-rustbridge-transport = { path = "crates/rustbridge-transport", version = "=2.0.0" }
-rustbridge-ffi = { path = "crates/rustbridge-ffi", version = "=2.0.0" }
-rustbridge-runtime = { path = "crates/rustbridge-runtime", version = "=2.0.0" }
-rustbridge-logging = { path = "crates/rustbridge-logging", version = "=2.0.0" }
-rustbridge-macros = { path = "crates/rustbridge-macros", version = "=2.0.0" }
-rustbridge-bundle = { path = "crates/rustbridge-bundle", version = "=2.0.0" }
+rustbridge = { path = "crates/rustbridge", version = "=3.0.0" }
+rustbridge-core = { path = "crates/rustbridge-core", version = "=3.0.0" }
+rustbridge-transport = { path = "crates/rustbridge-transport", version = "=3.0.0" }
+rustbridge-ffi = { path = "crates/rustbridge-ffi", version = "=3.0.0" }
+rustbridge-runtime = { path = "crates/rustbridge-runtime", version = "=3.0.0" }
+rustbridge-logging = { path = "crates/rustbridge-logging", version = "=3.0.0" }
+rustbridge-macros = { path = "crates/rustbridge-macros", version = "=3.0.0" }
+rustbridge-bundle = { path = "crates/rustbridge-bundle", version = "=3.0.0" }
 
 # Dynamic loading
 libloading = "0.9"

@@ -56,7 +56,7 @@ edition = "2024"
 crate-type = ["cdylib"]  # Required for FFI
 
 [dependencies]
-rustbridge = "2.0"
+rustbridge = "3.0"
 
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }

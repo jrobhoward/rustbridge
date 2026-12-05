@@ -457,8 +457,8 @@ Update the `.csproj` file to enable unsafe code:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="RustBridge.Core" Version="1.0.2" />
-    <PackageReference Include="RustBridge.Native" Version="1.0.2" />
+    <PackageReference Include="RustBridge.Core" Version="2.0.0" />
+    <PackageReference Include="RustBridge.Native" Version="2.0.0" />
   </ItemGroup>
 
 </Project>

@@ -152,7 +152,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 ```
 
 Update `src/main.rs`:

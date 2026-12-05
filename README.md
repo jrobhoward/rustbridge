@@ -200,7 +200,7 @@ pip install rustbridge                                                      # Py
 dotnet add package RustBridge.Core && dotnet add package RustBridge.Native   # C# (NuGet)
 ```
 
-Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0`.
+Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0`.
 
 📖 **[Full Installation Guide](https://github.com/jrobhoward/rustbridge/blob/main/docs/INSTALL.md)** — All languages
 and package managers.

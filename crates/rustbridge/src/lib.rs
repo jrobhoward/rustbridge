@@ -17,7 +17,7 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! rustbridge = "2.0"
+//! rustbridge = "3.0"
 //! ```
 //!
 //! ## Features

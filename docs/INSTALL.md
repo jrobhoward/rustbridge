@@ -22,8 +22,8 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")       // Java 21+
-    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:1.0.0")  // Optional: Kotlin extensions
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")       // Java 21+
+    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Optional: Kotlin extensions
 }
 ```
 
@@ -66,7 +66,7 @@ Or manually in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 ```
 
 **Note**: Rust consumers must be created as separate projects with `cargo new` to avoid Cargo workspace conflicts.

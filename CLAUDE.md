@@ -255,7 +255,7 @@ cargo new my-consumer
 cd my-consumer
 
 # Add dependency to Cargo.toml
-# rustbridge-consumer = "2.0"
+# rustbridge-consumer = "3.0"
 
 # Build and run
 cargo build --release
