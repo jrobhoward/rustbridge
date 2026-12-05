@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import json
+import sys
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
 from ctypes import Structure, addressof, c_void_p, memmove, sizeof
 from typing import Any, Callable, TypeVar
 
@@ -25,6 +24,12 @@ TResponse = TypeVar("TResponse", bound=Structure)
 # Type alias for log callback
 LogCallbackFn = Callable[[LogLevel, str, str], None]
 
+# Whether closing a plugin unloads its library. Only Windows needs it, to delete the
+# library's temporary copy: elsewhere a loaded file can be deleted, and glibc keeps a
+# Rust library loaded anyway. Counting the calls in the library, so that it is not
+# unloaded under one, adds about 2 us to each call, so it is done only where needed
+_UNLOADS_LIBRARY = sys.platform == "win32"
+
 
 class NativePlugin:
     """
@@ -34,8 +39,8 @@ class NativePlugin:
 
     Thread Safety: This class delegates to the Rust plugin implementation which is
     thread-safe (Send + Sync), allowing concurrent execution. Closing the plugin while
-    other threads are in calls refuses new calls, and unloads the library once those
-    calls have returned.
+    other threads are in calls refuses new calls. On Windows, it unloads the library
+    once those calls have returned.
 
     Example:
         with NativePluginLoader.load("libmyplugin.so") as plugin:
@@ -68,6 +73,7 @@ class NativePlugin:
         self._disposed = False
         # Calls that may be running code in the library. It is unloaded only when there
         # are none, so a call on another thread can finish after the plugin is closed
+        self._unloads_library = _UNLOADS_LIBRARY
         self._lock = threading.Lock()
         self._active_calls = 0
         self._unload_pending = False
@@ -101,8 +107,12 @@ class NativePlugin:
         Returns:
             Number of rejected requests.
         """
-        with self._using_library():
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
             return self._library.plugin_get_rejected_count(self._handle)
+        finally:
+            self._leave_library()
 
     def call(self, type_tag: str, request: str) -> str:
         """
@@ -119,12 +129,16 @@ class NativePlugin:
             PluginException: If the call fails or plugin is disposed.
         """
         request_bytes = request.encode("utf-8")
-        with self._using_library():
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
             buffer = self._library.plugin_call(self._handle, type_tag, request_bytes)
             try:
                 return self._parse_result_buffer(buffer)
             finally:
                 self._library.plugin_free_buffer(buffer)
+        finally:
+            self._leave_library()
 
     def call_typed(
         self, type_tag: str, request: Any, response_type: type[T] | None = None
@@ -199,7 +213,9 @@ class NativePlugin:
             response = plugin.call_raw(1, request, SmallResponse)
             ```
         """
-        with self._using_library():
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
             if not self._library.has_binary_transport:
                 raise PluginException("Binary transport not supported by this library")
 
@@ -233,6 +249,8 @@ class NativePlugin:
             finally:
                 # Free the response
                 self._library.rb_response_free(rb_response)
+        finally:
+            self._leave_library()
 
     def call_raw_bytes(
         self,
@@ -263,7 +281,9 @@ class NativePlugin:
             response_bytes = plugin.call_raw_bytes(100, request)
             ```
         """
-        with self._using_library():
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
             if not self._library.has_binary_transport:
                 raise PluginException("Binary transport not supported by this library")
 
@@ -288,6 +308,8 @@ class NativePlugin:
             finally:
                 # Free the response
                 self._library.rb_response_free(rb_response)
+        finally:
+            self._leave_library()
 
     @property
     def has_binary_transport(self) -> bool:
@@ -306,8 +328,12 @@ class NativePlugin:
         Args:
             level: The new log level.
         """
-        with self._using_library():
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
             self._library.plugin_set_log_level(self._handle, int(level))
+        finally:
+            self._leave_library()
 
     def shutdown(self) -> bool:
         """
@@ -323,7 +349,7 @@ class NativePlugin:
 
         stopped = self._library.plugin_shutdown(self._handle)
         # A plugin that did not stop may still be running code in the library
-        if stopped:
+        if stopped and self._unloads_library:
             with self._lock:
                 self._unload_pending = True
                 unload = self._claim_unload()
@@ -365,18 +391,10 @@ class NativePlugin:
         except PluginException:
             return response
 
-    @contextmanager
-    def _using_library(self) -> Iterator[None]:
-        """Run code in the library, which stays loaded until it is done."""
-        if not self._enter_library():
-            raise PluginException("Plugin has been closed")
-        try:
-            yield
-        finally:
-            self._leave_library()
-
     def _enter_library(self) -> bool:
         """Count a call into the library, unless the plugin has been closed."""
+        if not self._unloads_library:
+            return not self._disposed
         with self._lock:
             if self._disposed:
                 return False
@@ -385,6 +403,8 @@ class NativePlugin:
 
     def _leave_library(self) -> None:
         """Finish a call into the library, and unload it if it was the last after close."""
+        if not self._unloads_library:
+            return
         with self._lock:
             self._active_calls -= 1
             unload = self._claim_unload()

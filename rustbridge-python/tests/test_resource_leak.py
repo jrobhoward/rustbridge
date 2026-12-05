@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from rustbridge import LifecycleState, NativePluginLoader, PluginException
+from rustbridge.native import native_plugin
 
 
 class TestResourceLeak:
@@ -48,9 +49,10 @@ class TestResourceLeak:
         assert not library.exists()
 
     def test_library___closed_during_call___unloaded_after_call_finishes(
-        self, hello_plugin_path: Path, skip_if_no_plugin: None
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A call on another thread is still running code in the library."""
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", True)
         plugin = NativePluginLoader.load(str(hello_plugin_path))
         library = plugin._library
         events: list[str] = []
@@ -70,6 +72,20 @@ class TestResourceLeak:
         caller.join()
 
         assert events == ["freed", "unloaded"]
+
+    def test_library___closed_where_not_unloaded___stays_loaded(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only Windows unloads, so that calls elsewhere need not be counted."""
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", False)
+        plugin = NativePluginLoader.load(str(hello_plugin_path))
+        unloads: list[None] = []
+        unload = plugin._library.unload
+        plugin._library.unload = lambda: (unloads.append(None), unload())
+
+        plugin.close()
+
+        assert unloads == []
 
     def test_sequential_load_close___cycles_dont_leak_resources(
         self, hello_plugin_path: Path, skip_if_no_plugin: None
