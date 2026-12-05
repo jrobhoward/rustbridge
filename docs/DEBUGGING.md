@@ -761,6 +761,10 @@ long duration = System.nanoTime() - start;
 System.out.printf("Call took: %.3f ms%n", duration / 1_000_000.0);
 ```
 
+### Tracing Calls in a Running Application
+
+See the [tracing tutorial](./tutorials/09-tracing/README.md).
+
 ### Profiling with perf (Linux)
 
 ```bash

@@ -10,6 +10,9 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+probes = ["rustbridge/probes"]
+
 [dependencies]
 rustbridge = { workspace = true }
 

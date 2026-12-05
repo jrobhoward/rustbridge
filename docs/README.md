@@ -77,6 +77,7 @@ Step-by-step tutorials for common tasks:
 | [06-cross-compilation](./tutorials/06-cross-compilation/README.md) | Cross-platform builds |
 | [07-backpressure-queues](./tutorials/07-backpressure-queues/README.md) | Handling concurrency limits |
 | [08-binary-transport](./tutorials/08-binary-transport/README.md) | High-performance binary transport |
+| [09-tracing](./tutorials/09-tracing/README.md) | Find slow calls in a running application |
 
 ## Packaging & Distribution
 

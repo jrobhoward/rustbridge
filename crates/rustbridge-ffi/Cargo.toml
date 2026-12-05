@@ -10,7 +10,12 @@ readme = "../../README.md"
 keywords = ["ffi", "c-abi", "stable-abi", "cdylib", "bindings"]
 categories = ["development-tools::ffi", "api-bindings"]
 
+[features]
+# Probes for tracers such as bpftrace, where calls enter and leave the plugin
+probes = ["dep:anyprobe"]
+
 [dependencies]
+anyprobe = { workspace = true, optional = true }
 rustbridge-core = { workspace = true }
 rustbridge-transport = { workspace = true }
 rustbridge-runtime = { workspace = true }

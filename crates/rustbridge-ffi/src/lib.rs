@@ -28,6 +28,7 @@ mod buffer;
 mod exports;
 mod handle;
 mod panic_guard;
+mod probes;
 
 pub use binary_types::{RbBytes, RbResponse, RbString};
 pub use buffer::FfiBuffer;

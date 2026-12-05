@@ -47,6 +47,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 
 ### Added
+- **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 

@@ -6,6 +6,7 @@ use crate::binary_types::RbResponse;
 use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
 use crate::panic_guard::{catch_panic, catch_panic_or};
+use crate::probes::Call;
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
@@ -244,7 +245,8 @@ unsafe fn plugin_call_impl(
     };
 
     // Make the call
-    match plugin_handle.call(type_tag_str, request_data) {
+    let call = Call::json(type_tag_str, request_data);
+    let buffer = match plugin_handle.call(type_tag_str, request_data) {
         Ok(response_data) => {
             // Wrap in response envelope
             match success_envelope(&response_data) {
@@ -263,7 +265,11 @@ unsafe fn plugin_call_impl(
                 Err(se) => FfiBuffer::error(e.error_code(), &format!("{}: {}", e, se)),
             }
         }
-    }
+    };
+
+    // SAFETY: the buffer was just created, and nothing else has access to it yet
+    call.done(buffer.error_code, unsafe { buffer.as_slice() });
+    buffer
 }
 
 /// Wrap a plugin's response in a [`ResponseEnvelope`]
@@ -571,7 +577,8 @@ unsafe fn plugin_call_raw_impl(
     // Look up handler
     let handler = binary_handlers().get(&message_id).map(|r| *r);
 
-    match handler {
+    let call = Call::binary(message_id, request_data);
+    let response = match handler {
         Some(h) => {
             // Call the handler
             match h(&plugin_handle, request_data) {
@@ -581,7 +588,16 @@ unsafe fn plugin_call_raw_impl(
             }
         }
         None => RbResponse::error(6, &format!("Unknown message ID: {}", message_id)),
-    }
+    };
+
+    let data = if response.data.is_null() {
+        &[]
+    } else {
+        // SAFETY: the response was just created, and its data is valid for `len` bytes
+        unsafe { std::slice::from_raw_parts(response.data.cast::<u8>(), response.len as usize) }
+    };
+    call.done(response.error_code, data);
+    response
 }
 
 /// Free an RbResponse returned by plugin_call_raw

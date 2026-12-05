@@ -85,6 +85,7 @@ rustbridge handles the messy bits. You get:
 - **One plugin, many languages** — Same binary called from Java, Kotlin, C#, Python, Go, or Erlang
 - **Production-ready bundles** — Code signing, SBOM, checksums, multi-platform support
 - **Managed lifecycle** — Startup, shutdown, and logging callbacks built-in
+- **Observability (opt-in)** — Watch calls in a running application with `bpftrace`, `dtrace` or ETW, by building the plugin with the `probes` feature ([tutorial](https://github.com/jrobhoward/rustbridge/blob/main/docs/tutorials/09-tracing/README.md))
 
 ## Project Status
 

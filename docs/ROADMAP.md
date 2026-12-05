@@ -4,14 +4,7 @@ Ideas for later, in no particular order. None of them is promised. If you need o
 
 ## Performance
 
-- **Profile a call.** Use `perf` on a small JSON call, from the host's call to its response, to find avoidable copies, allocations and lock waits. The existing benchmarks give the numbers to compare with.
-
-## Observability
-
-- **Try [anyprobe](https://github.com/jrobhoward/anyprobe).** Probes where calls enter and leave a plugin would let `bpftrace`, `dtrace` or ETW show each message type, request, response, error code and duration. This would work for every host language, without restarting the application. The probes would be behind a feature that is off by default.
-  - First check that tracers can attach to a plugin that is loaded at run time, and measure the cost of a probe that nothing is attached to.
-  - Payloads can contain sensitive data, so the documentation must say who can read them.
-  - If it works, add a tutorial: find out why a call is slow in a running application.
+- **Parse responses once in the Java/Kotlin and Python packages.** They parse a plugin's response, write it out as JSON again, and then parse that. The Rust package stopped doing this in 3.0, and its calls took about half as long.
 
 ## Testing
 

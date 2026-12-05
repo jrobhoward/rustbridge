@@ -66,6 +66,7 @@ toml = "1.0"
 
 # Utilities
 parking_lot = "0.12"
+anyprobe = { version = "0.9", default-features = false }
 dashmap = "6.1"
 
 # Archive handling

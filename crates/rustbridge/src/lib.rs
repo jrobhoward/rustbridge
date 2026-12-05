@@ -20,6 +20,11 @@
 //! rustbridge = "2.0"
 //! ```
 //!
+//! ## Features
+//!
+//! - `probes`: adds probes where calls enter and leave the plugin, so tracers such as
+//!   `bpftrace` can show them in a running application. Off by default.
+//!
 //! ## Creating a Plugin
 //!
 //! ```ignore

@@ -111,6 +111,10 @@ These tutorials progress from basic plugin development to advanced production to
 │  • Bounded queues for flow control     • C-compatible struct layouts        │
 │  • Block producers when queue full     • Java, Kotlin, C#, Python, Rust     │
 │                                                                             │
+│  Tracing (Chapter 9)                                                        │
+│  ───────────────────                                                        │
+│  • Find slow calls with bpftrace                                            │
+│                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -208,6 +212,10 @@ Build an image thumbnail generator using binary transport for efficient large pa
 | [03-csharp-consumer.md](./08-binary-transport/03-csharp-consumer.md) | C# with StructLayout and Marshal |
 | [04-python-consumer.md](./08-binary-transport/04-python-consumer.md) | Python with ctypes.Structure |
 | [05-rust-consumer.md](./08-binary-transport/05-rust-consumer.md) | Rust with rustbridge-consumer |
+
+#### [Chapter 9: Tracing](./09-tracing/README.md)
+
+Find out why some calls are slow in a running application.
 
 ## Reference Implementations
 

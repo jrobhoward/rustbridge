@@ -186,6 +186,9 @@ jobs:
       - name: Run Rust tests
         run: cargo test --workspace --verbose
 
+      - name: Test the probes feature
+        run: cargo test -p rustbridge-ffi --features probes
+
       - name: Build examples
         run: cargo build --release -p hello-plugin
 
