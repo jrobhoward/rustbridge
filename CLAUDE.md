@@ -320,7 +320,7 @@ A hit does not mean the code is exploitable (the Go module imports only `blake2b
 
 The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/`, and every suite runs them (Erlang uses the Rust verifier).
 
-Also check when support ends for the version lines we are on, not only for advisories. Jackson is in the public Java/Kotlin API, so moving to its next major version needs a major release of ours: plan for it before support ends ([Jackson releases](https://github.com/FasterXML/jackson/wiki/Jackson-Releases)).
+Also check when support ends for the version lines we are on, not only for advisories. Only Jackson's annotations are in the public Java/Kotlin API (`PublicApiTest` checks the core package), so its next major version is a normal update. Keep it out of Kotlin `inline` functions too, because they are compiled into users' code ([Jackson releases](https://github.com/FasterXML/jackson/wiki/Jackson-Releases)).
 
 ### 3. Runtime and toolchain floors
 

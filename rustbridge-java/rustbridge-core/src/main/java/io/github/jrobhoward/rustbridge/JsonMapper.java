@@ -10,7 +10,7 @@ import tools.jackson.databind.ObjectMapper;
  * Using a shared instance avoids the overhead of creating multiple ObjectMapper
  * instances and ensures consistent JSON serialization behavior across the library.
  */
-public final class JsonMapper {
+final class JsonMapper {
     // Jackson 3 has other defaults, which would change the JSON that plugins receive
     private static final ObjectMapper INSTANCE = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
@@ -30,7 +30,7 @@ public final class JsonMapper {
      *
      * @return the shared ObjectMapper instance
      */
-    public static ObjectMapper getInstance() {
+    static ObjectMapper getInstance() {
         return INSTANCE;
     }
 }

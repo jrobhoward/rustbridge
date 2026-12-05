@@ -1,8 +1,6 @@
 package io.github.jrobhoward.rustbridge.ffm;
 
 import io.github.jrobhoward.rustbridge.*;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -41,7 +39,6 @@ import java.nio.charset.StandardCharsets;
  */
 public class FfmPlugin implements Plugin {
     private static final Logger log = LoggerFactory.getLogger(FfmPlugin.class);
-    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.getInstance();
 
     private final Arena pluginArena;
     private final MemorySegment handle;
@@ -114,22 +111,6 @@ public class FfmPlugin implements Plugin {
             throw e;
         } catch (Throwable t) {
             throw new PluginException("Native call failed", t);
-        }
-    }
-
-    @Override
-    public <T, R> @NotNull R call(@NotNull String typeTag, @NotNull T request, @NotNull Class<R> responseType) throws PluginException {
-        String requestJson;
-        try {
-            requestJson = OBJECT_MAPPER.writeValueAsString(request);
-        } catch (JacksonException e) {
-            throw new RuntimeException("Failed to serialize request", e);
-        }
-        String responseJson = call(typeTag, requestJson);
-        try {
-            return OBJECT_MAPPER.readValue(responseJson, responseType);
-        } catch (JacksonException e) {
-            throw new RuntimeException("Failed to deserialize response", e);
         }
     }
 

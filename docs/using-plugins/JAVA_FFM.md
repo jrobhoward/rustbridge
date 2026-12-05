@@ -39,12 +39,12 @@ dependencies {
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-core</artifactId>
-        <version>1.0.0</version>
+        <version>2.0.0</version>
     </dependency>
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-ffm</artifactId>
-        <version>1.0.0</version>
+        <version>2.0.0</version>
     </dependency>
 </dependencies>
 ```
@@ -112,19 +112,13 @@ try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
     System.out.println(response);
     // Output: {"message":"Hello, World!","length":13}
 
-    // With Jackson for type-safe serialization
-    ObjectMapper mapper = new ObjectMapper();
-
+    // Typed call
     record EchoRequest(String message) {}
     record EchoResponse(String message, int length) {}
 
-    EchoRequest request = new EchoRequest("Hello");
-    String requestJson = mapper.writeValueAsString(request);
+    EchoResponse typed = plugin.call("echo", new EchoRequest("Hello"), EchoResponse.class);
 
-    String responseJson = plugin.call("echo", requestJson);
-    EchoResponse response = mapper.readValue(responseJson, EchoResponse.class);
-
-    System.out.println("Length: " + response.length());
+    System.out.println("Length: " + typed.length());
 }
 ```
 
@@ -282,15 +276,12 @@ tasks.withType<JavaExec> {
 ```java
 import io.github.jrobhoward.rustbridge.*;
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
-import tools.jackson.databind.ObjectMapper;
 
 public class CalculatorExample {
     record AddRequest(long a, long b) {}
     record AddResponse(long result) {}
 
     public static void main(String[] args) throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
-
         PluginConfig config = PluginConfig.defaults()
             .logLevel(LogLevel.INFO);
 
@@ -305,10 +296,7 @@ public class CalculatorExample {
 
             // Make typed call
             AddRequest request = new AddRequest(42, 58);
-            String requestJson = mapper.writeValueAsString(request);
-
-            String responseJson = plugin.call("math.add", requestJson);
-            AddResponse response = mapper.readValue(responseJson, AddResponse.class);
+            AddResponse response = plugin.call("math.add", request, AddResponse.class);
 
             System.out.println("42 + 58 = " + response.result());
         }

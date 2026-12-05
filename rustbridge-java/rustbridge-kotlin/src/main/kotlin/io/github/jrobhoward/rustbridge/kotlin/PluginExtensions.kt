@@ -2,21 +2,52 @@
 
 package io.github.jrobhoward.rustbridge.kotlin
 
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
-import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.Plugin
 import io.github.jrobhoward.rustbridge.PluginException
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
 
 /**
  * Shared Jackson ObjectMapper configured for Kotlin.
  */
-@PublishedApi
 internal val objectMapper = JsonMapper.builderWithJackson2Defaults()
     .addModule(kotlinModule())
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
     .build()
+
+// Inline functions are compiled into the caller's code. These functions keep Jackson out of it,
+// so that updating Jackson does not affect callers.
+
+@PublishedApi
+internal fun toJson(value: Any?): String = try {
+    objectMapper.writeValueAsString(value)
+} catch (e: JacksonException) {
+    throw RuntimeException("Failed to serialize request", e)
+}
+
+@PublishedApi
+internal fun fromJson(json: String, type: Type): Any? = try {
+    objectMapper.readValue(json, objectMapper.constructType(type))
+} catch (e: JacksonException) {
+    throw RuntimeException("Failed to deserialize response", e)
+}
+
+@PublishedApi
+internal inline fun <reified R> fromJson(json: String): R {
+    val value = fromJson(json, object : TypeToken<R>() {}.type)
+    // A null response is only valid for a nullable type
+    return value as? R ?: if (null is R) null as R else throw RuntimeException("Failed to deserialize response")
+}
+
+/** Keeps a type's arguments at run time, such as the `Item` of `List<Item>`. */
+@PublishedApi
+internal abstract class TypeToken<T> {
+    val type: Type = (javaClass.genericSuperclass as ParameterizedType).actualTypeArguments[0]
+}
 
 /**
  * Call the plugin with a typed request and response using reified generics.
@@ -40,9 +71,9 @@ internal val objectMapper = JsonMapper.builderWithJackson2Defaults()
  * @throws PluginException if the call fails
  */
 inline fun <reified T, reified R> Plugin.call(typeTag: String, request: T): R {
-    val requestJson = objectMapper.writeValueAsString(request)
+    val requestJson = toJson(request)
     val responseJson = call(typeTag, requestJson)
-    return objectMapper.readValue(responseJson)
+    return fromJson<R>(responseJson)
 }
 
 /**
@@ -61,7 +92,7 @@ inline fun <reified T, reified R> Plugin.call(typeTag: String, request: T): R {
  */
 inline fun <reified R> Plugin.callAs(typeTag: String, requestJson: String): R {
     val responseJson = call(typeTag, requestJson)
-    return objectMapper.readValue(responseJson)
+    return fromJson<R>(responseJson)
 }
 
 /**
@@ -75,7 +106,7 @@ inline fun <reified R> Plugin.callAs(typeTag: String, requestJson: String): R {
  * @return the raw JSON response string
  */
 inline fun <reified T> Plugin.callJson(typeTag: String, request: T): String {
-    val requestJson = objectMapper.writeValueAsString(request)
+    val requestJson = toJson(request)
     return call(typeTag, requestJson)
 }
 
