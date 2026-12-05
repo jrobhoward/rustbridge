@@ -755,6 +755,7 @@ my-plugin-1.0.0.rbp (ZIP archive)
 | `darwin-aarch64` | `.dylib` | `lib` |
 | `windows-x86_64` | `.dll` | (none) |
 | `windows-aarch64` | `.dll` | (none) |
+| `freebsd-x86_64` | `.so` | `lib` |
 
 ## Error Handling Strategy
 

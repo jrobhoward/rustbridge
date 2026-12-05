@@ -1,7 +1,7 @@
 """Writes the test data shared by every loader:
 
 - minisign_vectors.json: signature test cases
-- signed.rbp: a signed bundle, with a file and manifest fields from a future version
+- signed.rbp: a signed bundle, with a file, a platform and manifest fields from a future version
 
 Run with PyNaCl installed: python generate.py
 The keys are derived from fixed strings, so the output only changes when the cases do.
@@ -145,7 +145,7 @@ def write_signed_bundle(path):
     }
     platforms = [
         f"{system}-{arch}" for system in ("linux", "darwin", "windows") for arch in ("x86_64", "aarch64")
-    ]
+    ] + ["freebsd-x86_64", "future-cpu"]
     manifest = {
         "bundle_version": "1.0",
         "plugin": {"name": "signed-test", "version": "1.0.0", "future_plugin_field": 1},

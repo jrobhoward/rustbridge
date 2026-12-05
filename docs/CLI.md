@@ -245,7 +245,7 @@ rustbridge bundle create \
   --sbom sbom.cdx.json:sbom.cdx.json
 ```
 
-**Platform identifiers:** `linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`, `windows-x86_64`, `windows-aarch64`
+**Platform identifiers:** `linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`, `windows-x86_64`, `windows-aarch64`, `freebsd-x86_64`
 
 ### `bundle combine`
 

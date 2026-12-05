@@ -20,6 +20,8 @@ pub enum Platform {
     WindowsX86_64,
     /// Windows on ARM64.
     WindowsAarch64,
+    /// FreeBSD on x86_64.
+    FreebsdX86_64,
 }
 
 impl Platform {
@@ -36,6 +38,7 @@ impl Platform {
             ("macos", "aarch64") => Some(Self::DarwinAarch64),
             ("windows", "x86_64") => Some(Self::WindowsX86_64),
             ("windows", "aarch64") => Some(Self::WindowsAarch64),
+            ("freebsd", "x86_64") => Some(Self::FreebsdX86_64),
             _ => None,
         }
     }
@@ -50,6 +53,7 @@ impl Platform {
             Self::DarwinAarch64 => "darwin-aarch64",
             Self::WindowsX86_64 => "windows-x86_64",
             Self::WindowsAarch64 => "windows-aarch64",
+            Self::FreebsdX86_64 => "freebsd-x86_64",
         }
     }
 
@@ -63,6 +67,7 @@ impl Platform {
             "darwin-aarch64" => Some(Self::DarwinAarch64),
             "windows-x86_64" => Some(Self::WindowsX86_64),
             "windows-aarch64" => Some(Self::WindowsAarch64),
+            "freebsd-x86_64" => Some(Self::FreebsdX86_64),
             _ => None,
         }
     }
@@ -71,7 +76,7 @@ impl Platform {
     #[must_use]
     pub fn library_extension(&self) -> &'static str {
         match self {
-            Self::LinuxX86_64 | Self::LinuxAarch64 => "so",
+            Self::LinuxX86_64 | Self::LinuxAarch64 | Self::FreebsdX86_64 => "so",
             Self::DarwinX86_64 | Self::DarwinAarch64 => "dylib",
             Self::WindowsX86_64 | Self::WindowsAarch64 => "dll",
         }
@@ -81,7 +86,7 @@ impl Platform {
     #[must_use]
     pub fn library_prefix(&self) -> &'static str {
         match self {
-            Self::LinuxX86_64 | Self::LinuxAarch64 => "lib",
+            Self::LinuxX86_64 | Self::LinuxAarch64 | Self::FreebsdX86_64 => "lib",
             Self::DarwinX86_64 | Self::DarwinAarch64 => "lib",
             Self::WindowsX86_64 | Self::WindowsAarch64 => "",
         }
@@ -117,6 +122,7 @@ impl Platform {
             Self::DarwinAarch64 => "aarch64-apple-darwin",
             Self::WindowsX86_64 => "x86_64-pc-windows-msvc",
             Self::WindowsAarch64 => "aarch64-pc-windows-msvc",
+            Self::FreebsdX86_64 => "x86_64-unknown-freebsd",
         }
     }
 
@@ -130,6 +136,7 @@ impl Platform {
             Self::DarwinAarch64,
             Self::WindowsX86_64,
             Self::WindowsAarch64,
+            Self::FreebsdX86_64,
         ]
     }
 }
@@ -193,7 +200,9 @@ mod tests {
     }
 
     #[test]
-    fn Platform___all___returns_six_platforms() {
-        assert_eq!(Platform::all().len(), 6);
+    fn Platform___all___round_trips_through_string() {
+        for platform in Platform::all() {
+            assert_eq!(Platform::parse(platform.as_str()), Some(*platform));
+        }
     }
 }

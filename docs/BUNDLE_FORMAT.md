@@ -398,6 +398,9 @@ Platform keys follow the pattern: `{os}-{arch}`
 | macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` | M1/M2/M3 Macs |
 | Windows x64 | `windows-x86_64` | `{name}.dll` | No `lib` prefix |
 | Windows ARM64 | `windows-aarch64` | `{name}.dll` | Surface Pro X, etc. |
+| FreeBSD x86_64 | `freebsd-x86_64` | `lib{name}.so` | Rust hosts only, not tested in CI |
+
+Loaders ignore platforms that they don't know. Before Rust 3.0 and Erlang 2.0, those hosts refuse to open a bundle that has one, so leave FreeBSD out of bundles for them.
 
 ### Library Naming Conventions
 

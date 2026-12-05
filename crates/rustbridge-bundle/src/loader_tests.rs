@@ -65,7 +65,7 @@ fn verify_minisign_signature___shared_vectors___match_expected_result() {
     assert_eq!(wrong, Vec::<&str>::new());
 }
 
-// signed.rbp also has a file and manifest fields that this version does not know
+// signed.rbp also has a file, a platform and manifest fields that this version does not know
 #[test]
 fn extract_library_verified___signed_bundle_from_future_version___succeeds() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/signed.rbp");

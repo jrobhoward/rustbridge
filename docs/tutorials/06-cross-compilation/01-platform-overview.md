@@ -4,7 +4,7 @@ In this section, you'll learn about supported platforms, library naming conventi
 
 ## Supported Platforms
 
-rustbridge supports six platform configurations:
+These are the main platforms that rustbridge supports:
 
 | Platform            | Identifier        | Rust Target                 | Library Name      |
 |---------------------|-------------------|-----------------------------|-------------------|

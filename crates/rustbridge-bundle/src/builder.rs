@@ -375,6 +375,14 @@ impl BundleBuilder {
         // Validate the manifest
         self.manifest.validate()?;
 
+        // Loaders ignore platforms they don't know, but a new bundle should not have any
+        let mut platforms = self.manifest.platforms.keys();
+        if let Some(unknown) = platforms.find(|key| Platform::parse(key).is_none()) {
+            return Err(BundleError::InvalidManifest(format!(
+                "unknown platform: {unknown}"
+            )));
+        }
+
         // Create the ZIP file
         let file = File::create(output_path)?;
         let mut zip = ZipWriter::new(file);

@@ -414,3 +414,16 @@ fn BundleBuilder___add_license_file___nonexistent___returns_error() {
 
     assert!(result.is_err());
 }
+
+#[test]
+fn BundleBuilder___write_unknown_platform___returns_error() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut manifest = Manifest::new("test", "1.0.0");
+    manifest.add_platform(Platform::LinuxX86_64, "lib/libtest.so", "abc123");
+    let info = manifest.platforms["linux-x86_64"].clone();
+    manifest.platforms.insert("future-cpu".to_string(), info);
+
+    let result = BundleBuilder::new(manifest).write(temp_dir.path().join("test.rbp"));
+
+    assert!(result.unwrap_err().to_string().contains("unknown platform"));
+}

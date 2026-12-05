@@ -79,6 +79,7 @@ A `.rbp` bundle is a ZIP archive containing:
 | macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` |
 | Windows x64 | `windows-x86_64` | `{name}.dll` |
 | Windows ARM64 | `windows-aarch64` | `{name}.dll` |
+| FreeBSD x86_64 | `freebsd-x86_64` | `lib{name}.so` |
 
 ### Variants
 

@@ -646,12 +646,6 @@ impl Manifest {
 
         // Validate each platform
         for (key, info) in &self.platforms {
-            if Platform::parse(key).is_none() {
-                return Err(BundleError::InvalidManifest(format!(
-                    "unknown platform: {key}"
-                )));
-            }
-
             // Each platform must have at least one variant
             if info.variants.is_empty() {
                 return Err(BundleError::InvalidManifest(format!(
@@ -816,21 +810,6 @@ mod tests {
     }
 
     #[test]
-    fn Manifest___validate___rejects_unknown_platform() {
-        let mut manifest = Manifest::new("test", "1.0.0");
-        // Manually insert invalid platform key
-        manifest.platforms.insert(
-            "invalid-platform".to_string(),
-            PlatformInfo::new("lib/test.so".to_string(), "sha256:abc123".to_string()),
-        );
-
-        let result = manifest.validate();
-
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("unknown platform"));
-    }
-
-    #[test]
     fn Manifest___validate___rejects_empty_library_path() {
         let mut manifest = Manifest::new("test", "1.0.0");
         let mut variants = HashMap::new();
@@ -990,7 +969,7 @@ mod tests {
         }
 
         assert!(manifest.validate().is_ok());
-        assert_eq!(manifest.supported_platforms().len(), 6);
+        assert_eq!(manifest.supported_platforms().len(), Platform::all().len());
     }
 
     #[test]
