@@ -277,7 +277,7 @@ public class BundleLoaderTests : IDisposable
             .WithSignatureVerification(false)
             .Build();
 
-        var schemaPath = loader.ExtractSchema("messages.h", _tempDir);
+        var schemaPath = loader.ExtractSchema("messages.h", Path.Combine(_tempDir, "schemas"));
 
         Assert.True(File.Exists(schemaPath));
         var content = File.ReadAllText(schemaPath);

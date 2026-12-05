@@ -346,7 +346,7 @@ rustbridge bundle create \
 
 ## Schema Checksum
 
-The `schema_checksum` field contains a combined hash of all schema files, used to verify schema compatibility when combining bundles:
+The `schema_checksum` field contains a combined hash of all schema files, for comparing the schemas of bundles:
 
 ```json
 {
@@ -679,7 +679,7 @@ rustbridge bundle combine \
   linux-only.rbp macos-only.rbp windows-only.rbp
 ```
 
-Schema validation is enforced by default (error if `schema_checksum` differs):
+By default, combining fails if the schema files differ:
 
 ```bash
 # Warn instead of error

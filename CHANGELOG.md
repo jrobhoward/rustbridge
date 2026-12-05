@@ -54,6 +54,10 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: `rustbridge promote`, `bundle slim` and `bundle combine` keep the schemas, license and notices in the manifest, so that applications can find them. `bundle combine` also keeps the SBOM files
+- **Rust**: `rustbridge bundle combine` fails if the bundles have different schemas, as documented. Use `--schema-mismatch warn` to combine them anyway
+- **Rust**: Generated JSON schemas are valid for `usize` fields and types from other files, and `#[serde(default)]` fields are not required
+- **Java/Kotlin**, **C#**, **Python**: Extracting a schema creates the output directory if it does not exist
 - **Rust**: `rustbridge keygen` creates secret keys that only you can read. Keys made before may be readable by other users: run `chmod 600 ~/.rustbridge/signing.key`
 - **Rust**, **Java/Kotlin**, **C#**, **Python**: When a call fails, the error has the plugin's message. Previously the message was the plugin's whole JSON response
 - **Go**: When a plugin panics, the error has the panic message and its code. Previously it was a JSON parse error

@@ -361,6 +361,7 @@ public class BundleLoader implements AutoCloseable {
         }
 
         // Write to output directory
+        Files.createDirectories(outputDir);
         Path outputPath = outputDir.resolve(schemaName);
         Files.write(outputPath, schemaData);
 

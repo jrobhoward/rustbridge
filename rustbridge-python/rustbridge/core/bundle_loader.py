@@ -655,6 +655,7 @@ class BundleLoader:
                 )
 
             # Write to output directory
+            dest_dir.mkdir(parents=True, exist_ok=True)
             output_path = dest_dir / schema_name
             output_path.write_bytes(schema_data)
 

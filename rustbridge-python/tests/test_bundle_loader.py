@@ -308,7 +308,8 @@ class TestBundleLoaderSchemas:
             loader = BundleLoader(verify_signatures=False)
 
             with tempfile.TemporaryDirectory() as dest_dir:
-                result_path = loader.extract_schema(bundle_path, "api.json", dest_dir)
+                new_dir = Path(dest_dir) / "schemas"
+                result_path = loader.extract_schema(bundle_path, "api.json", new_dir)
 
                 assert result_path.exists()
                 assert result_path.name == "api.json"

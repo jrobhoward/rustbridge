@@ -460,6 +460,7 @@ public sealed class BundleLoader : IDisposable
             throw new IOException($"Checksum verification failed for schema {schemaName}");
         }
 
+        Directory.CreateDirectory(outputDir);
         var outputPath = Path.Combine(outputDir, schemaName);
         File.WriteAllBytes(outputPath, schemaData);
 

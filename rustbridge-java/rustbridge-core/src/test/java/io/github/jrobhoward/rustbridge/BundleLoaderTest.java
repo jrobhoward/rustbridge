@@ -305,7 +305,7 @@ class BundleLoaderTest {
                 .verifySignatures(false)
                 .build()) {
 
-            Path schemaPath = loader.extractSchema("messages.h", tempDir);
+            Path schemaPath = loader.extractSchema("messages.h", tempDir.resolve("schemas"));
 
             assertTrue(Files.exists(schemaPath));
             String content = Files.readString(schemaPath);

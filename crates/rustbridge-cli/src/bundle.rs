@@ -231,16 +231,19 @@ pub fn combine(
         loaders.push(loader);
     }
 
+    let schemas = loaders
+        .iter_mut()
+        .map(read_schemas)
+        .collect::<Result<Vec<_>>>()?;
+
     // Get reference manifest from first bundle
     let first_manifest = loaders[0].manifest();
 
-    // Check schema checksums
-    let first_checksum = first_manifest.get_schema_checksum();
-    for (i, loader) in loaders.iter().enumerate().skip(1) {
-        let this_checksum = loader.manifest().get_schema_checksum();
-        if first_checksum != this_checksum {
+    // Check that the schemas are the same
+    for (i, other) in schemas.iter().enumerate().skip(1) {
+        if *other != schemas[0] {
             let msg = format!(
-                "Schema checksum mismatch between {} and {}",
+                "Schema mismatch between {} and {}",
                 bundle_paths[0], bundle_paths[i]
             );
             match schema_mismatch_mode {
@@ -259,10 +262,11 @@ pub fn combine(
     manifest.plugin.license = first_manifest.plugin.license.clone();
     manifest.plugin.repository = first_manifest.plugin.repository.clone();
 
-    // Copy schema checksum from first bundle
-    if let Some(checksum) = first_manifest.get_schema_checksum() {
-        manifest.set_schema_checksum(checksum.to_string());
-    }
+    // The schemas, notices and license come from the first bundle
+    manifest.schema_checksum = first_manifest.schema_checksum.clone();
+    manifest.schemas = first_manifest.schemas.clone();
+    manifest.notices = first_manifest.notices.clone();
+    manifest.license_file = first_manifest.license_file.clone();
 
     let mut builder = BundleBuilder::new(manifest);
 
@@ -373,7 +377,18 @@ pub fn combine(
         if let Some(bi) = entry.source_build_info {
             builder.set_variant_build_info(platform, &entry.variant_name, bi)?;
         }
-        if let Some(sbom) = entry.source_sbom {
+        if let Some(mut sbom) = entry.source_sbom {
+            // SBOMs of different bundles can have the same file name
+            for path in [&mut sbom.cyclonedx, &mut sbom.spdx].into_iter().flatten() {
+                let contents = loaders[entry.bundle_idx].read_file(path)?;
+                let file_name = path.rsplit('/').next().unwrap_or(path);
+                let new_path = format!(
+                    "sbom/{}/{}/{file_name}",
+                    entry.platform_str, entry.variant_name
+                );
+                builder = builder.add_bytes(&new_path, contents);
+                *path = new_path;
+            }
             builder.set_variant_sbom(platform, &entry.variant_name, sbom)?;
         }
         if let Some(sc) = entry.source_schema_checksum {
@@ -434,6 +449,22 @@ pub fn combine(
     Ok(())
 }
 
+/// Read all schema files of a bundle, to compare them with those of another
+///
+/// Line endings are normalized, because Git can check out the same file with
+/// different ones on Windows.
+fn read_schemas(loader: &mut BundleLoader) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut schemas = BTreeMap::new();
+    for file in loader.list_files() {
+        if file.starts_with("schema/") {
+            let mut contents = loader.read_file(&file)?;
+            contents.retain(|byte| *byte != b'\r');
+            schemas.insert(file, contents);
+        }
+    }
+    Ok(schemas)
+}
+
 /// Create a slimmed bundle with a subset of platforms/variants.
 pub fn slim(
     input_path: &str,
@@ -463,9 +494,11 @@ pub fn slim(
     // Preserve source bundle_version (don't downgrade "1.1" to "1.0")
     manifest.bundle_version = source_manifest.bundle_version.clone();
 
-    // Copy schema checksum if present
-    if let Some(checksum) = source_manifest.get_schema_checksum() {
-        manifest.set_schema_checksum(checksum.to_string());
+    manifest.schema_checksum = source_manifest.schema_checksum.clone();
+    manifest.schemas = source_manifest.schemas.clone();
+    manifest.license_file = source_manifest.license_file.clone();
+    if !exclude_docs {
+        manifest.notices = source_manifest.notices.clone();
     }
 
     // Copy top-level build_info if present
@@ -916,6 +949,10 @@ fn load_signing_key(key_path: &str) -> Result<SigningKey> {
     SigningKey::from_minisign(&key_str, Some(password), public_key)
         .map_err(|_| anyhow::anyhow!("Invalid password or corrupted key file"))
 }
+
+#[cfg(test)]
+#[path = "bundle/bundle_tests.rs"]
+mod bundle_tests;
 
 #[cfg(test)]
 mod tests {
