@@ -77,6 +77,8 @@ impl Plugin for EchoPlugin {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 Ok(b"{}".to_vec())
             }
+            // Returns the request bytes as the response
+            "raw" => Ok(request.to_vec()),
             _ => Err(PluginError::UnknownMessageType(type_tag.to_string())),
         }
     }
@@ -235,6 +237,40 @@ fn plugin_call___unknown_type_tag___returns_error() {
 
         result.free();
         plugin_shutdown(handle);
+    }
+}
+
+/// Call the plugin's "raw" handler, and return the response's error code and data
+fn call_raw_handler(response: &[u8]) -> (u32, Vec<u8>) {
+    unsafe {
+        let handle = plugin_init(create_test_plugin(), std::ptr::null(), 0, None);
+        let mut buffer = plugin_call(handle, c"raw".as_ptr(), response.as_ptr(), response.len());
+        let result = (buffer.error_code, buffer.as_slice().to_vec());
+        buffer.free();
+        plugin_shutdown(handle);
+        result
+    }
+}
+
+#[test]
+fn plugin_call___json_response___is_passed_through_unchanged() {
+    let response = r#"{"b": 1.50, "a": 123456789012345678901234567890}"#;
+
+    let (error_code, data) = call_raw_handler(response.as_bytes());
+
+    assert_eq!(error_code, 0);
+    assert_eq!(
+        String::from_utf8(data).unwrap(),
+        format!(r#"{{"status":"success","payload":{response}}}"#)
+    );
+}
+
+#[test]
+fn plugin_call___response_is_not_json___returns_serialization_error() {
+    for response in [&b"{\"a\":"[..], b"{} {}", b"\"\xff\"", b""] {
+        let (error_code, _) = call_raw_handler(response);
+
+        assert_eq!(error_code, 5, "{response:?}");
     }
 }
 

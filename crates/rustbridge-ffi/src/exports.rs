@@ -10,7 +10,9 @@ use dashmap::DashMap;
 use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{LogCallback, LogCallbackManager};
-use rustbridge_transport::ResponseEnvelope;
+use rustbridge_transport::{ResponseEnvelope, ResponseStatus};
+use serde::Serialize;
+use serde_json::value::RawValue;
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
@@ -245,11 +247,8 @@ unsafe fn plugin_call_impl(
     match plugin_handle.call(type_tag_str, request_data) {
         Ok(response_data) => {
             // Wrap in response envelope
-            match ResponseEnvelope::success_raw(&response_data) {
-                Ok(envelope) => match envelope.to_bytes() {
-                    Ok(bytes) => FfiBuffer::from_vec(bytes),
-                    Err(e) => FfiBuffer::error(5, &format!("Serialization error: {}", e)),
-                },
+            match success_envelope(&response_data) {
+                Ok(bytes) => FfiBuffer::from_vec(bytes),
                 Err(e) => FfiBuffer::error(5, &format!("Serialization error: {}", e)),
             }
         }
@@ -265,6 +264,23 @@ unsafe fn plugin_call_impl(
             }
         }
     }
+}
+
+/// Wrap a plugin's response in a [`ResponseEnvelope`]
+///
+/// The response is checked to be valid JSON, then copied as it is. Parsing it
+/// into a value and writing it again would take much longer.
+fn success_envelope(response: &[u8]) -> Result<Vec<u8>, serde_json::Error> {
+    #[derive(Serialize)]
+    struct Envelope<'a> {
+        status: ResponseStatus,
+        payload: &'a RawValue,
+    }
+
+    serde_json::to_vec(&Envelope {
+        status: ResponseStatus::Success,
+        payload: serde_json::from_slice(response)?,
+    })
 }
 
 /// Free a buffer returned by plugin_call

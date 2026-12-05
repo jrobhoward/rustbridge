@@ -130,12 +130,6 @@ impl ResponseEnvelope {
         Ok(Self::success(serde_json::to_value(value)?))
     }
 
-    /// Create a success response from raw bytes (already JSON-encoded)
-    pub fn success_raw(data: &[u8]) -> Result<Self, serde_json::Error> {
-        let payload: serde_json::Value = serde_json::from_slice(data)?;
-        Ok(Self::success(payload))
-    }
-
     /// Create an error response
     pub fn error(code: u32, message: impl Into<String>) -> Self {
         Self {

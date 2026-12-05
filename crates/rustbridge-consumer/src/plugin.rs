@@ -9,8 +9,9 @@ use crate::ffi_bindings::{
 use crate::log_callback::LogSlot;
 use libloading::Library;
 use rustbridge_core::{LifecycleState, LogLevel, PluginError};
-use rustbridge_transport::ResponseEnvelope;
-use serde::{Serialize, de::DeserializeOwned};
+use rustbridge_transport::ResponseStatus;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::value::RawValue;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -322,23 +323,7 @@ impl NativePlugin {
         // SAFETY: success buffer data is valid JSON
         let data = unsafe { buffer.as_slice() };
 
-        // Parse the response envelope
-        let envelope: ResponseEnvelope = serde_json::from_slice(data)
-            .map_err(|e| ConsumerError::InvalidResponse(e.to_string()))?;
-
-        if envelope.is_success() {
-            // Extract payload as JSON string
-            match envelope.payload {
-                Some(payload) => Ok(serde_json::to_string(&payload)?),
-                None => Ok("null".to_string()),
-            }
-        } else {
-            let code = envelope.error_code.unwrap_or(11);
-            let message = envelope.error_message.unwrap_or_default();
-            Err(ConsumerError::CallFailed(PluginError::from_code(
-                code, message,
-            )))
-        }
+        parse_response(data)
     }
 }
 
@@ -371,6 +356,32 @@ fn state_from_u8(code: u8) -> LifecycleState {
     }
 }
 
+/// Get the payload of a response envelope, as JSON
+fn parse_response(data: &[u8]) -> ConsumerResult<String> {
+    // Like `ResponseEnvelope`, but does not parse the payload
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        status: ResponseStatus,
+        #[serde(borrow)]
+        payload: Option<&'a RawValue>,
+        error_code: Option<u32>,
+        error_message: Option<String>,
+    }
+
+    let envelope: Envelope =
+        serde_json::from_slice(data).map_err(|e| ConsumerError::InvalidResponse(e.to_string()))?;
+
+    if envelope.status == ResponseStatus::Success {
+        Ok(envelope.payload.map_or("null", RawValue::get).to_string())
+    } else {
+        let code = envelope.error_code.unwrap_or(11);
+        let message = envelope.error_message.unwrap_or_default();
+        Err(ConsumerError::CallFailed(PluginError::from_code(
+            code, message,
+        )))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(non_snake_case)]
@@ -391,5 +402,31 @@ mod tests {
     fn state_from_u8___invalid_code___returns_failed() {
         assert_eq!(state_from_u8(255), LifecycleState::Failed);
         assert_eq!(state_from_u8(100), LifecycleState::Failed);
+    }
+
+    #[test]
+    fn parse_response___success___returns_payload_unchanged() {
+        let data = br#"{"status":"success","payload":{"b": 1.50, "a": [1, 2]}}"#;
+
+        let payload = parse_response(data).unwrap();
+
+        assert_eq!(payload, r#"{"b": 1.50, "a": [1, 2]}"#);
+    }
+
+    #[test]
+    fn parse_response___no_payload___returns_null() {
+        let payload = parse_response(br#"{"status":"success"}"#).unwrap();
+
+        assert_eq!(payload, "null");
+    }
+
+    #[test]
+    fn parse_response___error___returns_call_failed() {
+        let data = br#"{"status":"error","error_code":6,"error_message":"no such type"}"#;
+
+        let error = parse_response(data).unwrap_err();
+
+        assert!(matches!(error, ConsumerError::CallFailed(_)));
+        assert!(error.to_string().contains("no such type"));
     }
 }
