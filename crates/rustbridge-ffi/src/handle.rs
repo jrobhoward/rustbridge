@@ -1,20 +1,21 @@
 //! Plugin handle management
 
+use crate::exports::BinaryHandlerClaim;
 use dashmap::DashMap;
-use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rustbridge_core::{
     LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
 };
-use rustbridge_logging::LogCallbackManager;
 use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Global handle manager
-static HANDLE_MANAGER: OnceCell<PluginHandleManager> = OnceCell::new();
+static HANDLE_MANAGER: OnceLock<PluginHandleManager> = OnceLock::new();
 
 /// Manages plugin handles
+#[derive(Debug)]
 pub struct PluginHandleManager {
     handles: DashMap<u64, Arc<PluginHandle>>,
     next_id: AtomicU64,
@@ -74,16 +75,25 @@ pub struct PluginHandle {
     request_limiter: Option<Arc<tokio::sync::Semaphore>>,
     /// Counter for requests rejected due to concurrency limit
     rejected_requests: AtomicU64,
+    /// Keeps the shared binary handlers registered while this instance exists
+    _binary_handlers: BinaryHandlerClaim,
+}
+
+impl std::fmt::Debug for PluginHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginHandle")
+            .field("state", &self.state())
+            .finish_non_exhaustive()
+    }
 }
 
 impl PluginHandle {
     /// Create a new plugin handle
+    #[doc(hidden)]
     pub fn new(plugin: Box<dyn Plugin>, config: PluginConfig) -> PluginResult<Self> {
         // Create runtime configuration from plugin config
-        let runtime_config = RuntimeConfig {
-            worker_threads: config.worker_threads,
-            ..Default::default()
-        };
+        let mut runtime_config = RuntimeConfig::default();
+        runtime_config.worker_threads = config.worker_threads;
 
         // Create the async runtime
         let runtime = Arc::new(AsyncRuntime::new(runtime_config)?);
@@ -111,6 +121,7 @@ impl PluginHandle {
             id: RwLock::new(None),
             request_limiter,
             rejected_requests: AtomicU64::new(0),
+            _binary_handlers: BinaryHandlerClaim::new(),
         })
     }
 
@@ -130,6 +141,7 @@ impl PluginHandle {
     }
 
     /// Start the plugin
+    #[doc(hidden)]
     pub fn start(&self) -> PluginResult<()> {
         // Transition to Starting state
         self.context.transition_to(LifecycleState::Starting)?;
@@ -182,7 +194,13 @@ impl PluginHandle {
             .call_sync(self.plugin.handle_request(&self.context, type_tag, request))
     }
 
+    /// Get the shutdown timeout from the plugin's config
+    pub(crate) fn shutdown_timeout_ms(&self) -> u64 {
+        self.context.config.shutdown_timeout_ms
+    }
+
     /// Shutdown the plugin
+    #[doc(hidden)]
     pub fn shutdown(&self, timeout_ms: u64) -> PluginResult<()> {
         let current_state = self.context.state();
 
@@ -231,13 +249,7 @@ impl PluginHandle {
 
     /// Set the log level
     pub fn set_log_level(&self, level: rustbridge_core::LogLevel) {
-        // Update the log callback manager's level
-        LogCallbackManager::global().set_level(level);
-
-        // Reload the tracing subscriber's filter
-        if let Err(e) = rustbridge_logging::ReloadHandle::global().reload_level(level) {
-            tracing::warn!("Failed to reload tracing filter: {}", e);
-        }
+        rustbridge_logging::set_log_level(level);
     }
 
     /// Mark the plugin as failed
@@ -248,6 +260,7 @@ impl PluginHandle {
     ///
     /// After calling this method, the plugin will reject all further requests.
     /// The host should call plugin_shutdown to clean up resources.
+    #[doc(hidden)]
     pub fn mark_failed(&self) {
         tracing::error!("Marking plugin as failed due to panic or unrecoverable error");
         self.context.set_state(LifecycleState::Failed);
@@ -259,9 +272,11 @@ impl PluginHandle {
     }
 }
 
-// Plugin handles are thread-safe
-unsafe impl Send for PluginHandle {}
-unsafe impl Sync for PluginHandle {}
+// Plugin handles are used from any host thread
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<PluginHandle>();
+};
 
 #[cfg(test)]
 #[path = "handle/handle_tests.rs"]

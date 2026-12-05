@@ -33,7 +33,6 @@ class SmallRequestRaw(Structure):
     Total: 76 bytes
     """
 
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -80,7 +79,6 @@ class SmallResponseRaw(Structure):
     Total: 80 bytes
     """
 
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),

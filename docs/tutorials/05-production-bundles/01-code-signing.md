@@ -48,25 +48,30 @@ rustbridge pack --sign-key ~/.rustbridge/signing.key
 
 > **Note**: If your signing key is at `~/.rustbridge/signing.key` (the default location from `rustbridge keygen`), `rustbridge pack` uses it automatically — no `--sign-key` flag needed.
 
-You'll be prompted for the key password.
+You'll be prompted for the key password. In CI, where there is no terminal, put it in the
+`RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead.
 
 ## What Gets Signed?
 
 The bundle now includes signature files:
 
 ```bash
-rustbridge bundle list json-plugin-0.1.0.rbp
+rustbridge bundle list target/bundle/json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-├── manifest.json.minisig              ← Manifest signature
-└── lib/
-    └── linux-x86_64/
-        └── release/
-            ├── libjson_plugin.so
-            └── libjson_plugin.so.minisig   ← Library signature
+Bundle: json-plugin v0.1.0
+Bundle format: v1.0
+
+Platforms:
+  linux-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  manifest.json.minisig
+  lib/linux-x86_64/release/libjson_plugin.so
+  lib/linux-x86_64/release/libjson_plugin.so.minisig
 ```
 
 The manifest also includes the public key:
@@ -80,36 +85,25 @@ The manifest also includes the public key:
 
 ## Verify a Signed Bundle
 
-### Java
+Loaders verify signatures by default, and need your public key (the contents of
+`~/.rustbridge/signing.pub`, without the comment line) to do it. Loading fails if the key is
+missing, or if the bundle was signed with a different one.
+
+To try it, copy the signed bundle to your consumer project first.
+
+### Java and Kotlin
 
 ```java
-// Verification enabled by default - throws if invalid
 var bundleLoader = BundleLoader.builder()
     .bundlePath("json-plugin-0.1.0.rbp")
+    .trustedPublicKey("RWTxxxxxxxx...")
     .build();
 
-// Explicit verification with known public key
-var bundleLoader = BundleLoader.builder()
-    .bundlePath("json-plugin-0.1.0.rbp")
-    .verifySignatures(true)
-    .publicKey("RWTxxxxxxxx...")  // Override embedded key
-    .build();
-
-// Disable verification
+// Disable verification (development only!)
 var bundleLoader = BundleLoader.builder()
     .bundlePath("json-plugin-0.1.0.rbp")
     .verifySignatures(false)
     .build();
-```
-
-### Kotlin
-
-```kotlin
-// Verification enabled by default
-val plugin = BundleLoader.load("json-plugin-0.1.0.rbp")
-
-// Disable verification
-val plugin = BundleLoader.load("json-plugin-0.1.0.rbp", verifySignatures = false)
 ```
 
 ### Python
@@ -117,21 +111,26 @@ val plugin = BundleLoader.load("json-plugin-0.1.0.rbp", verifySignatures = false
 ```python
 from rustbridge import BundleLoader
 
-# Verification enabled by default
-plugin = BundleLoader.load("json-plugin-0.1.0.rbp")
+loader = BundleLoader(trusted_public_key="RWTxxxxxxxx...")
+plugin = loader.load("json-plugin-0.1.0.rbp")
 
-# Disable verification
-plugin = BundleLoader.load("json-plugin-0.1.0.rbp", verify_signatures=False)
+# Disable verification (development only!)
+loader = BundleLoader(verify_signatures=False)
 ```
 
 ### C#
 
 ```csharp
-// Verification enabled by default
-var plugin = BundleLoader.Load("json-plugin-0.1.0.rbp");
+using var bundleLoader = BundleLoader.Create()
+    .WithBundlePath("json-plugin-0.1.0.rbp")
+    .WithTrustedPublicKey("RWTxxxxxxxx...")
+    .Build();
 
 // Disable verification (development only!)
-var plugin = BundleLoader.Load("json-plugin-0.1.0.rbp", verifySignatures: false);
+using var bundleLoader = BundleLoader.Create()
+    .WithBundlePath("json-plugin-0.1.0.rbp")
+    .WithSignatureVerification(false)
+    .Build();
 ```
 
 ## Distributing Your Public Key
@@ -140,10 +139,7 @@ Consumers need your public key to verify bundles. Options:
 
 ### 1. Embedded in Bundle
 
-The public key is stored in `manifest.json`. Consumers either:
-
-- Trust the first bundle they receive
-- Compare `manifest.json`'s key against a public or out-of-band key
+The public key is stored in `manifest.json`. On its own it does not show who made the bundle, because anyone can re-sign a bundle and replace the key. Consumers need to get your key another way, as described below.
 
 ### 2. Out-of-Band Distribution
 
@@ -160,14 +156,8 @@ cat ~/.rustbridge/signing.pub
 
 ### 3. Key Pinning
 
-Once consumers know your public key, they can pin it:
-
-```java
-var bundleLoader = BundleLoader.builder()
-    .bundlePath("json-plugin-0.1.0.rbp")
-    .publicKey("RWTxxxxxxxx...")  // Pinned key
-    .build();
-```
+Once consumers know your public key, they can put it in their code or configuration and pass it
+to the loader as the trusted key, as shown above.
 
 ## Key Management Best Practices
 

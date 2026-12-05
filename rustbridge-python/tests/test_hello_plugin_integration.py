@@ -47,8 +47,11 @@ class TestHelloPluginIntegration:
         self, skip_if_no_plugin: None, hello_plugin_path: Path
     ) -> None:
         with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
-            with pytest.raises(PluginException, match="unknown message type"):
+            with pytest.raises(PluginException) as error:
                 plugin.call("nonexistent_type", "{}")
+
+            assert error.value.error_code == 6
+            assert error.value.message == "unknown message type: nonexistent_type"
 
     def test_call___multiple_calls___all_succeed(
         self, skip_if_no_plugin: None, hello_plugin_path: Path

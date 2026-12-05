@@ -26,7 +26,7 @@ Add `rustbridge-consumer` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ```
@@ -38,11 +38,14 @@ For building against rustbridge source instead of the published crate, see the [
 ### From Bundle (Recommended)
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, ConsumerResult, SignatureCheck};
 
 fn main() -> ConsumerResult<()> {
     // Load plugin from bundle (auto-extracts for current platform)
-    let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+    let plugin = NativePluginLoader::load_bundle(
+        "my-plugin-1.0.0.rbp",
+        SignatureCheck::Skip,  // Development only
+    )?;
 
     let response = plugin.call("echo", r#"{"message": "Hello"}"#)?;
     println!("{response}");
@@ -139,13 +142,11 @@ println!("Length: {}", response.length);
 ```rust
 use rustbridge_consumer::{NativePluginLoader, PluginConfig, LogLevel};
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    worker_threads: Some(4),
-    max_concurrent_ops: Some(100),
-    shutdown_timeout_ms: Some(5000),
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default()
+    .with_log_level(LogLevel::Debug)
+    .with_worker_threads(4)
+    .with_max_concurrent_ops(100)
+    .with_shutdown_timeout_ms(5000);
 
 let plugin = NativePluginLoader::load_with_config(plugin_path, &config, None)?;
 ```
@@ -161,10 +162,7 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
     println!("[{:?}] {}: {}", level, target, message);
 });
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
 let plugin = NativePluginLoader::load_with_config(
     plugin_path,
@@ -230,9 +228,10 @@ if plugin.has_binary_transport() {
     // Call binary transport
     let response_bytes = plugin.call_raw(MSG_ECHO, request_bytes)?;
 
-    // Parse response
-    let result: &EchoResponseRaw = unsafe {
-        &*(response_bytes.as_ptr() as *const EchoResponseRaw)
+    // Parse response (the bytes are not necessarily aligned, so copy the struct out)
+    assert!(response_bytes.len() >= std::mem::size_of::<EchoResponseRaw>());
+    let result = unsafe {
+        std::ptr::read_unaligned(response_bytes.as_ptr().cast::<EchoResponseRaw>())
     };
     println!("Length: {}", result.length);
 }
@@ -342,29 +341,21 @@ if rejected_count > 0 {
 
 ## Signature Verification
 
-For production use, verify bundle signatures:
+For production use, load only bundles signed with a key you trust:
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 
-// Load with signature verification (recommended for production)
-let plugin = NativePluginLoader::load_bundle_with_verification(
+let plugin = NativePluginLoader::load_bundle(
     "my-plugin-1.0.0.rbp",
-    &PluginConfig::default(),
-    None,   // no log callback
-    true,   // verify signatures
-    None,   // use manifest's public key
-)?;
-
-// Or with a specific public key
-let plugin = NativePluginLoader::load_bundle_with_verification(
-    "my-plugin-1.0.0.rbp",
-    &PluginConfig::default(),
-    None,
-    true,
-    Some("RWS..."),  // override public key
+    SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
+
+Get the key from the plugin's publisher, not from the bundle.
+`SignatureCheck::EmbeddedKeyIntegrityOnly` checks against the key stored in the
+bundle, which detects corruption but not tampering. See the
+[trust model](../BUNDLE_FORMAT.md#trust-model).
 
 ## Plugin Lifecycle
 
@@ -430,10 +421,7 @@ struct AddResponse {
 
 fn main() -> ConsumerResult<()> {
     // Configure with logging
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
 
     let log_callback: LogCallbackFn = Arc::new(|level, _target, message| {
         println!("[{:?}] {}", level, message);

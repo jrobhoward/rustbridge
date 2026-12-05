@@ -106,15 +106,22 @@ rustbridge bundle list json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-└── lib/
-    ├── linux-x86_64/
-    │   └── release/
-    │       └── libjson_plugin.so
-    └── linux-aarch64/
-        └── release/
-            └── libjson_plugin.so
+Bundle: json-plugin v0.1.0
+Bundle format: v1.0
+
+Platforms:
+  linux-aarch64:
+    Variants: release
+  linux-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  manifest.json.minisig
+  lib/linux-x86_64/release/libjson_plugin.so
+  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-aarch64/release/libjson_plugin.so
+  lib/linux-aarch64/release/libjson_plugin.so.minisig
 ```
 
 ## Step 5: Build the Java Consumer JAR
@@ -125,7 +132,7 @@ Navigate to your Java consumer project and build a fat JAR with all dependencies
 cd $RUSTBRIDGE_WORKSPACE/json-plugin/consumers/java-ffm
 ```
 
-Add the Shadow plugin to `build.gradle.kts` if not already present:
+Add the Shadow plugin and the `tasks.shadowJar` block to `build.gradle.kts` if not already present:
 
 ```kotlin
 plugins {
@@ -137,6 +144,24 @@ plugins {
 application {
     mainClass.set("com.example.Main")
 }
+
+tasks.shadowJar {
+    // Lets Java 22+ find its own version of the rustbridge classes
+    manifest {
+        attributes("Multi-Release" to "true")
+    }
+}
+```
+
+The Chapter 4 application always opens `json-plugin-0.1.0.rbp` and doesn't check signatures. In `Main.java`, make `main` take the bundle from its first argument, and verify the bundle with your public key, which is the second line of `~/.rustbridge/signing.pub`:
+
+```java
+String bundlePath = args.length > 0 ? args[0] : "json-plugin-0.1.0.rbp";
+
+var bundleLoader = BundleLoader.builder()
+    .bundlePath(bundlePath)
+    .trustedPublicKey("RWS...")  // your public key
+    .build();
 ```
 
 Build the fat JAR:
@@ -145,7 +170,7 @@ Build the fat JAR:
 ./gradlew shadowJar
 ```
 
-The JAR is at `build/libs/json-plugin-java-ffm-0.1.0-all.jar` (the name includes the project name and version).
+The JAR is at `build/libs/json-plugin-java-ffm-1.0.0-all.jar` (the name includes the project name and version).
 
 ## Step 6: Run Locally (x86_64)
 
@@ -155,12 +180,12 @@ Test on your development machine:
 cd $RUSTBRIDGE_WORKSPACE/json-plugin
 
 # Run with the bundle
-java --enable-native-access=ALL-UNNAMED \
-  -jar consumers/java-ffm/build/libs/json-plugin-java-ffm-0.1.0-all.jar \
+java --enable-preview --enable-native-access=ALL-UNNAMED \
+  -jar consumers/java-ffm/build/libs/json-plugin-java-ffm-1.0.0-all.jar \
   json-plugin-0.1.0.rbp
 ```
 
-The `BundleLoader` automatically extracts the correct library for your platform.
+The `BundleLoader` checks the bundle's signatures against your public key, then extracts the correct library for your platform. A bundle signed with a different key fails to load.
 
 ## Step 7: Deploy to Raspberry Pi (ARM64)
 
@@ -168,7 +193,7 @@ Copy the two files to your Raspberry Pi:
 
 ```bash
 scp json-plugin-0.1.0.rbp pi@raspberrypi:~/
-scp consumers/java-ffm/build/libs/json-plugin-java-ffm-0.1.0-all.jar pi@raspberrypi:~/
+scp consumers/java-ffm/build/libs/json-plugin-java-ffm-1.0.0-all.jar pi@raspberrypi:~/
 ```
 
 SSH into the Pi and run:
@@ -176,13 +201,13 @@ SSH into the Pi and run:
 ```bash
 ssh pi@raspberrypi
 cd ~
-java --enable-native-access=ALL-UNNAMED \
-  -jar json-plugin-java-ffm-0.1.0-all.jar json-plugin-0.1.0.rbp
+java --enable-preview --enable-native-access=ALL-UNNAMED \
+  -jar json-plugin-java-ffm-1.0.0-all.jar json-plugin-0.1.0.rbp
 ```
 
 The same JAR and `.rbp` file work on both platforms—the bundle loader extracts the ARM64 library automatically.
 
-> **Tip**: On Java 22+, FFM is stable, so you only need `--enable-native-access=ALL-UNNAMED`.
+> **Tip**: On Java 22+, FFM is stable, so you can leave out `--enable-preview`.
 
 ## Alternative: Using `cross`
 
@@ -221,4 +246,4 @@ and run.
 
 ## What's Next?
 
-Continue to [Chapter 7: Backpressure Queues](../07-backpressure-queues/README.md) to learn how to implement bounded queues with flow control for C# and Python consumers.
+Continue to [Chapter 7: Backpressure Queues](../07-backpressure-queues/README.md) to learn how to implement bounded queues with flow control for C#, Python, and Rust consumers.

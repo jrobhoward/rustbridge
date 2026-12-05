@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Python using ctypes.
 
 ## Prerequisites
 
-- **Python 3.10 or later** - For type hints and modern features
+- **Python 3.11 or later** - For type hints and modern features
   ```bash
-  python --version  # Should be >= 3.10
+  python --version  # Should be >= 3.11
   ```
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 
@@ -188,7 +188,6 @@ from ctypes import Structure, c_uint8, c_uint32, c_char, sizeof
 MSG_ECHO = 1
 
 class EchoRequestRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -197,7 +196,6 @@ class EchoRequestRaw(Structure):
     ]
 
 class EchoResponseRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),

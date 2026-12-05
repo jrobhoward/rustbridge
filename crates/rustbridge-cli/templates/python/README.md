@@ -4,7 +4,7 @@ A minimal Python project template for consuming rustbridge plugins.
 
 ## Prerequisites
 
-- **Python 3.10+**
+- **Python 3.11+**
 - **A rustbridge plugin** - Your `.rbp` bundle file
 
 ## Quick Start

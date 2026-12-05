@@ -126,6 +126,20 @@ func TestCall___UnknownType___ReturnsErrorCode6(t *testing.T) {
 	}
 }
 
+func TestCall___PlainTextError___KeepsCodeAndMessage(t *testing.T) {
+	plugin := loadTestPlugin(t)
+
+	_, err := plugin.Call("\xff", `{}`)
+
+	pe, ok := IsPluginError(err)
+	if !ok {
+		t.Fatalf("expected PluginError, got %T: %v", err, err)
+	}
+	if pe.Code != ErrorCodeConfigError || pe.Message != "Invalid type tag encoding" {
+		t.Errorf("got code %d, message %q", pe.Code, pe.Message)
+	}
+}
+
 func TestCall___AfterClose___ReturnsError(t *testing.T) {
 	plugin := loadTestPlugin(t)
 	plugin.Close()

@@ -6,10 +6,12 @@ use crate::ffi_bindings::{
     PluginGetRejectedCountFn, PluginGetStateFn, PluginSetLogLevelFn, PluginShutdownFn, RbResponse,
     RbResponseFreeFn,
 };
+use crate::log_callback::LogSlot;
 use libloading::Library;
 use rustbridge_core::{LifecycleState, LogLevel, PluginError};
-use rustbridge_transport::ResponseEnvelope;
-use serde::{Serialize, de::DeserializeOwned};
+use rustbridge_transport::ResponseStatus;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::value::RawValue;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -36,6 +38,18 @@ pub struct NativePlugin {
     set_log_level_fn: PluginSetLogLevelFn,
     free_buffer_fn: PluginFreeBufferFn,
     rb_response_free_fn: Option<RbResponseFreeFn>,
+
+    /// The log callback, kept until the plugin has shut down.
+    _log_slot: Option<LogSlot>,
+}
+
+impl std::fmt::Debug for NativePlugin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativePlugin")
+            .field("handle", &self.handle)
+            .field("shutdown", &self.shutdown)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NativePlugin {
@@ -59,6 +73,7 @@ impl NativePlugin {
         set_log_level_fn: PluginSetLogLevelFn,
         free_buffer_fn: PluginFreeBufferFn,
         rb_response_free_fn: Option<RbResponseFreeFn>,
+        log_slot: Option<LogSlot>,
     ) -> Self {
         Self {
             library,
@@ -72,6 +87,7 @@ impl NativePlugin {
             set_log_level_fn,
             free_buffer_fn,
             rb_response_free_fn,
+            _log_slot: log_slot,
         }
     }
 
@@ -195,17 +211,14 @@ impl NativePlugin {
 
         // Extract data before freeing
         let result = if response.is_error() {
-            // SAFETY: error response data is a null-terminated string
             let error_msg = if response.data.is_null() {
                 "Unknown error".to_string()
             } else {
+                // SAFETY: the response is valid until it is freed below
                 let slice = unsafe { response.as_slice() };
                 String::from_utf8_lossy(slice).into_owned()
             };
-            Err(ConsumerError::CallFailed(PluginError::from_code(
-                response.error_code,
-                error_msg,
-            )))
+            Err(call_failed(response.error_code, &error_msg))
         } else {
             // SAFETY: success response data is valid for len bytes
             let data = unsafe { response.as_slice().to_vec() };
@@ -291,39 +304,22 @@ impl NativePlugin {
     /// Process a buffer response from the plugin.
     fn process_buffer(&self, buffer: &FfiBuffer) -> ConsumerResult<String> {
         if buffer.is_error() {
-            // SAFETY: error buffer data is valid
-            let error_msg = if buffer.is_empty() {
-                "Unknown error".to_string()
-            } else {
-                let slice = unsafe { buffer.as_slice() };
-                String::from_utf8_lossy(slice).into_owned()
-            };
-            return Err(ConsumerError::CallFailed(PluginError::from_code(
-                buffer.error_code,
-                error_msg,
-            )));
+            if buffer.is_empty() {
+                return Err(call_failed(buffer.error_code, "Unknown error"));
+            }
+            // SAFETY: the caller frees the buffer after this function returns
+            let data = unsafe { buffer.as_slice() };
+            // Errors from before the handler runs, and panics, are plain text
+            return Err(match parse_response(data) {
+                Err(e @ ConsumerError::CallFailed(_)) => e,
+                _ => call_failed(buffer.error_code, &String::from_utf8_lossy(data)),
+            });
         }
 
         // SAFETY: success buffer data is valid JSON
         let data = unsafe { buffer.as_slice() };
 
-        // Parse the response envelope
-        let envelope: ResponseEnvelope = serde_json::from_slice(data)
-            .map_err(|e| ConsumerError::InvalidResponse(e.to_string()))?;
-
-        if envelope.is_success() {
-            // Extract payload as JSON string
-            match envelope.payload {
-                Some(payload) => Ok(serde_json::to_string(&payload)?),
-                None => Ok("null".to_string()),
-            }
-        } else {
-            let code = envelope.error_code.unwrap_or(11);
-            let message = envelope.error_message.unwrap_or_default();
-            Err(ConsumerError::CallFailed(PluginError::from_code(
-                code, message,
-            )))
-        }
+        parse_response(data)
     }
 }
 
@@ -334,11 +330,11 @@ impl Drop for NativePlugin {
     }
 }
 
-// NativePlugin is Send because it owns all its data and the library is thread-safe.
+// SAFETY: NativePlugin owns all its data and the library is thread-safe.
 // The FFI functions are designed to be called from any thread.
 unsafe impl Send for NativePlugin {}
 
-// NativePlugin is Sync because the FFI calls are thread-safe.
+// SAFETY: The FFI calls are thread-safe.
 // The plugin's internal state uses proper synchronization (Arc<RwLock>, DashMap, etc.)
 // and all function pointers are constant after initialization.
 unsafe impl Sync for NativePlugin {}
@@ -354,6 +350,41 @@ fn state_from_u8(code: u8) -> LifecycleState {
         5 => LifecycleState::Failed,
         _ => LifecycleState::Failed, // Unknown state treated as failed
     }
+}
+
+/// Get the payload of a response envelope, as JSON
+fn parse_response(data: &[u8]) -> ConsumerResult<String> {
+    // Like `ResponseEnvelope`, but does not parse the payload
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        status: ResponseStatus,
+        #[serde(borrow)]
+        payload: Option<&'a RawValue>,
+        error_code: Option<u32>,
+        error_message: Option<String>,
+    }
+
+    let envelope: Envelope =
+        serde_json::from_slice(data).map_err(|e| ConsumerError::InvalidResponse(e.to_string()))?;
+
+    if envelope.status == ResponseStatus::Success {
+        Ok(envelope.payload.map_or("null", RawValue::get).to_string())
+    } else {
+        let code = envelope.error_code.unwrap_or(11);
+        let message = envelope.error_message.unwrap_or_default();
+        Err(call_failed(code, &message))
+    }
+}
+
+/// Create the error for a failed call
+///
+/// Plugins send the whole text of a `PluginError`, which starts with a prefix
+/// for its type. The prefix is removed here, because displaying the new error
+/// adds it again.
+fn call_failed(code: u32, message: &str) -> ConsumerError {
+    let prefix = PluginError::from_code(code, String::new()).to_string();
+    let message = message.strip_prefix(&prefix).unwrap_or(message);
+    ConsumerError::CallFailed(PluginError::from_code(code, message.to_string()))
 }
 
 #[cfg(test)]
@@ -376,5 +407,31 @@ mod tests {
     fn state_from_u8___invalid_code___returns_failed() {
         assert_eq!(state_from_u8(255), LifecycleState::Failed);
         assert_eq!(state_from_u8(100), LifecycleState::Failed);
+    }
+
+    #[test]
+    fn parse_response___success___returns_payload_unchanged() {
+        let data = br#"{"status":"success","payload":{"b": 1.50, "a": [1, 2]}}"#;
+
+        let payload = parse_response(data).unwrap();
+
+        assert_eq!(payload, r#"{"b": 1.50, "a": [1, 2]}"#);
+    }
+
+    #[test]
+    fn parse_response___no_payload___returns_null() {
+        let payload = parse_response(br#"{"status":"success"}"#).unwrap();
+
+        assert_eq!(payload, "null");
+    }
+
+    #[test]
+    fn parse_response___error___returns_call_failed() {
+        let data = br#"{"status":"error","error_code":6,"error_message":"no such type"}"#;
+
+        let error = parse_response(data).unwrap_err();
+
+        assert!(matches!(error, ConsumerError::CallFailed(_)));
+        assert!(error.to_string().contains("no such type"));
     }
 }

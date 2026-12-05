@@ -109,3 +109,17 @@ fn install_panic_hook___can_be_called_multiple_times() {
 
 // Note: Testing that the panic hook actually logs requires integration tests
 // with a mock logging callback, which would be in a separate test file
+
+#[test]
+fn catch_panic_or___successful_function___returns_result() {
+    let result = catch_panic_or(0, 255, || 42);
+
+    assert_eq!(result, 42);
+}
+
+#[test]
+fn catch_panic_or___panicking_function___returns_fallback() {
+    let result = catch_panic_or(0, 255, || panic!("test panic"));
+
+    assert_eq!(result, 255);
+}

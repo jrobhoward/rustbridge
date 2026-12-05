@@ -1,8 +1,6 @@
 package io.github.jrobhoward.rustbridge;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -32,8 +30,7 @@ import java.util.zip.ZipFile;
  * // Load with signature verification
  * BundleLoader loader = BundleLoader.builder()
  *     .bundlePath("my-plugin-1.0.0.rbp")
- *     .verifySignatures(true)
- *     .publicKey("RWS...") // Optional: override manifest key
+ *     .trustedPublicKey("RWS...")
  *     .build();
  *
  * Path libPath = loader.extractLibrary();
@@ -48,14 +45,16 @@ import java.util.zip.ZipFile;
 public class BundleLoader implements AutoCloseable {
     private final Path bundlePath;
     private final boolean verifySignatures;
-    private final String publicKeyOverride;
+    private final String trustedPublicKey;
+    private final boolean embeddedKeyIntegrityOnly;
     private final ZipFile zipFile;
     private final BundleManifest manifest;
 
     private BundleLoader(Builder builder) throws IOException {
         this.bundlePath = builder.bundlePath;
         this.verifySignatures = builder.verifySignatures;
-        this.publicKeyOverride = builder.publicKeyOverride;
+        this.trustedPublicKey = builder.trustedPublicKey;
+        this.embeddedKeyIntegrityOnly = builder.embeddedKeyIntegrityOnly;
         this.zipFile = new ZipFile(bundlePath.toFile());
 
         try {
@@ -101,8 +100,8 @@ public class BundleLoader implements AutoCloseable {
      * Extract the library for the current platform to a unique temporary directory.
      *
      * <p>The library is extracted to a unique subdirectory under the system temp directory,
-     * ensuring no conflicts with other extractions. The caller is responsible for cleaning
-     * up the temporary directory when done.
+     * ensuring no conflicts with other extractions. It is deleted when the program exits,
+     * except on Windows if the library is still loaded.
      *
      * <p>Uses the default variant (typically "release").
      *
@@ -114,9 +113,12 @@ public class BundleLoader implements AutoCloseable {
         // Create unique temp directory under system temp path
         Path tempBase = Paths.get(System.getProperty("java.io.tmpdir"));
         Path tempDir = Files.createTempDirectory(tempBase, "rustbridge-");
+        tempDir.toFile().deleteOnExit();
         String platform = detectPlatform();
         String variant = getDefaultVariant(platform);
-        return extractLibraryInternal(platform, variant, tempDir, false);
+        Path library = extractLibraryInternal(platform, variant, tempDir, false);
+        library.toFile().deleteOnExit();
+        return library;
     }
 
     /**
@@ -362,6 +364,7 @@ public class BundleLoader implements AutoCloseable {
         }
 
         // Write to output directory
+        Files.createDirectories(outputDir);
         Path outputPath = outputDir.resolve(schemaName);
         Files.write(outputPath, schemaData);
 
@@ -425,18 +428,29 @@ public class BundleLoader implements AutoCloseable {
     }
 
     /**
+     * Get the public key that signatures must match.
+     */
+    private String verificationKey() throws IOException {
+        if (trustedPublicKey != null) {
+            return trustedPublicKey;
+        }
+        if (!embeddedKeyIntegrityOnly) {
+            throw new IOException(
+                    "No trusted public key to verify the bundle's signatures with. Set one with " +
+                            "trustedPublicKey(), or turn verification off with verifySignatures(false)."
+            );
+        }
+        if (manifest.publicKey == null) {
+            throw new IOException("The bundle does not contain a public key");
+        }
+        return manifest.publicKey;
+    }
+
+    /**
      * Verify the manifest signature.
      */
     private void verifyManifestSignature() throws IOException {
-        String publicKey = publicKeyOverride != null ?
-                publicKeyOverride : manifest.publicKey;
-
-        if (publicKey == null) {
-            throw new IOException(
-                    "Signature verification enabled but no public key available. " +
-                            "Bundle must include public_key in manifest, or provide via publicKey() builder method."
-            );
-        }
+        String publicKey = verificationKey();
 
         // Read manifest data
         ZipEntry manifestEntry = zipFile.getEntry("manifest.json");
@@ -467,12 +481,7 @@ public class BundleLoader implements AutoCloseable {
      */
     private void verifyLibrarySignature(String libraryPath, byte[] libraryData)
             throws IOException, SignatureException {
-        String publicKey = publicKeyOverride != null ?
-                publicKeyOverride : manifest.publicKey;
-
-        if (publicKey == null) {
-            throw new IOException("No public key available for signature verification");
-        }
+        String publicKey = verificationKey();
 
         // Read signature
         String sigPath = libraryPath + ".minisig";
@@ -566,7 +575,8 @@ public class BundleLoader implements AutoCloseable {
     public static class Builder {
         private Path bundlePath;
         private boolean verifySignatures = true; // Secure by default
-        private String publicKeyOverride;
+        private String trustedPublicKey;
+        private boolean embeddedKeyIntegrityOnly;
 
         /**
          * Set the path to the bundle file.
@@ -587,7 +597,7 @@ public class BundleLoader implements AutoCloseable {
         /**
          * Enable or disable signature verification.
          *
-         * <p>Default: true (verification enabled)
+         * <p>Default: true (verification enabled), which needs a {@link #trustedPublicKey}
          *
          * <p><strong>WARNING:</strong> Disabling signature verification means
          * the bundle can contain malicious code. Only disable for development/testing.
@@ -598,15 +608,26 @@ public class BundleLoader implements AutoCloseable {
         }
 
         /**
-         * Override the public key from the manifest.
+         * Set the public key that the bundle's signatures must match.
          *
-         * <p>This allows you to provide a trusted public key instead of using
-         * the key embedded in the manifest. Useful for defense-in-depth.
+         * <p>Required unless signature verification is turned off. Get the key from the
+         * plugin's author, not from the bundle.
          *
          * @param publicKey minisign public key in base64 format (e.g., "RWS...")
          */
-        public @NotNull Builder publicKey(@Nullable String publicKey) {
-            this.publicKeyOverride = publicKey;
+        public @NotNull Builder trustedPublicKey(@Nullable String publicKey) {
+            this.trustedPublicKey = publicKey;
+            return this;
+        }
+
+        /**
+         * Without a trusted public key, verify signatures against the key inside the bundle.
+         *
+         * <p><strong>WARNING:</strong> This detects corruption, but not tampering: anyone can
+         * change a bundle and sign it again with their own key.
+         */
+        public @NotNull Builder embeddedKeyIntegrityOnly(boolean integrityOnly) {
+            this.embeddedKeyIntegrityOnly = integrityOnly;
             return this;
         }
 

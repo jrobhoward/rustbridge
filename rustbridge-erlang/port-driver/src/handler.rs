@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use rustbridge_consumer::{LogCallbackFn, NativePluginLoader};
+use rustbridge_consumer::{LogCallbackFn, NativePluginLoader, SignatureCheck};
 use rustbridge_core::{LogLevel, PluginConfig};
 
 use crate::error::PortError;
@@ -42,8 +42,16 @@ impl Handler {
                 path,
                 config,
                 verify_signatures,
-                public_key,
-            } => self.handle_load_bundle(id, &path, config, verify_signatures, public_key),
+                trusted_public_key,
+                embedded_key_integrity_only,
+            } => {
+                let check = signature_check(
+                    verify_signatures.unwrap_or(true),
+                    trusted_public_key.as_deref(),
+                    embedded_key_integrity_only,
+                )?;
+                self.handle_load_bundle(id, &path, config, check)
+            }
             Command::Call {
                 id,
                 type_tag,
@@ -85,8 +93,7 @@ impl Handler {
         id: u64,
         path: &str,
         config_value: Option<serde_json::Value>,
-        verify_signatures: Option<bool>,
-        public_key: Option<String>,
+        check: SignatureCheck<'_>,
     ) -> Result<Response, PortError> {
         if self.plugin.is_some() {
             return Err(PortError::PluginAlreadyLoaded);
@@ -94,20 +101,9 @@ impl Handler {
 
         let config = parse_config(config_value)?;
         let log_callback = self.make_log_callback();
-        let verify = verify_signatures.unwrap_or(false);
 
-        let plugin = if verify {
-            NativePluginLoader::load_bundle_with_verification(
-                path,
-                &config,
-                Some(log_callback),
-                true,
-                public_key.as_deref(),
-            )?
-        } else {
-            NativePluginLoader::load_bundle_with_config(path, &config, Some(log_callback))?
-        };
-
+        let plugin =
+            NativePluginLoader::load_bundle_with_config(path, &config, Some(log_callback), check)?;
         self.plugin = Some(plugin);
 
         Ok(Response::ok(id, serde_json::json!(true)))
@@ -185,6 +181,20 @@ impl Handler {
             // Ignore send errors (receiver dropped means we're shutting down)
             let _ = tx.send(log_msg);
         })
+    }
+}
+
+/// Decide how to check a bundle's signatures.
+fn signature_check(
+    verify_signatures: bool,
+    trusted_public_key: Option<&str>,
+    embedded_key_integrity_only: bool,
+) -> Result<SignatureCheck<'_>, PortError> {
+    match trusted_public_key {
+        _ if !verify_signatures => Ok(SignatureCheck::Skip),
+        Some(key) => Ok(SignatureCheck::TrustedKey(key)),
+        None if embedded_key_integrity_only => Ok(SignatureCheck::EmbeddedKeyIntegrityOnly),
+        None => Err(PortError::NoTrustedKey),
     }
 }
 
@@ -269,6 +279,41 @@ mod tests {
         let resp = handler.dispatch(cmd);
 
         assert_eq!(resp.status, "error");
+    }
+
+    #[test]
+    fn dispatch___load_bundle_without_trusted_key___returns_no_trusted_key() {
+        let mut handler = make_handler();
+        let cmd = serde_json::from_value(serde_json::json!({
+            "type": "load_bundle", "id": 1, "path": "/nonexistent/plugin.rbp"
+        }))
+        .unwrap();
+
+        let resp = handler.dispatch(cmd);
+
+        assert_eq!(resp.status, "error");
+        assert_eq!(resp.error_code, Some(204));
+    }
+
+    #[test]
+    fn signature_check___verification_off___skips() {
+        let check = signature_check(false, Some("key"), true).unwrap();
+
+        assert!(matches!(check, SignatureCheck::Skip));
+    }
+
+    #[test]
+    fn signature_check___trusted_key_and_integrity_only___uses_trusted_key() {
+        let check = signature_check(true, Some("key"), true).unwrap();
+
+        assert!(matches!(check, SignatureCheck::TrustedKey("key")));
+    }
+
+    #[test]
+    fn signature_check___integrity_only___uses_embedded_key() {
+        let check = signature_check(true, None, true).unwrap();
+
+        assert!(matches!(check, SignatureCheck::EmbeddedKeyIntegrityOnly));
     }
 
     #[test]

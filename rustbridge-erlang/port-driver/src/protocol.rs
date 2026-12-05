@@ -28,7 +28,9 @@ pub enum Command {
         #[serde(default)]
         verify_signatures: Option<bool>,
         #[serde(default)]
-        public_key: Option<String>,
+        trusted_public_key: Option<String>,
+        #[serde(default)]
+        embedded_key_integrity_only: bool,
     },
 
     /// Make a JSON transport call.

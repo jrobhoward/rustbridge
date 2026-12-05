@@ -7,8 +7,7 @@
  *
  * Memory Ownership:
  * - Borrowed types (RbString, RbBytes): Caller owns the memory
- * - Owned types (RbStringOwned, RbBytesOwned): Rust owns the memory
- * - For owned types, call the corresponding free function
+ * - Responses (RbResponse): Rust owns the memory, free with rb_response_free()
  *
  * Copyright (c) 2024 rustbridge contributors
  * Licensed under MIT OR Apache-2.0
@@ -36,15 +35,15 @@ extern "C" {
  * The string data must remain valid for the duration of the FFI call.
  *
  * Invariants:
- * - If data is non-null, it must point to valid UTF-8 bytes
- * - If data is non-null, it must be null-terminated
- * - len is the byte length, NOT including the null terminator
+ * - If data is non-null, it must point to len bytes of UTF-8
+ * - The data is not necessarily null-terminated: use len to find its end
+ * - len is the byte length, NOT including any null terminator
  * - len=0 and data=NULL indicates "not present" (None)
  * - len=0 and data!=NULL indicates empty string ""
  */
 typedef struct {
-    uint32_t len;           /* Length in bytes (excluding null terminator) */
-    const uint8_t* data;    /* Pointer to null-terminated UTF-8 data */
+    uint32_t len;           /* Length in bytes (excluding any null terminator) */
+    const uint8_t* data;    /* Pointer to UTF-8 data */
 } RbString;
 
 /**
@@ -90,46 +89,6 @@ typedef struct {
 #define RB_BYTES_IS_PRESENT(b) ((b).data != NULL)
 
 /* ============================================================================
- * Owned Types (Rust-owned memory, must be freed)
- * ============================================================================ */
-
-/**
- * FFI-safe owned string
- *
- * Unlike RbString, this type owns its memory and must be freed
- * by calling rb_string_free(). This is used for strings returned
- * from Rust to the host.
- *
- * Memory ownership:
- * - Memory is allocated by Rust
- * - Must be freed by calling rb_string_free()
- * - Do NOT free with host language's free()
- */
-typedef struct {
-    uint32_t len;           /* Length in bytes (excluding null terminator) */
-    uint8_t* data;          /* Pointer to null-terminated UTF-8 data (Rust-owned) */
-    uint32_t capacity;      /* Allocation capacity (for proper deallocation) */
-} RbStringOwned;
-
-/**
- * FFI-safe owned byte buffer
- *
- * Unlike RbBytes, this type owns its memory and must be freed
- * by calling rb_bytes_free(). This is used for binary data returned
- * from Rust to the host.
- *
- * Memory ownership:
- * - Memory is allocated by Rust
- * - Must be freed by calling rb_bytes_free()
- * - Do NOT free with host language's free()
- */
-typedef struct {
-    uint32_t len;           /* Length in bytes */
-    uint8_t* data;          /* Pointer to binary data (Rust-owned) */
-    uint32_t capacity;      /* Allocation capacity (for proper deallocation) */
-} RbBytesOwned;
-
-/* ============================================================================
  * Response Buffer for Binary Transport
  * ============================================================================ */
 
@@ -137,7 +96,8 @@ typedef struct {
  * FFI buffer for binary transport responses
  *
  * Similar to FfiBuffer but designed specifically for binary struct responses.
- * The response data is a raw C struct that can be cast directly by the host.
+ * The response data holds the bytes of a C struct. It is not necessarily aligned
+ * for that struct, so copy the bytes out (e.g. with memcpy) instead of casting.
  *
  * Usage:
  * - error_code == 0: Success, data points to response struct
@@ -238,10 +198,16 @@ typedef void* RbPluginHandle;
  * Callback function for receiving log messages from the plugin
  *
  * @param level     Log level (RbLogLevel)
- * @param message   Null-terminated log message
- * @param len       Length of message (excluding null terminator)
+ * @param target    Null-terminated log target (module path)
+ * @param message   UTF-8 log message, not null-terminated
+ * @param len       Length of message in bytes
  */
-typedef void (*RbLogCallback)(uint8_t level, const char* message, size_t len);
+typedef void (*RbLogCallback)(
+    uint8_t level,
+    const char* target,
+    const uint8_t* message,
+    size_t len
+);
 
 /* ============================================================================
  * Function Declarations

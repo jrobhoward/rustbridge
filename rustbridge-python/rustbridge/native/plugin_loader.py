@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import platform
 import sys
+from ctypes import string_at
 from pathlib import Path
 from typing import Callable
 
@@ -171,7 +172,7 @@ class NativePluginLoader:
         """Get the platform-specific library filename."""
         system = platform.system()
 
-        if system == "Linux":
+        if system in ("Linux", "FreeBSD"):
             return f"lib{library_name}.so"
         elif system == "Darwin":
             return f"lib{library_name}.dylib"
@@ -185,12 +186,12 @@ class NativePluginLoader:
         """Create a ctypes-compatible log callback wrapper."""
 
         def wrapper(
-            level: int, target: bytes | None, message: bytes | None, message_len: int
+            level: int, target: bytes | None, message: int | None, message_len: int
         ) -> None:
             try:
                 log_level = LogLevel.from_code(level)
                 target_str = target.decode("utf-8") if target else ""
-                message_str = message[:message_len].decode("utf-8") if message else ""
+                message_str = string_at(message, message_len).decode("utf-8") if message else ""
                 callback(log_level, target_str, message_str)
             except Exception as e:
                 # Don't let exceptions propagate back to native code

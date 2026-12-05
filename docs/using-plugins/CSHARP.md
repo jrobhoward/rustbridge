@@ -16,8 +16,8 @@ This guide walks you through using rustbridge plugins from C# using P/Invoke.
 
 ```xml
 <ItemGroup>
-    <PackageReference Include="RustBridge.Core" Version="1.0.2" />
-    <PackageReference Include="RustBridge.Native" Version="1.0.2" />
+    <PackageReference Include="RustBridge.Core" Version="2.0.0" />
+    <PackageReference Include="RustBridge.Native" Version="2.0.0" />
 </ItemGroup>
 ```
 
@@ -43,7 +43,7 @@ using RustBridge.Native;
 // Load bundle and extract library for current platform
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("my-plugin-1.0.0.rbp")
-    .WithSignatureVerification(false)  // Set true for production
+    .WithSignatureVerification(false)  // Development only
     .Build();
 
 string libraryPath = bundleLoader.ExtractLibrary();
@@ -352,14 +352,7 @@ class Program
 
 ## Performance Notes
 
-C# achieves the lowest latency among all supported languages:
-
-| Transport | Latency (Linux) | Latency (Windows) |
-|-----------|-----------------|-------------------|
-| Binary | 268 ns | 326 ns |
-| JSON | 2.29 μs | 2.55 μs |
-
-Binary transport is **8.5x faster** than JSON on Linux.
+C# achieves the lowest latency among all supported languages. On Linux, a binary call takes about 250 ns and a JSON call about 1.6 μs, so binary transport is **6.4x faster**. See [BENCHMARK_RESULTS.md](../BENCHMARK_RESULTS.md) for other platforms.
 
 ## Related Documentation
 

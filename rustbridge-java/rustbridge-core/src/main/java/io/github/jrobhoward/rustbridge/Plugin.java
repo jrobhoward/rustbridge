@@ -1,6 +1,7 @@
 package io.github.jrobhoward.rustbridge;
 
 import org.jetbrains.annotations.NotNull;
+import tools.jackson.core.JacksonException;
 
 /**
  * Base interface for rustbridge plugins.
@@ -42,7 +43,20 @@ public interface Plugin extends AutoCloseable {
      * @throws PluginException if the call fails
      */
     @NotNull
-    <T, R> R call(@NotNull String typeTag, @NotNull T request, @NotNull Class<R> responseType) throws PluginException;
+    default <T, R> R call(@NotNull String typeTag, @NotNull T request, @NotNull Class<R> responseType) throws PluginException {
+        String requestJson;
+        try {
+            requestJson = JsonMapper.getInstance().writeValueAsString(request);
+        } catch (JacksonException e) {
+            throw new RuntimeException("Failed to serialize request", e);
+        }
+        String responseJson = call(typeTag, requestJson);
+        try {
+            return JsonMapper.getInstance().readValue(responseJson, responseType);
+        } catch (JacksonException e) {
+            throw new RuntimeException("Failed to deserialize response", e);
+        }
+    }
 
     /**
      * Set the log level for the plugin.

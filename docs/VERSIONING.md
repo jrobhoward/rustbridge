@@ -6,12 +6,12 @@ rustbridge is a monorepo with six language ecosystems. Each ecosystem is version
 
 | Ecosystem | Version | Registry | Package(s) |
 |-----------|---------|----------|------------|
-| Rust | 2.0.0 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
-| Java/Kotlin | 1.0.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
-| C# | 1.0.2 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
-| Python | 1.0.1 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
-| Erlang | 1.0.0 | hex.pm | `rustbridge` |
-| Go | 0.10.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge-go) | `github.com/jrobhoward/rustbridge-go` (git-tagged) |
+| Rust | 3.0.0 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
+| Java/Kotlin | 2.0.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
+| C# | 2.0.0 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
+| Python | 2.0.0 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
+| Erlang | 2.0.0 | not published ([why](#erlang)) | `rustbridge` |
+| Go | 0.11.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge/rustbridge-go) | `github.com/jrobhoward/rustbridge/rustbridge-go` (git-tagged) |
 
 ## Why Independent Versioning?
 
@@ -29,7 +29,7 @@ All 12 Rust workspace crates share a single version declared in the root `Cargo.
 
 ```toml
 [workspace.package]
-version = "1.0.1"
+version = "X.Y.Z"
 ```
 
 Individual crates inherit this via `version.workspace = true`. When any Rust crate changes, all are published together at the same version. This is enforced by the Cargo workspace — you cannot publish workspace members at different versions.
@@ -40,7 +40,7 @@ All Java/Kotlin modules share a version declared in `rustbridge-java/build.gradl
 
 ```kotlin
 allprojects {
-    version = "1.0.0"
+    version = "X.Y.Z"
 }
 ```
 
@@ -61,9 +61,25 @@ Single package with version in `rustbridge-python/pyproject.toml`.
 
 Version in `rustbridge-erlang/src/rustbridge.app.src`.
 
+The package is not published to Hex, because there has been little demand. It has to be used [from a checkout of this repository](./INSTALL.md#erlang). Publishing it would need two changes, because the port driver is built from source on the user's machine:
+
+- Include `port-driver/` in the Hex package.
+- Make the port driver depend on the published Rust crates instead of their paths in this repository, and publish those crates first.
+
+If you would use a Hex package, please [open an issue](https://github.com/jrobhoward/rustbridge/issues).
+
 ### Go
 
 Version is determined by git tags (e.g., `rustbridge-go/v0.10.0`). No version in `go.mod`.
+
+## Support Policy
+
+- Only the latest release of each package gets fixes, including security fixes.
+- Raising the minimum Rust version, or dropping a host runtime that its vendor no longer supports (.NET, Python, Java, Go or OTP), is a minor release, not a major one.
+
+## Dependencies in the Public Rust API
+
+A dependency whose types appear in the public API can force a major version. Only these may: `serde`, `serde_json`, `tokio`, `tracing` and `async_trait`. All other dependencies are internal, and can be updated to a new major version in any release.
 
 ## CLI Template Versions
 
@@ -71,7 +87,7 @@ The `rustbridge new` CLI scaffolds consumer projects with package references. Te
 
 | Template | File | Version field |
 |----------|------|---------------|
-| Rust plugin | `rust/Cargo.toml.tmpl` | `rustbridge = "2.0"` (semver-compatible range) |
+| Rust plugin | `rust/Cargo.toml.tmpl` | `rustbridge = "3.0"` (semver-compatible range) |
 | Java FFM | `java-ffm/build.gradle.kts` | `rustbridge-core:X.Y.Z`, `rustbridge-ffm:X.Y.Z` |
 | Kotlin | `kotlin/build.gradle.kts` | `rustbridge-core:X.Y.Z`, `rustbridge-ffm:X.Y.Z`, `rustbridge-kotlin:X.Y.Z` |
 | C# | `csharp/Consumer.csproj.tmpl` | `RustBridge.Core` Version, `RustBridge.Native` Version |
@@ -118,21 +134,16 @@ The project maintains a single [CHANGELOG.md](../CHANGELOG.md) for all ecosystem
 
 ## Release Process
 
+Before publishing anything, run `./scripts/tutorial-env.sh`. It checks that a new project works in each language with the packages about to be released.
+
 ### Rust Crates
 
 ```bash
 # 1. Update version in root Cargo.toml [workspace.package]
-# 2. cargo publish for each crate in dependency order:
-cargo publish -p rustbridge-core
-cargo publish -p rustbridge-transport
-cargo publish -p rustbridge-macros
-cargo publish -p rustbridge-logging
-cargo publish -p rustbridge-runtime
-cargo publish -p rustbridge-ffi
-cargo publish -p rustbridge-bundle
-cargo publish -p rustbridge-consumer
-cargo publish -p rustbridge
-cargo publish -p rustbridge-cli
+#    and the matching versions in [workspace.dependencies]
+# 2. Add the release header to CHANGELOG.md, and merge to main
+# 3. Run all checks, then publish (--check only runs the checks):
+./scripts/publish.sh
 ```
 
 ### Java/Kotlin
@@ -158,7 +169,7 @@ dotnet nuget push RustBridge.Native/bin/Release/RustBridge.Native.X.Y.Z.nupkg --
 ```bash
 cd rustbridge-python
 source .venv/bin/activate
-# Update version in pyproject.toml
+# Update version in pyproject.toml, and __version__ in rustbridge/__init__.py
 python -m build
 python -m twine upload dist/rustbridge-X.Y.Z*
 ```

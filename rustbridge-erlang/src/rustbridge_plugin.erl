@@ -8,7 +8,6 @@
     start_link/2,
     start_link/3,
     start_link/4,
-    start_link_bundle/2,
     start_link_bundle/3,
     start_link_bundle/4,
     call/3,
@@ -55,18 +54,21 @@ start_link(Name, Path, Config, Opts) ->
     gen_server:start_link({local, Name}, ?MODULE, {path, Path, Config, Opts}, []).
 
 %% @doc Start a plugin from a .rbp bundle.
--spec start_link_bundle(string() | binary(), #plugin_config{} | map()) ->
+%%
+%% Options:
+%% - trusted_public_key: the minisign public key that the bundle's signatures must match.
+%%   Required unless verify_signatures is false. Get it from the plugin's author, not from
+%%   the bundle.
+%% - verify_signatures: set to false to load a bundle without verifying it (default: true).
+%% - embedded_key_integrity_only: set to true to verify against the key inside the bundle when
+%%   there is no trusted_public_key. This detects corruption, but not tampering.
+%% - log_handler: a function that receives log entries.
+-spec start_link_bundle(string() | binary(), #plugin_config{} | map(), map()) ->
     {ok, pid()} | {error, term()}.
-start_link_bundle(BundlePath, Config) ->
-    gen_server:start_link(?MODULE, {bundle, BundlePath, Config, #{}}, []).
+start_link_bundle(BundlePath, Config, Opts) when not is_atom(BundlePath) ->
+    gen_server:start_link(?MODULE, {bundle, BundlePath, Config, Opts}, []).
 
-%% @doc Start a named plugin from a .rbp bundle.
--spec start_link_bundle(atom(), string() | binary(), #plugin_config{} | map()) ->
-    {ok, pid()} | {error, term()}.
-start_link_bundle(Name, BundlePath, Config) ->
-    gen_server:start_link({local, Name}, ?MODULE, {bundle, BundlePath, Config, #{}}, []).
-
-%% @doc Start a named plugin from a .rbp bundle with options.
+%% @doc Start a named plugin from a .rbp bundle. Takes the same options as start_link_bundle/3.
 -spec start_link_bundle(atom(), string() | binary(), #plugin_config{} | map(), map()) ->
     {ok, pid()} | {error, term()}.
 start_link_bundle(Name, BundlePath, Config, Opts) ->
@@ -149,7 +151,9 @@ init({path, Path, Config, Opts}) ->
 init({bundle, BundlePath, Config, Opts}) ->
     LogHandler = maps:get(log_handler, Opts, undefined),
     ConfigMap = to_config_map(Config),
-    BundleOpts = maps:with([verify_signatures, public_key], Opts),
+    BundleOpts = maps:with(
+        [verify_signatures, trusted_public_key, embedded_key_integrity_only], Opts
+    ),
     Port = open_driver_port(),
     State = #state{port = Port, log_handler = LogHandler},
     case
@@ -236,8 +240,12 @@ terminate(_Reason, #state{port = Port, next_id = NextId}) ->
     catch
         _:_ -> ok
     end,
-    catch port_close(Port),
-    ok.
+    try
+        port_close(Port),
+        ok
+    catch
+        _:_ -> ok
+    end.
 
 %% ---------------------------------------------------------------------------
 %% Internal helpers

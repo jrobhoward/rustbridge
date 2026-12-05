@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import json
+import sys
+import threading
 from ctypes import Structure, addressof, c_void_p, memmove, sizeof
 from typing import Any, Callable, TypeVar
 
@@ -22,6 +24,12 @@ TResponse = TypeVar("TResponse", bound=Structure)
 # Type alias for log callback
 LogCallbackFn = Callable[[LogLevel, str, str], None]
 
+# Whether closing a plugin unloads its library. Only Windows needs it, to delete the
+# library's temporary copy: elsewhere a loaded file can be deleted, and glibc keeps a
+# Rust library loaded anyway. Counting the calls in the library, so that it is not
+# unloaded under one, adds about 1 us to each call, so it is done only where needed
+_UNLOADS_LIBRARY = sys.platform == "win32"
+
 
 class NativePlugin:
     """
@@ -30,7 +38,9 @@ class NativePlugin:
     This implementation uses Python's ctypes to call native plugin functions directly.
 
     Thread Safety: This class delegates to the Rust plugin implementation which is
-    thread-safe (Send + Sync), allowing concurrent execution.
+    thread-safe (Send + Sync), allowing concurrent execution. Closing the plugin while
+    other threads are in calls refuses new calls. On Windows, it unloads the library
+    once those calls have returned.
 
     Example:
         with NativePluginLoader.load("libmyplugin.so") as plugin:
@@ -61,6 +71,12 @@ class NativePlugin:
         self._log_callback = log_callback
         self._callback_ref = _callback_ref
         self._disposed = False
+        # Calls that may be running code in the library. It is unloaded only when there
+        # are none, so a call on another thread can finish after the plugin is closed
+        self._unloads_library = _UNLOADS_LIBRARY
+        self._lock = threading.Lock()
+        self._active_calls = 0
+        self._unload_pending = False
 
     @property
     def state(self) -> LifecycleState:
@@ -73,10 +89,12 @@ class NativePlugin:
         Raises:
             PluginException: If the handle is invalid.
         """
-        if self._disposed:
+        if not self._enter_library():
             return LifecycleState.STOPPED
-
-        state_code = self._library.plugin_get_state(self._handle)
+        try:
+            state_code = self._library.plugin_get_state(self._handle)
+        finally:
+            self._leave_library()
         if state_code == 255:
             raise PluginException("Invalid plugin handle")
         return LifecycleState.from_code(state_code)
@@ -89,8 +107,12 @@ class NativePlugin:
         Returns:
             Number of rejected requests.
         """
-        self._throw_if_disposed()
-        return self._library.plugin_get_rejected_count(self._handle)
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
+            return self._library.plugin_get_rejected_count(self._handle)
+        finally:
+            self._leave_library()
 
     def call(self, type_tag: str, request: str) -> str:
         """
@@ -106,15 +128,17 @@ class NativePlugin:
         Raises:
             PluginException: If the call fails or plugin is disposed.
         """
-        self._throw_if_disposed()
-
         request_bytes = request.encode("utf-8")
-        buffer = self._library.plugin_call(self._handle, type_tag, request_bytes)
-
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
         try:
-            return self._parse_result_buffer(buffer)
+            buffer = self._library.plugin_call(self._handle, type_tag, request_bytes)
+            try:
+                return self._parse_result_buffer(buffer)
+            finally:
+                self._library.plugin_free_buffer(buffer)
         finally:
-            self._library.plugin_free_buffer(buffer)
+            self._leave_library()
 
     def call_typed(
         self, type_tag: str, request: Any, response_type: type[T] | None = None
@@ -166,7 +190,6 @@ class NativePlugin:
             from ctypes import Structure, c_uint8, c_uint32
 
             class SmallRequest(Structure):
-                _pack_ = 1
                 _fields_ = [
                     ("version", c_uint8),
                     ("_reserved", c_uint8 * 3),
@@ -176,7 +199,6 @@ class NativePlugin:
                 ]
 
             class SmallResponse(Structure):
-                _pack_ = 1
                 _fields_ = [
                     ("version", c_uint8),
                     ("_reserved", c_uint8 * 3),
@@ -191,41 +213,44 @@ class NativePlugin:
             response = plugin.call_raw(1, request, SmallResponse)
             ```
         """
-        self._throw_if_disposed()
-
-        if not self._library.has_binary_transport:
-            raise PluginException("Binary transport not supported by this library")
-
-        # Get pointer to request struct directly (avoids copy)
-        request_ptr = c_void_p(addressof(request))
-        request_size = sizeof(request)
-
-        # Make the raw call
-        rb_response = self._library.plugin_call_raw(
-            self._handle, message_id, request_ptr, request_size
-        )
-
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
         try:
-            # Check for errors
-            if rb_response.is_error():
-                error_message = rb_response.get_error_message() or "Unknown error"
-                raise PluginException(error_message, rb_response.error_code)
+            if not self._library.has_binary_transport:
+                raise PluginException("Binary transport not supported by this library")
 
-            # Validate response size
-            expected_size = sizeof(response_type)
-            if rb_response.len != expected_size:
-                raise PluginException(
-                    f"Response size mismatch: expected {expected_size}, got {rb_response.len}"
-                )
+            # Get pointer to request struct directly (avoids copy)
+            request_ptr = c_void_p(addressof(request))
+            request_size = sizeof(request)
 
-            # Create response struct and copy data into it
-            response = response_type()
-            memmove(addressof(response), rb_response.data, expected_size)
+            # Make the raw call
+            rb_response = self._library.plugin_call_raw(
+                self._handle, message_id, request_ptr, request_size
+            )
 
-            return response
+            try:
+                # Check for errors
+                if rb_response.is_error():
+                    error_message = rb_response.get_error_message() or "Unknown error"
+                    raise PluginException(error_message, rb_response.error_code)
+
+                # Validate response size
+                expected_size = sizeof(response_type)
+                if rb_response.len != expected_size:
+                    raise PluginException(
+                        f"Response size mismatch: expected {expected_size}, got {rb_response.len}"
+                    )
+
+                # Create response struct and copy data into it
+                response = response_type()
+                memmove(addressof(response), rb_response.data, expected_size)
+
+                return response
+            finally:
+                # Free the response
+                self._library.rb_response_free(rb_response)
         finally:
-            # Free the response
-            self._library.rb_response_free(rb_response)
+            self._leave_library()
 
     def call_raw_bytes(
         self,
@@ -256,32 +281,35 @@ class NativePlugin:
             response_bytes = plugin.call_raw_bytes(100, request)
             ```
         """
-        self._throw_if_disposed()
-
-        if not self._library.has_binary_transport:
-            raise PluginException("Binary transport not supported by this library")
-
-        # Create ctypes array from bytes
-        request_array = (ctypes.c_uint8 * len(request))(*request)
-        request_ptr = c_void_p(ctypes.addressof(request_array))
-        request_size = len(request)
-
-        # Make the raw call
-        rb_response = self._library.plugin_call_raw(
-            self._handle, message_id, request_ptr, request_size
-        )
-
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
         try:
-            # Check for errors
-            if rb_response.is_error():
-                error_message = rb_response.get_error_message() or "Unknown error"
-                raise PluginException(error_message, rb_response.error_code)
+            if not self._library.has_binary_transport:
+                raise PluginException("Binary transport not supported by this library")
 
-            # Return raw bytes (no size validation — variable-length)
-            return rb_response.get_bytes()
+            # Create ctypes array from bytes
+            request_array = (ctypes.c_uint8 * len(request)).from_buffer_copy(request)
+            request_ptr = c_void_p(ctypes.addressof(request_array))
+            request_size = len(request)
+
+            # Make the raw call
+            rb_response = self._library.plugin_call_raw(
+                self._handle, message_id, request_ptr, request_size
+            )
+
+            try:
+                # Check for errors
+                if rb_response.is_error():
+                    error_message = rb_response.get_error_message() or "Unknown error"
+                    raise PluginException(error_message, rb_response.error_code)
+
+                # Return raw bytes (no size validation — variable-length)
+                return rb_response.get_bytes()
+            finally:
+                # Free the response
+                self._library.rb_response_free(rb_response)
         finally:
-            # Free the response
-            self._library.rb_response_free(rb_response)
+            self._leave_library()
 
     @property
     def has_binary_transport(self) -> bool:
@@ -300,8 +328,12 @@ class NativePlugin:
         Args:
             level: The new log level.
         """
-        self._throw_if_disposed()
-        self._library.plugin_set_log_level(self._handle, int(level))
+        if not self._enter_library():
+            raise PluginException("Plugin has been closed")
+        try:
+            self._library.plugin_set_log_level(self._handle, int(level))
+        finally:
+            self._leave_library()
 
     def shutdown(self) -> bool:
         """
@@ -310,11 +342,20 @@ class NativePlugin:
         Returns:
             True if shutdown was successful.
         """
-        if self._disposed:
-            return True
+        with self._lock:
+            if self._disposed:
+                return True
+            self._disposed = True
 
-        self._disposed = True
-        return self._library.plugin_shutdown(self._handle)
+        stopped = self._library.plugin_shutdown(self._handle)
+        # A plugin that did not stop may still be running code in the library
+        if stopped and self._unloads_library:
+            with self._lock:
+                self._unload_pending = True
+                unload = self._claim_unload()
+            if unload:
+                self._library.unload()
+        return stopped
 
     def close(self) -> None:
         """Close the plugin (alias for context manager exit)."""
@@ -325,7 +366,7 @@ class NativePlugin:
         if buffer.is_error():
             error_message = "Unknown error"
             if not buffer.is_empty():
-                error_message = buffer.get_string()
+                error_message = self._get_error_message(buffer.get_string())
             raise PluginException(error_message, buffer.error_code)
 
         if buffer.is_empty():
@@ -339,10 +380,44 @@ class NativePlugin:
 
         return envelope.get_payload_json()
 
-    def _throw_if_disposed(self) -> None:
-        """Raise an exception if the plugin has been disposed."""
-        if self._disposed:
-            raise PluginException("Plugin has been closed")
+    @staticmethod
+    def _get_error_message(response: str) -> str:
+        """Get the message of a failed call."""
+        # Errors from before the handler runs, and panics, are plain text
+        if not response.startswith("{"):
+            return response
+        try:
+            return ResponseEnvelope.from_json(response).error_message or response
+        except PluginException:
+            return response
+
+    def _enter_library(self) -> bool:
+        """Count a call into the library, unless the plugin has been closed."""
+        if not self._unloads_library:
+            return not self._disposed
+        with self._lock:
+            if self._disposed:
+                return False
+            self._active_calls += 1
+            return True
+
+    def _leave_library(self) -> None:
+        """Finish a call into the library, and unload it if it was the last after close."""
+        if not self._unloads_library:
+            return
+        with self._lock:
+            self._active_calls -= 1
+            unload = self._claim_unload()
+        # Not under the lock, which no external code may run under
+        if unload:
+            self._library.unload()
+
+    def _claim_unload(self) -> bool:
+        """Whether the caller should unload the library now. Call with the lock held."""
+        if self._unload_pending and self._active_calls == 0:
+            self._unload_pending = False
+            return True
+        return False
 
     def __enter__(self) -> "NativePlugin":
         """Context manager entry."""

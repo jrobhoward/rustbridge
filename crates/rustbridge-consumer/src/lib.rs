@@ -34,29 +34,16 @@
 //! # Loading from Bundles
 //!
 //! ```ignore
-//! use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+//! use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 //!
-//! let config = PluginConfig::default();
-//! let plugin = NativePluginLoader::load_bundle_with_config(
+//! // Load only if signed with a key you trust
+//! let plugin = NativePluginLoader::load_bundle(
 //!     "my-plugin-1.0.0.rbp",
-//!     &config,
-//!     None,
+//!     SignatureCheck::TrustedKey("RWS..."),
 //! )?;
-//! ```
 //!
-//! # Loading with Signature Verification
-//!
-//! ```ignore
-//! use rustbridge_consumer::{NativePluginLoader, PluginConfig};
-//!
-//! // Load with signature verification (recommended for production)
-//! let plugin = NativePluginLoader::load_bundle_with_verification(
-//!     "my-plugin-1.0.0.rbp",
-//!     &PluginConfig::default(),
-//!     None,   // no log callback
-//!     true,   // verify signatures
-//!     None,   // use manifest's public key
-//! )?;
+//! // Load an unsigned bundle (development only)
+//! let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp", SignatureCheck::Skip)?;
 //! ```
 //!
 //! # Typed Calls
@@ -75,22 +62,27 @@
 //! })?;
 //! ```
 
+#![cfg_attr(not(test), warn(clippy::undocumented_unsafe_blocks))]
+
 mod error;
 mod ffi_bindings;
 mod loader;
+mod log_callback;
 mod plugin;
 
 pub use error::{ConsumerError, ConsumerResult, LibraryLoadError};
-pub use loader::{LogCallbackFn, NativePluginLoader};
+pub use loader::NativePluginLoader;
+pub use log_callback::LogCallbackFn;
 pub use plugin::NativePlugin;
 
 // Re-export commonly used types from dependencies
+pub use rustbridge_bundle::SignatureCheck;
 pub use rustbridge_core::{LifecycleState, LogLevel, PluginConfig, PluginError};
 
 /// Prelude module for convenient imports.
 pub mod prelude {
     pub use crate::{
         ConsumerError, ConsumerResult, LifecycleState, LogCallbackFn, LogLevel, NativePlugin,
-        NativePluginLoader, PluginConfig,
+        NativePluginLoader, PluginConfig, SignatureCheck,
     };
 }

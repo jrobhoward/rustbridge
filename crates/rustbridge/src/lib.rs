@@ -17,8 +17,13 @@
 //! crate-type = ["cdylib"]
 //!
 //! [dependencies]
-//! rustbridge = "0.6"
+//! rustbridge = "3.0"
 //! ```
+//!
+//! ## Features
+//!
+//! - `probes`: adds probes where calls enter and leave the plugin, so tracers such as
+//!   `bpftrace` can show them in a running application. Off by default.
 //!
 //! ## Creating a Plugin
 //!
@@ -84,16 +89,14 @@
 // Re-export core types
 pub use rustbridge_core::{
     LifecycleState, LogLevel, Plugin, PluginConfig, PluginContext, PluginError, PluginFactory,
-    PluginMetadata, PluginResult, RequestContext, ResponseBuilder,
+    PluginMetadata, PluginResult,
 };
 
 // Re-export macros
-pub use rustbridge_macros::{
-    Message, impl_plugin, rustbridge_entry, rustbridge_handler, rustbridge_plugin,
-};
+pub use rustbridge_macros::{Message, rustbridge_entry};
 
 // Re-export FFI types
-pub use rustbridge_ffi::{FfiBuffer, PluginHandle, PluginHandleManager, register_binary_handler};
+pub use rustbridge_ffi::{FfiBuffer, PluginHandle, register_binary_handler};
 
 // Re-export common dependencies that plugin authors need
 pub use async_trait::async_trait;
@@ -113,6 +116,12 @@ pub mod ffi_exports {
     };
 }
 
+/// Used by the code that `rustbridge_entry!` generates. Not a public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use rustbridge_core::DeferredPlugin;
+}
+
 /// Prelude module for convenient imports.
 ///
 /// Use `use rustbridge::prelude::*;` to import commonly used types.
@@ -121,7 +130,7 @@ pub mod ffi_exports {
 /// - Core traits: `Plugin`, `PluginFactory`
 /// - Core types: `PluginConfig`, `PluginContext`, `PluginError`, `PluginResult`
 /// - Lifecycle: `LifecycleState`, `LogLevel`
-/// - Macros: `Message`, `rustbridge_entry!`, `rustbridge_plugin`, `rustbridge_handler`
+/// - Macros: `Message`, `rustbridge_entry!`
 /// - Common deps: `async_trait`, `Serialize`, `Deserialize`
 pub mod prelude {
     // Core traits and types
@@ -131,7 +140,7 @@ pub mod prelude {
     };
 
     // Macros
-    pub use rustbridge_macros::{Message, rustbridge_entry, rustbridge_handler, rustbridge_plugin};
+    pub use rustbridge_macros::{Message, rustbridge_entry};
 
     // Serde derives (commonly needed for message types)
     pub use serde::{Deserialize, Serialize};

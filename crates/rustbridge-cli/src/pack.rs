@@ -354,6 +354,10 @@ fn check_library_staleness(project_dir: &Path, lib_path: &Path, variant_label: &
         eprintln!("  Library:       {lib_display}  ({lib_time_str})");
         eprintln!("  Newest source: {src_display}  ({newest_time_str})");
         eprintln!("  Run: {build_hint}");
+        if newest_path.ends_with("Cargo.toml") {
+            // Cargo does not rebuild the library for changes to metadata
+            eprintln!("  If nothing is rebuilt, the library is up to date");
+        }
         eprintln!();
     }
 }

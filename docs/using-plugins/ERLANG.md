@@ -14,25 +14,26 @@ This guide walks you through using rustbridge plugins from Erlang/OTP using the 
 
 ## Installation
 
-### Using rebar3
+Not published to Hex ([why](../VERSIONING.md#erlang)). Clone this repository, and link the Erlang package into your project's `_checkouts` directory:
 
-Add `rustbridge` as a dependency in your `rebar.config`:
-
-```erlang
-{deps, [
-    {rustbridge, {git, "https://github.com/jrobhoward/rustbridge.git", {branch, "main"}}}
-]}.
+```bash
+git clone https://github.com/jrobhoward/rustbridge.git
+cd my-project
+mkdir -p _checkouts
+ln -s /path/to/rustbridge/rustbridge-erlang _checkouts/rustbridge
 ```
 
-Then fetch and compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
+Then add it to `rebar.config`:
+
+```erlang
+{deps, [rustbridge]}.
+```
+
+Then compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
 
 ```bash
 rebar3 compile
 ```
-
-### Local Development
-
-For building against rustbridge source instead of the git dependency, see the [Development Guide](../DEVELOPMENT.md#erlang).
 
 ## Architecture Note
 
@@ -76,15 +77,18 @@ end,
 ### From a Bundle
 
 ```erlang
-%% Load from a .rbp bundle
+%% Load from a .rbp bundle signed with the publisher's key
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
-    "my-plugin-1.0.0.rbp", #plugin_config{}).
+    "my-plugin-1.0.0.rbp", #plugin_config{},
+    #{trusted_public_key => <<"RWQ...">>}).
 
-%% Named bundle plugin with signature verification
+%% Named plugin, without signature verification (development only)
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
     my_plugin, "my-plugin-1.0.0.rbp", #plugin_config{},
-    #{verify_signatures => true, public_key => <<"RWQ...">>}).
+    #{verify_signatures => false}).
 ```
+
+Signatures are verified by default. Without a `trusted_public_key`, loading fails with error 204.
 
 ### Under a Supervisor
 

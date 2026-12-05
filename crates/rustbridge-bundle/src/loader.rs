@@ -8,7 +8,30 @@ use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use zip::ZipArchive;
+
+/// How to check a bundle's signatures.
+///
+/// Only [`TrustedKey`](Self::TrustedKey) shows who made the bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SignatureCheck<'a> {
+    /// Require signatures made with this minisign public key (base64).
+    ///
+    /// The host must get the key from somewhere other than the bundle, such as
+    /// its own configuration.
+    TrustedKey(&'a str),
+
+    /// Require signatures that match the key stored in the bundle itself.
+    ///
+    /// This detects accidental corruption, but not tampering: anyone can change
+    /// a bundle, sign it with their own key and store that key in it.
+    EmbeddedKeyIntegrityOnly,
+
+    /// Do not check signatures.
+    Skip,
+}
 
 /// Loader for plugin bundles.
 ///
@@ -88,7 +111,7 @@ impl BundleLoader {
         self.extract_library_variant(platform, "release", output_dir)
     }
 
-    /// Extract a specific variant of the library for a platform.
+    /// Extract a specific variant of the library for a platform, without verifying signatures.
     ///
     /// Returns the path to the extracted library file.
     pub fn extract_library_variant<P: AsRef<Path>>(
@@ -97,72 +120,7 @@ impl BundleLoader {
         variant: &str,
         output_dir: P,
     ) -> BundleResult<PathBuf> {
-        let output_dir = output_dir.as_ref();
-
-        // Get platform info from manifest
-        let platform_info = self.manifest.get_platform(platform).ok_or_else(|| {
-            BundleError::UnsupportedPlatform(format!(
-                "Platform {} not found in bundle",
-                platform.as_str()
-            ))
-        })?;
-
-        // Get the specific variant
-        let variant_info =
-            platform_info
-                .variant(variant)
-                .ok_or_else(|| BundleError::VariantNotFound {
-                    platform: platform.as_str().to_string(),
-                    variant: variant.to_string(),
-                })?;
-
-        let library_path = variant_info.library.clone();
-        let expected_checksum = variant_info.checksum.clone();
-
-        // Read the library from the archive
-        let contents = {
-            let mut library_file = self.archive.by_name(&library_path).map_err(|_| {
-                BundleError::MissingFile(format!("Library not found in bundle: {library_path}"))
-            })?;
-
-            let mut contents = Vec::new();
-            library_file.read_to_end(&mut contents)?;
-            contents
-        };
-
-        // Verify checksum
-        if !verify_sha256(&contents, &expected_checksum) {
-            let actual = crate::builder::compute_sha256(&contents);
-            return Err(BundleError::ChecksumMismatch {
-                path: library_path,
-                expected: expected_checksum,
-                actual: format!("sha256:{actual}"),
-            });
-        }
-
-        // Create output directory
-        fs::create_dir_all(output_dir)?;
-
-        // Determine output filename
-        let file_name = Path::new(&library_path)
-            .file_name()
-            .ok_or_else(|| BundleError::InvalidManifest("Invalid library path".to_string()))?;
-
-        let output_path = output_dir.join(file_name);
-
-        // Write the library file
-        fs::write(&output_path, &contents)?;
-
-        // Set executable permissions on Unix
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&output_path)?.permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&output_path, perms)?;
-        }
-
-        Ok(output_path)
+        self.extract_library_verified(platform, variant, output_dir, SignatureCheck::Skip)
     }
 
     /// List all available variants for a platform.
@@ -274,100 +232,85 @@ impl BundleLoader {
 
     /// Verify the manifest signature.
     ///
-    /// Returns Ok(()) if verification succeeds, or an error if it fails.
-    /// If no public key is available, returns `BundleError::NoPublicKey`.
-    pub fn verify_manifest_signature(&mut self) -> BundleResult<()> {
-        self.verify_manifest_signature_with_key(None)
-    }
-
-    /// Verify the manifest signature with an optional key override.
-    ///
-    /// # Arguments
-    ///
-    /// * `public_key_override` - If provided, use this key instead of the manifest's key
-    pub fn verify_manifest_signature_with_key(
-        &mut self,
-        public_key_override: Option<&str>,
-    ) -> BundleResult<()> {
-        // Clone the public key to avoid borrow issues
-        let public_key = public_key_override
-            .map(String::from)
-            .or_else(|| self.manifest.public_key.clone())
-            .ok_or(BundleError::NoPublicKey)?;
-
-        // Read manifest data
+    /// Always succeeds for [`SignatureCheck::Skip`].
+    pub fn verify_manifest_signature(&mut self, check: SignatureCheck<'_>) -> BundleResult<()> {
+        let Some(public_key) = self.key_for(check)? else {
+            return Ok(());
+        };
         let manifest_data = self.read_file(MANIFEST_FILE)?;
-
-        // Read signature
-        let sig_path = format!("{MANIFEST_FILE}.minisig");
-        let sig_data = self.read_file(&sig_path)?;
-        let signature = String::from_utf8(sig_data).map_err(|e| {
-            BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
-        })?;
-
-        // Verify
-        verify_minisign_signature(&public_key, &manifest_data, &signature)
+        self.verify_file_signature(MANIFEST_FILE, &manifest_data, &public_key)
     }
 
     /// Verify a library signature.
+    ///
+    /// Always succeeds for [`SignatureCheck::Skip`].
     ///
     /// # Arguments
     ///
     /// * `library_path` - Path to the library within the bundle
     /// * `library_data` - The library file contents
+    /// * `check` - Which key the signature must match
     pub fn verify_library_signature(
         &mut self,
         library_path: &str,
         library_data: &[u8],
+        check: SignatureCheck<'_>,
     ) -> BundleResult<()> {
-        self.verify_library_signature_with_key(library_path, library_data, None)
+        let Some(public_key) = self.key_for(check)? else {
+            return Ok(());
+        };
+        self.verify_file_signature(library_path, library_data, &public_key)
     }
 
-    /// Verify a library signature with an optional key override.
-    pub fn verify_library_signature_with_key(
-        &mut self,
-        library_path: &str,
-        library_data: &[u8],
-        public_key_override: Option<&str>,
-    ) -> BundleResult<()> {
-        // Clone the public key to avoid borrow issues
-        let public_key = public_key_override
-            .map(String::from)
-            .or_else(|| self.manifest.public_key.clone())
-            .ok_or(BundleError::NoPublicKey)?;
+    /// The key to verify signatures with, or `None` to skip verification.
+    fn key_for(&self, check: SignatureCheck<'_>) -> BundleResult<Option<String>> {
+        match check {
+            SignatureCheck::TrustedKey(key) => Ok(Some(key.to_string())),
+            SignatureCheck::EmbeddedKeyIntegrityOnly => self
+                .manifest
+                .public_key
+                .clone()
+                .map(Some)
+                .ok_or(BundleError::NoPublicKey),
+            SignatureCheck::Skip => Ok(None),
+        }
+    }
 
-        // Read signature
-        let sig_path = format!("{library_path}.minisig");
-        let sig_data = self.read_file(&sig_path)?;
+    /// Verify `data` against the `.minisig` file stored next to `path`.
+    fn verify_file_signature(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        public_key: &str,
+    ) -> BundleResult<()> {
+        let sig_data = self.read_file(&format!("{path}.minisig"))?;
         let signature = String::from_utf8(sig_data).map_err(|e| {
             BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
         })?;
 
-        // Verify
-        verify_minisign_signature(&public_key, library_data, &signature)
+        verify_minisign_signature(public_key, data, &signature)
     }
 
-    /// Extract and verify a library for a platform.
+    /// Extract and verify a variant of the library for a platform.
     ///
-    /// This method extracts the library and verifies both the checksum and signature.
+    /// Verifies the signatures of the manifest and the library as `check` says,
+    /// and always verifies the library's checksum. Nothing is written to
+    /// `output_dir` if verification fails.
     ///
     /// # Arguments
     ///
     /// * `platform` - Target platform
+    /// * `variant` - Variant name, such as "release"
     /// * `output_dir` - Directory to extract to
-    /// * `verify_signature` - Whether to verify the signature
-    /// * `public_key_override` - Optional public key override
+    /// * `check` - Which key the signatures must match
     pub fn extract_library_verified<P: AsRef<Path>>(
         &mut self,
         platform: Platform,
+        variant: &str,
         output_dir: P,
-        verify_signature: bool,
-        public_key_override: Option<&str>,
+        check: SignatureCheck<'_>,
     ) -> BundleResult<PathBuf> {
-        // Verify manifest signature first if requested
-        if verify_signature {
-            self.verify_manifest_signature_with_key(public_key_override)?;
-        }
+        self.verify_manifest_signature(check)?;
 
         let output_dir = output_dir.as_ref();
 
@@ -379,13 +322,14 @@ impl BundleLoader {
             ))
         })?;
 
-        // Get the release variant
-        let variant_info = platform_info
-            .release()
-            .ok_or_else(|| BundleError::VariantNotFound {
-                platform: platform.as_str().to_string(),
-                variant: "release".to_string(),
-            })?;
+        // Get the specific variant
+        let variant_info =
+            platform_info
+                .variant(variant)
+                .ok_or_else(|| BundleError::VariantNotFound {
+                    platform: platform.as_str().to_string(),
+                    variant: variant.to_string(),
+                })?;
 
         let library_path = variant_info.library.clone();
         let expected_checksum = variant_info.checksum.clone();
@@ -403,10 +347,7 @@ impl BundleLoader {
             });
         }
 
-        // Verify library signature if requested
-        if verify_signature {
-            self.verify_library_signature_with_key(&library_path, &contents, public_key_override)?;
-        }
+        self.verify_library_signature(&library_path, &contents, check)?;
 
         // Create output directory
         fs::create_dir_all(output_dir)?;
@@ -418,8 +359,7 @@ impl BundleLoader {
 
         let output_path = output_dir.join(file_name);
 
-        // Write the library file
-        fs::write(&output_path, &contents)?;
+        replace_file(&output_path, &contents)?;
 
         // Set executable permissions on Unix
         #[cfg(unix)]
@@ -434,422 +374,81 @@ impl BundleLoader {
     }
 }
 
+/// Put a file with these contents at `path`.
+///
+/// Another program may have the old file loaded as a library, and overwriting it could crash
+/// either program. So this puts a new file in its place, or keeps the old one if it is the same.
+fn replace_file(path: &Path, contents: &[u8]) -> BundleResult<()> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    if fs::read(path).is_ok_and(|existing| existing == contents) {
+        return Ok(());
+    }
+
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let new_path = path.with_extension(format!("{}-{id}.tmp", std::process::id()));
+    let result = fs::write(&new_path, contents).and_then(|()| fs::rename(&new_path, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&new_path);
+    }
+    Ok(result?)
+}
+
 /// Verify a minisign signature.
 ///
 /// Minisign format:
 /// - Public key: 2 bytes algorithm ID ("Ed") + 8 bytes key ID + 32 bytes Ed25519 key
 /// - Signature: 2 bytes algorithm ID + 8 bytes key ID + 64 bytes signature
 ///   - "ED" (0x45, 0x44) = prehashed with BLAKE2b-512
-///   - "Ed" (0x45, 0x64) = legacy non-prehashed
+///   - "Ed" (0x45, 0x64) = legacy non-prehashed, not accepted
 fn verify_minisign_signature(
     public_key_base64: &str,
     data: &[u8],
     signature_content: &str,
 ) -> BundleResult<()> {
-    use minisign::{PublicKey, SignatureBox};
+    use minisign_verify::{PublicKey, Signature};
 
-    // Parse public key
+    let public_key_base64 = public_key_base64.trim();
     let public_key = PublicKey::from_base64(public_key_base64).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid public key: {e}"))
     })?;
+    // "RW" is the base64 form of "Ed". minisign-verify also accepts "ED", which is for signatures
+    if !public_key_base64.starts_with("RW") {
+        return Err(BundleError::SignatureVerificationFailed(
+            "Invalid public key: unknown algorithm".to_string(),
+        ));
+    }
 
-    // Parse signature (second line of the minisig file)
-    let signature_box = SignatureBox::from_string(signature_content).map_err(|e| {
+    if !has_minisign_format(signature_content) {
+        return Err(BundleError::SignatureVerificationFailed(
+            "Invalid signature format".to_string(),
+        ));
+    }
+    let signature = Signature::decode(signature_content).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid signature format: {e}"))
     })?;
 
-    // Verify - minisign::verify handles prehashing automatically
-    let mut data_reader = std::io::Cursor::new(data);
-    minisign::verify(
-        &public_key,
-        &signature_box,
-        &mut data_reader,
-        true,
-        false,
-        false,
-    )
-    .map_err(|e| {
-        BundleError::SignatureVerificationFailed(format!("Signature verification failed: {e}"))
-    })?;
+    let allow_legacy = false;
+    public_key
+        .verify(data, &signature, allow_legacy)
+        .map_err(|e| BundleError::SignatureVerificationFailed(e.to_string()))
+}
 
-    Ok(())
+/// Check the parts of the signature format that `minisign-verify` does not: exactly four
+/// lines, and comments without control characters.
+fn has_minisign_format(signature_content: &str) -> bool {
+    let lines: Vec<&str> = signature_content.lines().collect();
+    let [untrusted_comment, _, trusted_comment, _] = lines[..] else {
+        return false;
+    };
+    let has_control = |line: &str| line.contains(|c: char| c.is_ascii_control() && c != '\t');
+
+    untrusted_comment.starts_with("untrusted comment: ")
+        && trusted_comment.starts_with("trusted comment: ")
+        && !has_control(untrusted_comment)
+        && !has_control(trusted_comment)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(non_snake_case)]
-
-    use super::*;
-    use crate::builder::{BundleBuilder, compute_sha256};
-    use std::io::Write;
-    use tempfile::TempDir;
-
-    fn create_test_bundle(temp_dir: &TempDir) -> PathBuf {
-        let bundle_path = temp_dir.path().join("test.rbp");
-
-        // Create a fake library file
-        let lib_path = temp_dir.path().join("libtest.so");
-        fs::write(&lib_path, b"fake library contents").unwrap();
-
-        // Build the bundle
-        let manifest = Manifest::new("test-plugin", "1.0.0");
-        BundleBuilder::new(manifest)
-            .add_library(Platform::LinuxX86_64, &lib_path)
-            .unwrap()
-            .add_bytes("schema/messages.h", b"// header".to_vec())
-            .write(&bundle_path)
-            .unwrap();
-
-        bundle_path
-    }
-
-    fn create_multi_platform_bundle(temp_dir: &TempDir) -> PathBuf {
-        let bundle_path = temp_dir.path().join("multi.rbp");
-
-        let linux_lib = temp_dir.path().join("libtest.so");
-        let macos_lib = temp_dir.path().join("libtest.dylib");
-        let windows_lib = temp_dir.path().join("test.dll");
-        fs::write(&linux_lib, b"linux library").unwrap();
-        fs::write(&macos_lib, b"macos library").unwrap();
-        fs::write(&windows_lib, b"windows library").unwrap();
-
-        let manifest = Manifest::new("multi-platform", "2.0.0");
-        BundleBuilder::new(manifest)
-            .add_library(Platform::LinuxX86_64, &linux_lib)
-            .unwrap()
-            .add_library(Platform::DarwinAarch64, &macos_lib)
-            .unwrap()
-            .add_library(Platform::WindowsX86_64, &windows_lib)
-            .unwrap()
-            .write(&bundle_path)
-            .unwrap();
-
-        bundle_path
-    }
-
-    #[test]
-    fn BundleLoader___open___reads_manifest() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let loader = BundleLoader::open(&bundle_path).unwrap();
-
-        assert_eq!(loader.manifest().plugin.name, "test-plugin");
-        assert_eq!(loader.manifest().plugin.version, "1.0.0");
-    }
-
-    #[test]
-    fn BundleLoader___open___nonexistent_file___returns_error() {
-        let result = BundleLoader::open("/nonexistent/bundle.rbp");
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn BundleLoader___open___not_a_zip___returns_error() {
-        let temp_dir = TempDir::new().unwrap();
-        let fake_bundle = temp_dir.path().join("fake.rbp");
-        fs::write(&fake_bundle, b"not a zip file").unwrap();
-
-        let result = BundleLoader::open(&fake_bundle);
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn BundleLoader___open___missing_manifest___returns_error() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = temp_dir.path().join("no-manifest.rbp");
-
-        // Create a ZIP without manifest.json
-        let file = File::create(&bundle_path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("some-file.txt", options).unwrap();
-        zip.write_all(b"content").unwrap();
-        zip.finish().unwrap();
-
-        let result = BundleLoader::open(&bundle_path);
-
-        assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(matches!(err, BundleError::MissingFile(_)));
-        assert!(err.to_string().contains("manifest.json"));
-    }
-
-    #[test]
-    fn BundleLoader___open___invalid_manifest_json___returns_error() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = temp_dir.path().join("bad-manifest.rbp");
-
-        // Create a ZIP with invalid JSON in manifest
-        let file = File::create(&bundle_path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("manifest.json", options).unwrap();
-        zip.write_all(b"{ invalid json }").unwrap();
-        zip.finish().unwrap();
-
-        let result = BundleLoader::open(&bundle_path);
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn BundleLoader___list_files___returns_all_files() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let loader = BundleLoader::open(&bundle_path).unwrap();
-        let files = loader.list_files();
-
-        assert!(files.contains(&"manifest.json".to_string()));
-        assert!(files.contains(&"schema/messages.h".to_string()));
-    }
-
-    #[test]
-    fn BundleLoader___has_file___returns_true_for_existing() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let loader = BundleLoader::open(&bundle_path).unwrap();
-
-        assert!(loader.has_file("manifest.json"));
-        assert!(loader.has_file("schema/messages.h"));
-        assert!(!loader.has_file("nonexistent.txt"));
-    }
-
-    #[test]
-    fn BundleLoader___read_file___returns_contents() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let contents = loader.read_file_string("schema/messages.h").unwrap();
-
-        assert_eq!(contents, "// header");
-    }
-
-    #[test]
-    fn BundleLoader___read_file___missing_file___returns_error() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let result = loader.read_file("nonexistent.txt");
-
-        assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(matches!(err, BundleError::MissingFile(_)));
-    }
-
-    #[test]
-    fn BundleLoader___read_file___returns_bytes() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let contents = loader.read_file("schema/messages.h").unwrap();
-
-        assert_eq!(contents, b"// header");
-    }
-
-    #[test]
-    fn BundleLoader___extract_library___verifies_checksum() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-        let extract_dir = temp_dir.path().join("extracted");
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let lib_path = loader
-            .extract_library(Platform::LinuxX86_64, &extract_dir)
-            .unwrap();
-
-        assert!(lib_path.exists());
-        let contents = fs::read(&lib_path).unwrap();
-        assert_eq!(contents, b"fake library contents");
-    }
-
-    #[test]
-    fn BundleLoader___extract_library___unsupported_platform___returns_error() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-        let extract_dir = temp_dir.path().join("extracted");
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let result = loader.extract_library(Platform::WindowsX86_64, &extract_dir);
-
-        assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(matches!(err, BundleError::UnsupportedPlatform(_)));
-    }
-
-    #[test]
-    fn BundleLoader___extract_library___creates_output_directory() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-        let extract_dir = temp_dir.path().join("deep").join("nested").join("dir");
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-        let lib_path = loader
-            .extract_library(Platform::LinuxX86_64, &extract_dir)
-            .unwrap();
-
-        assert!(extract_dir.exists());
-        assert!(lib_path.exists());
-    }
-
-    #[test]
-    fn BundleLoader___multi_platform___extract_each_platform() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_multi_platform_bundle(&temp_dir);
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-
-        // Verify all three platforms are supported
-        assert!(loader.manifest().supports_platform(Platform::LinuxX86_64));
-        assert!(loader.manifest().supports_platform(Platform::DarwinAarch64));
-        assert!(loader.manifest().supports_platform(Platform::WindowsX86_64));
-
-        // Extract Linux
-        let linux_dir = temp_dir.path().join("linux");
-        let linux_lib = loader
-            .extract_library(Platform::LinuxX86_64, &linux_dir)
-            .unwrap();
-        assert_eq!(fs::read(&linux_lib).unwrap(), b"linux library");
-
-        // Extract macOS
-        let macos_dir = temp_dir.path().join("macos");
-        let macos_lib = loader
-            .extract_library(Platform::DarwinAarch64, &macos_dir)
-            .unwrap();
-        assert_eq!(fs::read(&macos_lib).unwrap(), b"macos library");
-
-        // Extract Windows
-        let windows_dir = temp_dir.path().join("windows");
-        let windows_lib = loader
-            .extract_library(Platform::WindowsX86_64, &windows_dir)
-            .unwrap();
-        assert_eq!(fs::read(&windows_lib).unwrap(), b"windows library");
-    }
-
-    #[test]
-    fn BundleLoader___supports_current_platform___returns_correct_value() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let loader = BundleLoader::open(&bundle_path).unwrap();
-
-        // This test will pass on Linux x86_64, fail on other platforms
-        // which is expected behavior
-        if Platform::current() == Some(Platform::LinuxX86_64) {
-            assert!(loader.supports_current_platform());
-        }
-    }
-
-    #[test]
-    fn BundleLoader___current_platform_info___returns_info_when_supported() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = create_test_bundle(&temp_dir);
-
-        let loader = BundleLoader::open(&bundle_path).unwrap();
-
-        if Platform::current() == Some(Platform::LinuxX86_64) {
-            let info = loader.current_platform_info();
-            assert!(info.is_some());
-            let release = info.unwrap().release().unwrap();
-            assert!(release.library.contains("libtest.so"));
-        }
-    }
-
-    #[test]
-    fn roundtrip___create_and_load___preserves_all_data() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = temp_dir.path().join("roundtrip.rbp");
-
-        // Create library
-        let lib_path = temp_dir.path().join("libplugin.so");
-        let lib_contents = b"roundtrip test library";
-        fs::write(&lib_path, lib_contents).unwrap();
-
-        // Create bundle with metadata
-        let mut manifest = Manifest::new("roundtrip-plugin", "3.2.1");
-        manifest.plugin.description = Some("A test plugin for roundtrip".to_string());
-        manifest.plugin.authors = vec!["Author One".to_string(), "Author Two".to_string()];
-        manifest.plugin.license = Some("MIT".to_string());
-
-        BundleBuilder::new(manifest)
-            .add_library(Platform::LinuxX86_64, &lib_path)
-            .unwrap()
-            .add_bytes("docs/README.md", b"# Documentation".to_vec())
-            .write(&bundle_path)
-            .unwrap();
-
-        // Load and verify
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-
-        assert_eq!(loader.manifest().plugin.name, "roundtrip-plugin");
-        assert_eq!(loader.manifest().plugin.version, "3.2.1");
-        assert_eq!(
-            loader.manifest().plugin.description,
-            Some("A test plugin for roundtrip".to_string())
-        );
-        assert_eq!(loader.manifest().plugin.authors.len(), 2);
-        assert_eq!(loader.manifest().plugin.license, Some("MIT".to_string()));
-
-        // Verify checksum in manifest matches actual content
-        let platform_info = loader
-            .manifest()
-            .get_platform(Platform::LinuxX86_64)
-            .unwrap();
-        let release = platform_info.release().unwrap();
-        let expected_checksum = format!("sha256:{}", compute_sha256(lib_contents));
-        assert_eq!(release.checksum, expected_checksum);
-
-        // Verify library extraction
-        let extract_dir = temp_dir.path().join("extract");
-        let extracted = loader
-            .extract_library(Platform::LinuxX86_64, &extract_dir)
-            .unwrap();
-        assert_eq!(fs::read(&extracted).unwrap(), lib_contents);
-    }
-
-    #[test]
-    fn roundtrip___bundle_with_schemas___preserves_schema_info() {
-        let temp_dir = TempDir::new().unwrap();
-        let bundle_path = temp_dir.path().join("schema-bundle.rbp");
-
-        let lib_path = temp_dir.path().join("libtest.so");
-        let header_path = temp_dir.path().join("messages.h");
-        let json_path = temp_dir.path().join("schema.json");
-        fs::write(&lib_path, b"lib").unwrap();
-        fs::write(&header_path, b"#pragma once").unwrap();
-        fs::write(&json_path, b"{}").unwrap();
-
-        let manifest = Manifest::new("schema-plugin", "1.0.0");
-        BundleBuilder::new(manifest)
-            .add_library(Platform::LinuxX86_64, &lib_path)
-            .unwrap()
-            .add_schema_file(&header_path, "messages.h")
-            .unwrap()
-            .add_schema_file(&json_path, "schema.json")
-            .unwrap()
-            .write(&bundle_path)
-            .unwrap();
-
-        let mut loader = BundleLoader::open(&bundle_path).unwrap();
-
-        // Verify schemas are in manifest
-        assert_eq!(loader.manifest().schemas.len(), 2);
-        assert!(loader.manifest().schemas.contains_key("messages.h"));
-        assert!(loader.manifest().schemas.contains_key("schema.json"));
-
-        // Verify schema files can be read
-        assert!(loader.has_file("schema/messages.h"));
-        assert!(loader.has_file("schema/schema.json"));
-        assert_eq!(
-            loader.read_file_string("schema/messages.h").unwrap(),
-            "#pragma once"
-        );
-    }
-}
+#[path = "loader_tests.rs"]
+mod loader_tests;

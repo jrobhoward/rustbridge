@@ -56,6 +56,33 @@ tasks.withType<Test> {
     systemProperty("junit.jupiter.execution.timeout.default", "60s")
 }
 
+// The tests above run the Java 21 classes. Run the same tests on Java 25 against the packaged
+// JAR, where the Java 22+ classes are used.
+val java25 = JavaLanguageVersion.of(25)
+
+val compileTestJava25 by tasks.registering(JavaCompile::class) {
+    source = sourceSets.test.get().java
+    classpath = sourceSets["java22"].output + sourceSets.test.get().compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir("classes/java/test25"))
+    javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(java25) })
+}
+
+val testJava25 by tasks.registering(Test::class) {
+    description = "Runs the tests on Java 25 against the packaged JAR."
+    group = "verification"
+    testClassesDirs = files(compileTestJava25)
+    classpath = files(compileTestJava25, tasks.jar) +
+        (sourceSets.test.get().runtimeClasspath - sourceSets.main.get().output - sourceSets.test.get().output)
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(java25) })
+    // Without --enable-preview, and denying native access that has not been allowed, as future
+    // Java versions will do by default
+    setJvmArgs(listOf("--enable-native-access=ALL-UNNAMED", "--illegal-native-access=deny"))
+}
+
+tasks.check {
+    dependsOn(testJava25)
+}
+
 tasks.withType<Javadoc> {
     val opts = options as StandardJavadocDocletOptions
     opts.addStringOption("source", "21")

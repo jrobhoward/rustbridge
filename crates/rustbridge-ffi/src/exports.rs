@@ -5,15 +5,19 @@
 use crate::binary_types::RbResponse;
 use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
-use crate::panic_guard::catch_panic;
+use crate::panic_guard::{catch_panic, catch_panic_or};
+use crate::probes::Call;
 use dashmap::DashMap;
-use once_cell::sync::OnceCell;
+use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{LogCallback, LogCallbackManager};
-use rustbridge_transport::ResponseEnvelope;
+use rustbridge_transport::{ResponseEnvelope, ResponseStatus};
+use serde::Serialize;
+use serde_json::value::RawValue;
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
+use std::sync::OnceLock;
 
 /// Opaque handle type for FFI
 pub type FfiPluginHandle = *mut c_void;
@@ -30,7 +34,8 @@ pub type FfiPluginHandle = *mut c_void;
 /// Handle to the initialized plugin, or null on failure
 ///
 /// # Safety
-/// - `plugin_ptr` must be a valid pointer from `plugin_create`
+/// - `plugin_ptr` must be a valid pointer from `plugin_create`. This call takes ownership of
+///   it, even on failure, so it must not be used again
 /// - `config_json` must be valid for `config_len` bytes if not null
 /// - The log callback must remain valid for the lifetime of the plugin
 #[unsafe(no_mangle)]
@@ -41,19 +46,14 @@ pub unsafe extern "C" fn plugin_init(
     log_callback: Option<LogCallback>,
 ) -> FfiPluginHandle {
     // Wrap in panic handler (handle_id = 0 since no handle exists yet)
-    match catch_panic(
+    catch_panic_or(
         0,
+        ptr::null_mut(),
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe {
             plugin_init_impl(plugin_ptr, config_json, config_len, log_callback)
         }),
-    ) {
-        Ok(handle) => handle,
-        Err(_error_buffer) => {
-            // For plugin_init, return null on panic instead of FfiBuffer
-            // since we're returning a handle, not a buffer
-            ptr::null_mut()
-        }
-    }
+    )
 }
 
 /// Internal implementation of plugin_init (wrapped by panic handler)
@@ -68,6 +68,11 @@ unsafe fn plugin_init_impl(
         return ptr::null_mut();
     }
 
+    // Take ownership of the plugin, so that every early return drops it
+    // SAFETY: caller guarantees plugin_ptr is from plugin_create
+    let plugin: Box<Box<dyn rustbridge_core::Plugin>> =
+        unsafe { Box::from_raw(plugin_ptr as *mut Box<dyn rustbridge_core::Plugin>) };
+
     // Parse configuration FIRST (before initializing logging)
     let config = if config_json.is_null() || config_len == 0 {
         PluginConfig::default()
@@ -78,17 +83,25 @@ unsafe fn plugin_init_impl(
             Ok(c) => c,
             Err(e) => {
                 // Can't use tracing yet since logging isn't initialized
-                eprintln!("Failed to parse config: {}", e);
+                if let Some(callback) = log_callback {
+                    let message = format!("Failed to parse config: {}", e);
+                    callback(
+                        LogLevel::Error as u8,
+                        c"rustbridge_ffi".as_ptr(),
+                        message.as_ptr(),
+                        message.len(),
+                    );
+                }
                 return ptr::null_mut();
             }
         }
     };
 
-    // Register plugin with callback manager (increments ref count)
-    LogCallbackManager::global().register_plugin(log_callback);
+    // Register plugin with callback manager, until init fails or the plugin shuts down
+    let log_registration = LogRegistration::new(log_callback);
 
     // Set the log level from config BEFORE initializing logging
-    LogCallbackManager::global().set_level(config.log_level);
+    rustbridge_logging::set_log_level(config.log_level);
 
     // Initialize logging with the configured level
     rustbridge_logging::init_logging();
@@ -96,13 +109,18 @@ unsafe fn plugin_init_impl(
     // Install panic hook to log panics via FFI callback
     crate::panic_guard::install_panic_hook();
 
-    // Take ownership of the plugin
-    // SAFETY: caller guarantees plugin_ptr is from plugin_create
-    let plugin: Box<Box<dyn rustbridge_core::Plugin>> =
-        unsafe { Box::from_raw(plugin_ptr as *mut Box<dyn rustbridge_core::Plugin>) };
+    // A plugin that is constructed from its config is only a placeholder until now
+    let plugin = match plugin.__build(&config) {
+        Ok(Some(built)) => built,
+        Ok(None) => *plugin,
+        Err(e) => {
+            tracing::error!("Failed to create plugin: {}", e);
+            return ptr::null_mut();
+        }
+    };
 
     // Create the handle
-    let handle = match PluginHandle::new(*plugin, config) {
+    let handle = match PluginHandle::new(plugin, config) {
         Ok(h) => h,
         Err(e) => {
             tracing::error!("Failed to create handle: {}", e);
@@ -124,7 +142,39 @@ unsafe fn plugin_init_impl(
         h.set_id(id);
     }
 
+    log_registration.keep_until_shutdown();
+
     id as FfiPluginHandle
+}
+
+/// A plugin instance's registration with the log callback manager
+///
+/// Dropping it removes the host's log callback. The host may free the callback
+/// as soon as a failed `plugin_init` or any `plugin_shutdown` returns, so this
+/// must also happen when they return early or panic.
+struct LogRegistration(());
+
+impl LogRegistration {
+    fn new(log_callback: Option<LogCallback>) -> Self {
+        LogCallbackManager::global().register_plugin(log_callback);
+        Self(())
+    }
+
+    /// Leave the plugin registered; `plugin_shutdown` calls `resume` to end it
+    fn keep_until_shutdown(self) {
+        std::mem::forget(self);
+    }
+
+    /// Take back the registration of a plugin that is shutting down
+    fn resume() -> Self {
+        Self(())
+    }
+}
+
+impl Drop for LogRegistration {
+    fn drop(&mut self) {
+        LogCallbackManager::global().unregister_plugin();
+    }
 }
 
 /// Make a synchronous call to the plugin
@@ -153,6 +203,7 @@ pub unsafe extern "C" fn plugin_call(
     let handle_id = handle as u64;
     match catch_panic(
         handle_id,
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe { plugin_call_impl(handle, type_tag, request, request_len) }),
     ) {
         Ok(result) => result,
@@ -194,14 +245,12 @@ unsafe fn plugin_call_impl(
     };
 
     // Make the call
-    match plugin_handle.call(type_tag_str, request_data) {
+    let call = Call::json(type_tag_str, request_data);
+    let buffer = match plugin_handle.call(type_tag_str, request_data) {
         Ok(response_data) => {
             // Wrap in response envelope
-            match ResponseEnvelope::success_raw(&response_data) {
-                Ok(envelope) => match envelope.to_bytes() {
-                    Ok(bytes) => FfiBuffer::from_vec(bytes),
-                    Err(e) => FfiBuffer::error(5, &format!("Serialization error: {}", e)),
-                },
+            match success_envelope(&response_data) {
+                Ok(bytes) => FfiBuffer::from_vec(bytes),
                 Err(e) => FfiBuffer::error(5, &format!("Serialization error: {}", e)),
             }
         }
@@ -216,7 +265,28 @@ unsafe fn plugin_call_impl(
                 Err(se) => FfiBuffer::error(e.error_code(), &format!("{}: {}", e, se)),
             }
         }
+    };
+
+    // SAFETY: the buffer was just created, and nothing else has access to it yet
+    call.done(buffer.error_code, unsafe { buffer.as_slice() });
+    buffer
+}
+
+/// Wrap a plugin's response in a [`ResponseEnvelope`]
+///
+/// The response is checked to be valid JSON, then copied as it is. Parsing it
+/// into a value and writing it again would take much longer.
+fn success_envelope(response: &[u8]) -> Result<Vec<u8>, serde_json::Error> {
+    #[derive(Serialize)]
+    struct Envelope<'a> {
+        status: ResponseStatus,
+        payload: &'a RawValue,
     }
+
+    serde_json::to_vec(&Envelope {
+        status: ResponseStatus::Success,
+        payload: serde_json::from_slice(response)?,
+    })
 }
 
 /// Free a buffer returned by plugin_call
@@ -226,11 +296,16 @@ unsafe fn plugin_call_impl(
 /// - Must only be called once per buffer
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn plugin_free_buffer(buffer: *mut FfiBuffer) {
-    unsafe {
-        if !buffer.is_null() {
-            (*buffer).free();
-        }
-    }
+    catch_panic_or(
+        0,
+        (),
+        AssertUnwindSafe(|| {
+            if !buffer.is_null() {
+                // SAFETY: caller guarantees buffer is a valid FfiBuffer, freed only once
+                unsafe { (*buffer).free() };
+            }
+        }),
+    )
 }
 
 /// Shutdown a plugin instance
@@ -248,7 +323,11 @@ pub unsafe extern "C" fn plugin_free_buffer(buffer: *mut FfiBuffer) {
 pub unsafe extern "C" fn plugin_shutdown(handle: FfiPluginHandle) -> bool {
     // Wrap in panic handler
     let handle_id = handle as u64;
-    catch_panic(handle_id, AssertUnwindSafe(|| plugin_shutdown_impl(handle))).unwrap_or_default() // Returns false on panic
+    catch_panic_or(
+        handle_id,
+        false,
+        AssertUnwindSafe(|| plugin_shutdown_impl(handle)),
+    )
 }
 
 /// Internal implementation of plugin_shutdown (wrapped by panic handler)
@@ -261,24 +340,16 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
         None => return false,
     };
 
-    // Shutdown with default timeout
-    let result = match plugin_handle.shutdown(5000) {
+    // Unregister from the callback manager on return, even if on_stop panics
+    let _log_registration = LogRegistration::resume();
+
+    match plugin_handle.shutdown(plugin_handle.shutdown_timeout_ms()) {
         Ok(()) => true,
         Err(e) => {
             tracing::error!("Shutdown error: {}", e);
             false
         }
-    };
-
-    // Clear binary handlers for this thread to avoid stale handlers on reload
-    clear_binary_handlers();
-
-    // Unregister plugin from callback manager (decrements ref count)
-    // The callback will only be cleared when the last plugin shuts down.
-    // This allows multiple plugins to coexist and share the same callback.
-    LogCallbackManager::global().unregister_plugin();
-
-    result
+    }
 }
 
 /// Set the log level for a plugin
@@ -293,9 +364,15 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
 pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8) {
     let id = handle as u64;
 
-    if let Some(plugin_handle) = PluginHandleManager::global().get(id) {
-        plugin_handle.set_log_level(LogLevel::from_u8(level));
-    }
+    catch_panic_or(
+        id,
+        (),
+        AssertUnwindSafe(|| {
+            if let Some(plugin_handle) = PluginHandleManager::global().get(id) {
+                plugin_handle.set_log_level(LogLevel::from_u8(level));
+            }
+        }),
+    )
 }
 
 /// Get the current state of a plugin
@@ -305,7 +382,7 @@ pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8
 ///
 /// # Returns
 /// State code (0=Installed, 1=Starting, 2=Active, 3=Stopping, 4=Stopped, 5=Failed)
-/// Returns 255 if handle is invalid
+/// Returns 255 if handle is invalid or an internal panic was caught
 ///
 /// # Safety
 /// - `handle` must be a valid handle from plugin_init
@@ -313,17 +390,23 @@ pub unsafe extern "C" fn plugin_set_log_level(handle: FfiPluginHandle, level: u8
 pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
     let id = handle as u64;
 
-    match PluginHandleManager::global().get(id) {
-        Some(h) => match h.state() {
-            rustbridge_core::LifecycleState::Installed => 0,
-            rustbridge_core::LifecycleState::Starting => 1,
-            rustbridge_core::LifecycleState::Active => 2,
-            rustbridge_core::LifecycleState::Stopping => 3,
-            rustbridge_core::LifecycleState::Stopped => 4,
-            rustbridge_core::LifecycleState::Failed => 5,
-        },
-        None => 255,
-    }
+    catch_panic_or(
+        id,
+        255,
+        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+            Some(h) => match h.state() {
+                rustbridge_core::LifecycleState::Installed => 0,
+                rustbridge_core::LifecycleState::Starting => 1,
+                rustbridge_core::LifecycleState::Active => 2,
+                rustbridge_core::LifecycleState::Stopping => 3,
+                rustbridge_core::LifecycleState::Stopped => 4,
+                rustbridge_core::LifecycleState::Failed => 5,
+                // LifecycleState is non-exhaustive: a new state needs its own code here
+                _ => 255,
+            },
+            None => 255,
+        }),
+    )
 }
 
 /// Get the number of requests rejected due to concurrency limits
@@ -332,17 +415,23 @@ pub unsafe extern "C" fn plugin_get_state(handle: FfiPluginHandle) -> u8 {
 /// - `handle`: Plugin handle from plugin_init
 ///
 /// # Returns
-/// Number of rejected requests since plugin initialization. Returns 0 if handle is invalid.
+/// Number of rejected requests since plugin initialization. Returns 0 if handle is invalid
+/// or an internal panic was caught.
 ///
 /// # Safety
 /// - `handle` must be a valid handle from plugin_init
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn plugin_get_rejected_count(handle: FfiPluginHandle) -> u64 {
     let id = handle as u64;
-    match PluginHandleManager::global().get(id) {
-        Some(h) => h.rejected_request_count(),
-        None => 0,
-    }
+
+    catch_panic_or(
+        id,
+        0,
+        AssertUnwindSafe(|| match PluginHandleManager::global().get(id) {
+            Some(h) => h.rejected_request_count(),
+            None => 0,
+        }),
+    )
 }
 
 // ============================================================================
@@ -361,8 +450,9 @@ pub type BinaryMessageHandler =
 ///
 /// This uses a thread-safe DashMap so handlers registered from the Tokio
 /// worker thread are visible when plugin_call_raw is called from the host
-/// language thread.
-static BINARY_HANDLERS: OnceCell<DashMap<u32, BinaryMessageHandler>> = OnceCell::new();
+/// language thread. It is shared by every plugin instance in the process and
+/// cleared when the last one goes away (see [`BinaryHandlerClaim`]).
+static BINARY_HANDLERS: OnceLock<DashMap<u32, BinaryMessageHandler>> = OnceLock::new();
 
 /// Get the binary handlers registry, initializing if needed
 fn binary_handlers() -> &'static DashMap<u32, BinaryMessageHandler> {
@@ -377,12 +467,33 @@ pub fn register_binary_handler(message_id: u32, handler: BinaryMessageHandler) {
     binary_handlers().insert(message_id, handler);
 }
 
-/// Clear all binary message handlers
+/// Number of live [`BinaryHandlerClaim`]s
+static BINARY_HANDLER_CLAIMS: Mutex<usize> = Mutex::new(0);
+
+/// A plugin instance's claim on the shared binary handler registry
 ///
-/// This should be called during plugin shutdown to ensure handlers
-/// don't persist across plugin reload cycles.
-pub(crate) fn clear_binary_handlers() {
-    binary_handlers().clear();
+/// Each `PluginHandle` holds one from before `on_start` runs until it is
+/// dropped. Dropping the last claim clears the registry, so handlers don't
+/// persist across plugin reload cycles.
+pub(crate) struct BinaryHandlerClaim(());
+
+impl BinaryHandlerClaim {
+    pub(crate) fn new() -> Self {
+        *BINARY_HANDLER_CLAIMS.lock() += 1;
+        Self(())
+    }
+}
+
+impl Drop for BinaryHandlerClaim {
+    fn drop(&mut self) {
+        // Clear under the lock: an instance starting on another thread either
+        // holds its claim already or registers its handlers after the clear.
+        let mut claims = BINARY_HANDLER_CLAIMS.lock();
+        *claims -= 1;
+        if *claims == 0 {
+            binary_handlers().clear();
+        }
+    }
 }
 
 /// Make a synchronous binary call to the plugin
@@ -411,6 +522,7 @@ pub unsafe extern "C" fn plugin_call_raw(
     let handle_id = handle as u64;
     match catch_panic(
         handle_id,
+        // SAFETY: same requirements as this function
         AssertUnwindSafe(|| unsafe {
             plugin_call_raw_impl(handle, message_id, request, request_size)
         }),
@@ -465,30 +577,27 @@ unsafe fn plugin_call_raw_impl(
     // Look up handler
     let handler = binary_handlers().get(&message_id).map(|r| *r);
 
-    match handler {
+    let call = Call::binary(message_id, request_data);
+    let response = match handler {
         Some(h) => {
             // Call the handler
             match h(&plugin_handle, request_data) {
-                Ok(response_bytes) => {
-                    // Return raw bytes as response
-                    // The caller is responsible for interpreting the bytes as the correct struct
-                    let mut response = RbResponse::empty();
-                    let len = response_bytes.len();
-                    let capacity = response_bytes.capacity();
-                    let data = response_bytes.leak().as_mut_ptr();
-
-                    response.error_code = 0;
-                    response.len = len as u32;
-                    response.capacity = capacity as u32;
-                    response.data = data as *mut c_void;
-
-                    response
-                }
+                // The caller is responsible for interpreting the bytes as the correct struct
+                Ok(response_bytes) => RbResponse::from_vec(response_bytes),
                 Err(e) => RbResponse::error(e.error_code(), &e.to_string()),
             }
         }
         None => RbResponse::error(6, &format!("Unknown message ID: {}", message_id)),
-    }
+    };
+
+    let data = if response.data.is_null() {
+        &[]
+    } else {
+        // SAFETY: the response was just created, and its data is valid for `len` bytes
+        unsafe { std::slice::from_raw_parts(response.data.cast::<u8>(), response.len as usize) }
+    };
+    call.done(response.error_code, data);
+    response
 }
 
 /// Free an RbResponse returned by plugin_call_raw
@@ -498,11 +607,16 @@ unsafe fn plugin_call_raw_impl(
 /// - Must only be called once per response
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rb_response_free(response: *mut RbResponse) {
-    unsafe {
-        if !response.is_null() {
-            (*response).free();
-        }
-    }
+    catch_panic_or(
+        0,
+        (),
+        AssertUnwindSafe(|| {
+            if !response.is_null() {
+                // SAFETY: caller guarantees response is a valid RbResponse, freed only once
+                unsafe { (*response).free() };
+            }
+        }),
+    )
 }
 
 // ============================================================================

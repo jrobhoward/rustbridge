@@ -297,7 +297,7 @@ Integration tests follow the **same naming conventions** as unit tests:
 #![allow(non_snake_case)]
 
 use rustbridge_core::prelude::*;
-use rustbridge_ffi::prelude::*;
+use rustbridge_ffi::PluginHandle;
 
 #[tokio::test]
 async fn Plugin___full_lifecycle___start_call_stop_succeeds() {

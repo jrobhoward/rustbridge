@@ -283,10 +283,10 @@ sequenceDiagram
 
 **Code Example:**
 ```rust
-use rustbridge_consumer::{NativePluginLoader, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, ConsumerResult, SignatureCheck};
 
 fn call_plugin() -> ConsumerResult<String> {
-    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp")?;
+    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp", SignatureCheck::Skip)?;
 
     let request = r#"{"message": "Hello"}"#;
 
@@ -393,17 +393,20 @@ sequenceDiagram
 
     Rust->>Rust: Create response struct
     Rust->>Rust: Convert to Vec<u8>
-    Rust-->>FFI: FfiBuffer { data: ptr, len, capacity }
-    FFI-->>Host: FfiBuffer
+    Rust-->>FFI: RbResponse { error_code, len, capacity, data: ptr }
+    FFI-->>Host: RbResponse
 
-    Host->>Host: Cast data to response struct pointer
+    Host->>Host: Copy len bytes into its own response struct
     Host->>Host: Read struct fields
-    Host->>Host: Copy needed data
 
-    Host->>FFI: plugin_free_buffer(&buffer)
-    FFI->>Rust: Vec::from_raw_parts(data, len, capacity)
+    Host->>FFI: rb_response_free(&response)
+    FFI->>Rust: Rebuild the Vec<u8> from data and capacity
     Rust->>Rust: Drop Vec (frees memory)
 ```
+
+Every `RbResponse` payload, success or error, is allocated as a `Vec<u8>`. Its alignment is therefore only guaranteed to be 1, whatever struct it holds. Hosts must copy the bytes out before interpreting them and must not cast `data` to a struct pointer. All the provided host loaders copy.
+
+`len` and `capacity` are 32-bit. A response that does not fit is returned as an error (code 11) instead.
 
 ## Callback Memory
 

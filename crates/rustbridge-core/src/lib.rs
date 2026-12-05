@@ -6,17 +6,19 @@
 //! - [`PluginError`] for error handling
 //! - [`PluginConfig`] for plugin configuration
 
+#![forbid(unsafe_code)]
+
 mod config;
 mod error;
 mod lifecycle;
 mod plugin;
-mod request;
 
 pub use config::{PluginConfig, PluginMetadata};
 pub use error::{PluginError, PluginResult};
 pub use lifecycle::LifecycleState;
+#[doc(hidden)]
+pub use plugin::DeferredPlugin;
 pub use plugin::{Plugin, PluginContext, PluginFactory};
-pub use request::{RequestContext, ResponseBuilder};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,7 @@ use serde::{Deserialize, Serialize};
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum LogLevel {
     Trace = 0,
     Debug = 1,
@@ -64,7 +67,7 @@ impl std::fmt::Display for LogLevel {
 pub mod prelude {
     pub use crate::{
         LifecycleState, LogLevel, Plugin, PluginConfig, PluginContext, PluginError, PluginFactory,
-        PluginResult, RequestContext, ResponseBuilder,
+        PluginResult,
     };
 }
 

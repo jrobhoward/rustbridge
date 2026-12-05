@@ -13,9 +13,11 @@ categories = ["development-tools::ffi", "development-tools::build-utils", "comma
 [[bin]]
 name = "rustbridge"
 path = "src/main.rs"
+# The rustbridge library has the same name, so their docs would overwrite each other
+doc = false
 
 [dependencies]
-rustbridge-bundle = { workspace = true }
+rustbridge-bundle = { workspace = true, features = ["sign"] }
 clap = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }
@@ -32,6 +34,9 @@ walkdir = "2"
 yansi = { version = "1.0", features = ["detect-tty"] }
 
 [dev-dependencies]
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"  # setsid, to run the CLI with no controlling terminal in tests
 
 # CLI binary - explicitly configure lints (can't override workspace lints)
 # Allow unwrap/expect since CLI binaries can panic with clear error messages

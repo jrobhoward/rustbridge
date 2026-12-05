@@ -178,7 +178,7 @@ if exist "rustbridge-java\gradlew.bat" (
     echo ===================================================
 
     pushd rustbridge-java
-    call .\gradlew.bat test
+    call .\gradlew.bat check
     if errorlevel 1 (
         popd
         echo.

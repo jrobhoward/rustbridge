@@ -6,14 +6,18 @@ and not leaked even under stress conditions.
 Reference: Java ResourceLeakTest.java
 """
 
+import contextlib
 import gc
+import shutil
 import threading
+import time
 import weakref
 from pathlib import Path
 
 import pytest
 
 from rustbridge import LifecycleState, NativePluginLoader, PluginException
+from rustbridge.native import native_plugin
 
 
 class TestResourceLeak:
@@ -30,6 +34,58 @@ class TestResourceLeak:
             # Use the plugin
             response = plugin.call("echo", '{"message": "test"}')
             assert "test" in response
+
+    def test_library_file___after_close___can_be_deleted(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, tmp_path: Path
+    ) -> None:
+        """The library is unloaded on close, so Windows lets its file be deleted."""
+        library = tmp_path / hello_plugin_path.name
+        shutil.copyfile(hello_plugin_path, library)
+        with NativePluginLoader.load(str(library)) as plugin:
+            plugin.call("echo", '{"message": "test"}')
+
+        library.unlink()
+
+        assert not library.exists()
+
+    def test_library___closed_during_call___unloaded_after_call_finishes(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A call on another thread is still running code in the library."""
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", True)
+        plugin = NativePluginLoader.load(str(hello_plugin_path))
+        library = plugin._library
+        events: list[str] = []
+        free_buffer, unload = library.plugin_free_buffer, library.unload
+        library.plugin_free_buffer = lambda buffer: (events.append("freed"), free_buffer(buffer))
+        library.unload = lambda: (events.append("unloaded"), unload())
+
+        def slow_call() -> None:
+            with contextlib.suppress(PluginException):
+                plugin.call("test.sleep", '{"duration_ms": 300}')
+
+        caller = threading.Thread(target=slow_call)
+        caller.start()
+        time.sleep(0.1)
+
+        plugin.close()
+        caller.join()
+
+        assert events == ["freed", "unloaded"]
+
+    def test_library___closed_where_not_unloaded___stays_loaded(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only Windows unloads, so that calls elsewhere need not be counted."""
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", False)
+        plugin = NativePluginLoader.load(str(hello_plugin_path))
+        unloads: list[None] = []
+        unload = plugin._library.unload
+        plugin._library.unload = lambda: (unloads.append(None), unload())
+
+        plugin.close()
+
+        assert unloads == []
 
     def test_sequential_load_close___cycles_dont_leak_resources(
         self, hello_plugin_path: Path, skip_if_no_plugin: None

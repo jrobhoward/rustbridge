@@ -9,6 +9,7 @@ pub const CODE_PROTOCOL_ERROR: u32 = 200;
 pub const CODE_PLUGIN_NOT_LOADED: u32 = 201;
 pub const CODE_PLUGIN_ALREADY_LOADED: u32 = 202;
 pub const CODE_BASE64_DECODE: u32 = 203;
+pub const CODE_NO_TRUSTED_KEY: u32 = 204;
 
 /// Errors specific to the port driver process.
 #[derive(Error, Debug)]
@@ -25,6 +26,12 @@ pub enum PortError {
     #[error("base64 decode error: {0}")]
     Base64Decode(String),
 
+    #[error(
+        "no trusted public key to verify the bundle's signatures with: set trusted_public_key, \
+         or turn verification off with verify_signatures => false"
+    )]
+    NoTrustedKey,
+
     #[error("consumer error: {0}")]
     Consumer(#[from] ConsumerError),
 
@@ -40,6 +47,7 @@ impl PortError {
             PortError::PluginNotLoaded => CODE_PLUGIN_NOT_LOADED,
             PortError::PluginAlreadyLoaded => CODE_PLUGIN_ALREADY_LOADED,
             PortError::Base64Decode(_) => CODE_BASE64_DECODE,
+            PortError::NoTrustedKey => CODE_NO_TRUSTED_KEY,
             PortError::Consumer(e) => consumer_error_code(e),
             PortError::Io(_) => CODE_PROTOCOL_ERROR,
         }

@@ -79,21 +79,23 @@ Callback function for receiving log messages from the plugin.
 
 ```c
 typedef struct {
-    uint8_t* data;       // Pointer to response struct
-    size_t len;          // Response size in bytes
-    size_t capacity;     // Allocation capacity
     uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
 
 Response buffer for binary transport. Must be freed with `rb_response_free()`.
 
+`data` is not necessarily aligned for the response struct: copy the bytes out (for example with `memcpy`) instead of casting the pointer.
+
 ### RbString (Borrowed)
 
 ```c
 typedef struct {
-    uint32_t len;        // Length in bytes (excluding null terminator)
-    const uint8_t* data; // Pointer to null-terminated UTF-8 data
+    uint32_t len;        // Length in bytes (excluding any null terminator)
+    const uint8_t* data; // Pointer to UTF-8 data, not necessarily null-terminated
 } RbString;
 ```
 
@@ -140,7 +142,7 @@ FfiPluginHandle plugin_init(
 Initializes the plugin with configuration and starts its lifecycle.
 
 **Parameters:**
-- `plugin_ptr`: Plugin instance from `plugin_create`
+- `plugin_ptr`: Plugin instance from `plugin_create`. `plugin_init` takes ownership of it, even on failure: do not use it again
 - `config_json`: UTF-8 encoded JSON configuration, or `NULL` for defaults
 - `config_len`: Length of `config_json` in bytes
 - `log_callback`: Function to receive log messages, or `NULL`
@@ -316,24 +318,16 @@ All FFI functions have safety requirements that callers must uphold:
 For Rust plugins, use the `rustbridge_entry!` macro:
 
 ```rust
-use rustbridge_ffi::plugin_entry;
+use rustbridge::prelude::*;
 
 struct MyPlugin;
 impl Plugin for MyPlugin { /* ... */ }
 
 // Generate plugin_create
-plugin_entry!(MyPlugin::default);
+rustbridge_entry!(MyPlugin::default);
 
 // Re-export FFI functions
-pub use rustbridge_ffi::{
-    plugin_init,
-    plugin_call,
-    plugin_free_buffer,
-    plugin_shutdown,
-    plugin_set_log_level,
-    plugin_get_state,
-    plugin_get_rejected_count,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
 ## Related Documentation

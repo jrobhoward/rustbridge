@@ -82,8 +82,8 @@ func WithInitParam(key string, value any) Option {
 // toJSON serializes the config to JSON bytes for FFI.
 func (c *pluginConfig) toJSON() ([]byte, error) {
 	m := map[string]any{
-		"log_level":          c.logLevel,
-		"max_concurrent_ops": c.maxConcurrent,
+		"log_level":           c.logLevel,
+		"max_concurrent_ops":  c.maxConcurrent,
 		"shutdown_timeout_ms": c.shutdownTimeout,
 	}
 

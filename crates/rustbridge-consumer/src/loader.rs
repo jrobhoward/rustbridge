@@ -2,81 +2,28 @@
 
 use crate::error::{ConsumerError, ConsumerResult, library_load_error};
 use crate::ffi_bindings::{
-    FfiPluginHandle, LogCallback, PluginCallFn, PluginCallRawFn, PluginCreateFn,
-    PluginFreeBufferFn, PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn,
-    PluginSetLogLevelFn, PluginShutdownFn, RbResponseFreeFn,
+    FfiPluginHandle, PluginCallFn, PluginCallRawFn, PluginCreateFn, PluginFreeBufferFn,
+    PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn, PluginSetLogLevelFn,
+    PluginShutdownFn, RbResponseFreeFn,
 };
+use crate::log_callback::{LogCallbackFn, LogSlot};
 use crate::plugin::NativePlugin;
 use libloading::Library;
-use rustbridge_bundle::BundleLoader;
-use rustbridge_core::{LogLevel, PluginConfig};
-use std::ffi::c_char;
+use rustbridge_bundle::{BundleLoader, SignatureCheck};
+use rustbridge_core::PluginConfig;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tracing::debug;
+use tracing::{debug, warn};
 
 /// Monotonic counter to ensure each bundle extraction gets a unique directory.
 /// This prevents SIGBUS when multiple threads extract to the same path concurrently
 /// (one thread truncates the .so file while another has it mmap'd).
 static EXTRACT_INSTANCE: AtomicU64 = AtomicU64::new(0);
 
-/// Rust-friendly log callback type.
-///
-/// This callback receives log messages from the plugin.
-pub type LogCallbackFn = Arc<dyn Fn(LogLevel, &str, &str) + Send + Sync>;
-
-// Global log callback storage.
-// Uses a RwLock so the FFI callback can read from any thread while
-// set_log_callback writes only during plugin load/unload.
-static LOG_CALLBACK: std::sync::RwLock<Option<LogCallbackFn>> = std::sync::RwLock::new(None);
-
-/// Set the global log callback.
-fn set_log_callback(callback: Option<LogCallbackFn>) {
-    if let Ok(mut guard) = LOG_CALLBACK.write() {
-        *guard = callback;
-    }
-}
-
-/// FFI-compatible log callback that forwards to the Rust callback.
-///
-/// # Safety
-/// - `target` must be a valid null-terminated C string or null
-/// - `message` must be valid for `message_len` bytes or null
-unsafe extern "C" fn ffi_log_callback(
-    level: u8,
-    target: *const c_char,
-    message: *const u8,
-    message_len: usize,
-) {
-    let callback = LOG_CALLBACK.read().ok().and_then(|guard| guard.clone());
-    if let Some(callback) = callback {
-        let log_level = LogLevel::from_u8(level);
-
-        // SAFETY: target is a valid null-terminated C string
-        let target_str = if target.is_null() {
-            ""
-        } else {
-            unsafe { std::ffi::CStr::from_ptr(target) }
-                .to_str()
-                .unwrap_or("")
-        };
-
-        // SAFETY: message is valid for message_len bytes (NOT null-terminated)
-        let message_str = if message.is_null() || message_len == 0 {
-            ""
-        } else {
-            let bytes = unsafe { std::slice::from_raw_parts(message, message_len) };
-            std::str::from_utf8(bytes).unwrap_or("")
-        };
-
-        callback(log_level, target_str, message_str);
-    }
-}
-
 /// Loader for native plugins.
 ///
 /// Provides methods to load plugins from shared libraries or bundles.
+#[derive(Debug)]
 pub struct NativePluginLoader;
 
 impl NativePluginLoader {
@@ -131,56 +78,41 @@ impl NativePluginLoader {
         // SAFETY: We're loading a shared library which requires unsafe
         let library = unsafe { Library::new(path) }.map_err(library_load_error)?;
 
-        // Load required symbols
-        let plugin_create: PluginCreateFn = unsafe {
-            *library
-                .get(b"plugin_create\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_init: PluginInitFn =
-            unsafe { *library.get(b"plugin_init\0").map_err(library_load_error)? };
-        let plugin_call: PluginCallFn =
-            unsafe { *library.get(b"plugin_call\0").map_err(library_load_error)? };
-        let plugin_shutdown: PluginShutdownFn = unsafe {
-            *library
-                .get(b"plugin_shutdown\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_get_state: PluginGetStateFn = unsafe {
-            *library
-                .get(b"plugin_get_state\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_get_rejected_count: PluginGetRejectedCountFn = unsafe {
-            *library
-                .get(b"plugin_get_rejected_count\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_set_log_level: PluginSetLogLevelFn = unsafe {
-            *library
-                .get(b"plugin_set_log_level\0")
-                .map_err(library_load_error)?
-        };
-        let plugin_free_buffer: PluginFreeBufferFn = unsafe {
-            *library
-                .get(b"plugin_free_buffer\0")
-                .map_err(library_load_error)?
-        };
-
-        // Load optional binary transport symbols
-        let plugin_call_raw: Option<PluginCallRawFn> =
-            unsafe { library.get(b"plugin_call_raw\0").ok().map(|s| *s) };
-        let rb_response_free: Option<RbResponseFreeFn> =
-            unsafe { library.get(b"rb_response_free\0").ok().map(|s| *s) };
-
-        // Set up log callback if provided.
-        // Only update the global when a real callback is given — loading a
-        // plugin without a callback must not clobber an existing one, since
-        // the FFI layer uses a single global callback for all instances.
-        if log_callback.is_some() {
-            set_log_callback(log_callback);
+        // Loads a symbol as the type of the variable it is assigned to
+        macro_rules! symbol {
+            ($name:literal) => {
+                // SAFETY: the types in `ffi_bindings` match the C ABI
+                unsafe { library.get($name).map(|symbol| *symbol) }
+            };
         }
-        let ffi_callback: LogCallback = Some(ffi_log_callback);
+
+        let plugin_create: PluginCreateFn =
+            symbol!(b"plugin_create\0").map_err(library_load_error)?;
+        let plugin_init: PluginInitFn = symbol!(b"plugin_init\0").map_err(library_load_error)?;
+        let plugin_call: PluginCallFn = symbol!(b"plugin_call\0").map_err(library_load_error)?;
+        let plugin_shutdown: PluginShutdownFn =
+            symbol!(b"plugin_shutdown\0").map_err(library_load_error)?;
+        let plugin_get_state: PluginGetStateFn =
+            symbol!(b"plugin_get_state\0").map_err(library_load_error)?;
+        let plugin_get_rejected_count: PluginGetRejectedCountFn =
+            symbol!(b"plugin_get_rejected_count\0").map_err(library_load_error)?;
+        let plugin_set_log_level: PluginSetLogLevelFn =
+            symbol!(b"plugin_set_log_level\0").map_err(library_load_error)?;
+        let plugin_free_buffer: PluginFreeBufferFn =
+            symbol!(b"plugin_free_buffer\0").map_err(library_load_error)?;
+
+        // Optional binary transport symbols
+        let plugin_call_raw: Option<PluginCallRawFn> = symbol!(b"plugin_call_raw\0").ok();
+        let rb_response_free: Option<RbResponseFreeFn> = symbol!(b"rb_response_free\0").ok();
+
+        let log_slot = log_callback.and_then(|callback| {
+            let slot = LogSlot::new(callback);
+            if slot.is_none() {
+                warn!("Too many plugins have log callbacks, so this one's messages are dropped");
+            }
+            slot
+        });
+        let ffi_callback = log_slot.as_ref().and_then(LogSlot::ffi_callback);
 
         // Create the plugin instance
         // SAFETY: plugin_create returns a valid pointer or null
@@ -222,6 +154,7 @@ impl NativePluginLoader {
                 plugin_set_log_level,
                 plugin_free_buffer,
                 rb_response_free,
+                log_slot,
             )
         })
     }
@@ -233,14 +166,21 @@ impl NativePluginLoader {
     /// # Arguments
     ///
     /// * `bundle_path` - Path to the .rbp bundle file
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+    /// let plugin = NativePluginLoader::load_bundle(
+    ///     "my-plugin-1.0.0.rbp",
+    ///     SignatureCheck::TrustedKey("RWS..."),
+    /// )?;
     /// ```
-    pub fn load_bundle<P: AsRef<Path>>(bundle_path: P) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_with_config(bundle_path, &PluginConfig::default(), None)
+    pub fn load_bundle<P: AsRef<Path>>(
+        bundle_path: P,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
+        Self::load_bundle_with_config(bundle_path, &PluginConfig::default(), None, check)
     }
 
     /// Load a plugin from a bundle with custom configuration.
@@ -250,55 +190,25 @@ impl NativePluginLoader {
     /// * `bundle_path` - Path to the .rbp bundle file
     /// * `config` - Plugin configuration
     /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let config = PluginConfig::default();
     /// let plugin = NativePluginLoader::load_bundle_with_config(
     ///     "my-plugin-1.0.0.rbp",
-    ///     &config,
+    ///     &PluginConfig::default(),
     ///     None,
+    ///     SignatureCheck::TrustedKey("RWS..."),
     /// )?;
     /// ```
     pub fn load_bundle_with_config<P: AsRef<Path>>(
         bundle_path: P,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
-        let bundle_path = bundle_path.as_ref();
-        debug!("Loading bundle from: {}", bundle_path.display());
-
-        // Open and validate the bundle
-        let mut loader = BundleLoader::open(bundle_path)?;
-
-        // Check platform support
-        if !loader.supports_current_platform() {
-            return Err(ConsumerError::Bundle(
-                rustbridge_bundle::BundleError::UnsupportedPlatform(
-                    "Current platform not supported by bundle".to_string(),
-                ),
-            ));
-        }
-
-        // Each load gets a unique extraction directory to prevent SIGBUS from
-        // concurrent threads overwriting a file that another thread has mmap'd.
-        let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-        let extract_dir = bundle_path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(".rustbridge-cache")
-            .join(loader.manifest().plugin.name.as_str())
-            .join(loader.manifest().plugin.version.as_str())
-            .join(instance_id.to_string());
-
-        // Extract the library for the current platform
-        let lib_path = loader.extract_library_for_current_platform(&extract_dir)?;
-
-        debug!("Extracted library to: {}", lib_path.display());
-
-        // Load the extracted library
-        Self::load_with_config(lib_path, config, log_callback)
+        Self::load_bundle_variant_with_config(bundle_path, "release", config, log_callback, check)
     }
 
     /// Load a specific variant from a bundle with custom configuration.
@@ -312,16 +222,17 @@ impl NativePluginLoader {
     /// * `variant` - Variant name (e.g., "release", "debug")
     /// * `config` - Plugin configuration
     /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
     ///
     /// # Example
     ///
     /// ```ignore
-    /// let config = PluginConfig::default();
     /// let plugin = NativePluginLoader::load_bundle_variant_with_config(
     ///     "my-plugin-1.0.0.rbp",
     ///     "debug",
-    ///     &config,
+    ///     &PluginConfig::default(),
     ///     None,
+    ///     SignatureCheck::TrustedKey("RWS..."),
     /// )?;
     /// ```
     pub fn load_bundle_variant_with_config<P: AsRef<Path>>(
@@ -329,11 +240,51 @@ impl NativePluginLoader {
         variant: &str,
         config: &PluginConfig,
         log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
     ) -> ConsumerResult<NativePlugin> {
         let bundle_path = bundle_path.as_ref();
+        Self::load_bundle_from(bundle_path, variant, None, config, log_callback, check)
+    }
+
+    /// Load a plugin from a bundle to a specific extraction directory.
+    ///
+    /// This is useful when you want to control where the library is extracted.
+    ///
+    /// # Arguments
+    ///
+    /// * `bundle_path` - Path to the .rbp bundle file
+    /// * `extract_dir` - Directory to extract the library to
+    /// * `config` - Plugin configuration
+    /// * `log_callback` - Optional callback to receive log messages
+    /// * `check` - Which key the bundle's signatures must match
+    pub fn load_bundle_to_dir<P: AsRef<Path>, Q: AsRef<Path>>(
+        bundle_path: P,
+        extract_dir: Q,
+        config: &PluginConfig,
+        log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
+        Self::load_bundle_from(
+            bundle_path.as_ref(),
+            "release",
+            Some(extract_dir.as_ref()),
+            config,
+            log_callback,
+            check,
+        )
+    }
+
+    /// Load a bundle with all options.
+    fn load_bundle_from(
+        bundle_path: &Path,
+        variant: &str,
+        extract_dir: Option<&Path>,
+        config: &PluginConfig,
+        log_callback: Option<LogCallbackFn>,
+        check: SignatureCheck<'_>,
+    ) -> ConsumerResult<NativePlugin> {
         debug!(
-            "Loading bundle variant '{}' from: {}",
-            variant,
+            "Loading bundle variant '{variant}' from: {}",
             bundle_path.display()
         );
 
@@ -355,126 +306,10 @@ impl NativePluginLoader {
             ));
         }
 
-        // Each load gets a unique extraction directory to prevent SIGBUS from
-        // concurrent threads overwriting a file that another thread has mmap'd.
-        let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-        let extract_dir = bundle_path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(".rustbridge-cache")
-            .join(loader.manifest().plugin.name.as_str())
-            .join(loader.manifest().plugin.version.as_str())
-            .join(format!("{variant}-{instance_id}"));
-
-        // Extract the specified variant
-        let lib_path = loader.extract_library_variant(platform, variant, &extract_dir)?;
-
-        debug!("Extracted variant library to: {}", lib_path.display());
-
-        // Load the extracted library
-        Self::load_with_config(lib_path, config, log_callback)
-    }
-
-    /// Load a plugin from a bundle to a specific extraction directory.
-    ///
-    /// This is useful when you want to control where the library is extracted.
-    ///
-    /// # Arguments
-    ///
-    /// * `bundle_path` - Path to the .rbp bundle file
-    /// * `extract_dir` - Directory to extract the library to
-    /// * `config` - Plugin configuration
-    /// * `log_callback` - Optional callback to receive log messages
-    pub fn load_bundle_to_dir<P: AsRef<Path>, Q: AsRef<Path>>(
-        bundle_path: P,
-        extract_dir: Q,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-    ) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_verified(
-            bundle_path,
-            Some(extract_dir),
-            config,
-            log_callback,
-            false,
-            None,
-        )
-    }
-
-    /// Load a plugin from a bundle with signature verification.
-    ///
-    /// # Arguments
-    ///
-    /// * `bundle_path` - Path to the .rbp bundle file
-    /// * `config` - Plugin configuration
-    /// * `log_callback` - Optional callback to receive log messages
-    /// * `verify_signatures` - Whether to verify minisign signatures
-    /// * `public_key_override` - Optional public key to use instead of manifest's key
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// // Load with signature verification (recommended for production)
-    /// let plugin = NativePluginLoader::load_bundle_with_verification(
-    ///     "my-plugin-1.0.0.rbp",
-    ///     &PluginConfig::default(),
-    ///     None,
-    ///     true,  // verify signatures
-    ///     None,  // use manifest's public key
-    /// )?;
-    /// ```
-    pub fn load_bundle_with_verification<P: AsRef<Path>>(
-        bundle_path: P,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-        verify_signatures: bool,
-        public_key_override: Option<&str>,
-    ) -> ConsumerResult<NativePlugin> {
-        Self::load_bundle_verified(
-            bundle_path,
-            None::<&Path>,
-            config,
-            log_callback,
-            verify_signatures,
-            public_key_override,
-        )
-    }
-
-    /// Internal method to load a bundle with all options.
-    fn load_bundle_verified<P: AsRef<Path>, Q: AsRef<Path>>(
-        bundle_path: P,
-        extract_dir: Option<Q>,
-        config: &PluginConfig,
-        log_callback: Option<LogCallbackFn>,
-        verify_signatures: bool,
-        public_key_override: Option<&str>,
-    ) -> ConsumerResult<NativePlugin> {
-        let bundle_path = bundle_path.as_ref();
-        debug!("Loading bundle from: {}", bundle_path.display());
-
-        // Open and validate the bundle
-        let mut loader = BundleLoader::open(bundle_path)?;
-
-        // Check platform support
-        let platform = rustbridge_bundle::Platform::current().ok_or_else(|| {
-            ConsumerError::Bundle(rustbridge_bundle::BundleError::UnsupportedPlatform(
-                "Current platform is not supported".to_string(),
-            ))
-        })?;
-
-        if !loader.supports_current_platform() {
-            return Err(ConsumerError::Bundle(
-                rustbridge_bundle::BundleError::UnsupportedPlatform(
-                    "Current platform not supported by bundle".to_string(),
-                ),
-            ));
-        }
-
-        // Determine extraction directory
         // When no explicit dir is provided, each load gets a unique directory to
         // prevent SIGBUS from concurrent threads overwriting a mmap'd file.
-        let extract_dir_path: std::path::PathBuf = match extract_dir {
-            Some(dir) => dir.as_ref().to_path_buf(),
+        let extract_dir = match extract_dir {
+            Some(dir) => dir.to_path_buf(),
             None => {
                 let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
                 bundle_path
@@ -483,21 +318,11 @@ impl NativePluginLoader {
                     .join(".rustbridge-cache")
                     .join(loader.manifest().plugin.name.as_str())
                     .join(loader.manifest().plugin.version.as_str())
-                    .join(instance_id.to_string())
+                    .join(format!("{variant}-{instance_id}"))
             }
         };
 
-        // Extract with or without verification
-        let lib_path = if verify_signatures {
-            loader.extract_library_verified(
-                platform,
-                &extract_dir_path,
-                true,
-                public_key_override,
-            )?
-        } else {
-            loader.extract_library_for_current_platform(&extract_dir_path)?
-        };
+        let lib_path = loader.extract_library_verified(platform, variant, &extract_dir, check)?;
 
         debug!("Extracted library to: {}", lib_path.display());
 
@@ -601,8 +426,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use serial_test::serial;
-    use std::ffi::CString;
 
     #[test]
     fn NativePluginLoader___load___nonexistent_library___returns_error() {
@@ -615,7 +438,8 @@ mod tests {
 
     #[test]
     fn NativePluginLoader___load_bundle___nonexistent_bundle___returns_error() {
-        let result = NativePluginLoader::load_bundle("/nonexistent/bundle.rbp");
+        let result =
+            NativePluginLoader::load_bundle("/nonexistent/bundle.rbp", SignatureCheck::Skip);
 
         assert!(result.is_err());
         let err = result.err().unwrap();
@@ -629,84 +453,11 @@ mod tests {
             "debug",
             &PluginConfig::default(),
             None,
+            SignatureCheck::Skip,
         );
 
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(matches!(err, ConsumerError::Bundle(_)));
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___no_callback_set___does_not_panic() {
-        // Clear any existing callback
-        set_log_callback(None);
-
-        // Create target as null-terminated C string, message as bytes with length
-        let target = CString::new("test").unwrap();
-        let message = b"test message";
-
-        // This should not panic
-        unsafe {
-            ffi_log_callback(2, target.as_ptr(), message.as_ptr(), message.len());
-        }
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___with_callback___invokes_callback() {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let called = Arc::new(AtomicBool::new(false));
-        let called_clone = called.clone();
-
-        let callback: LogCallbackFn = Arc::new(move |level, target, message| {
-            assert_eq!(level, LogLevel::Info);
-            assert_eq!(target, "test");
-            assert_eq!(message, "test message");
-            called_clone.store(true, Ordering::SeqCst);
-        });
-
-        set_log_callback(Some(callback));
-
-        let target = CString::new("test").unwrap();
-        let message = b"test message";
-
-        unsafe {
-            ffi_log_callback(2, target.as_ptr(), message.as_ptr(), message.len());
-        }
-
-        assert!(called.load(Ordering::SeqCst));
-
-        // Clean up
-        set_log_callback(None);
-    }
-
-    #[test]
-    #[serial]
-    fn ffi_log_callback___null_pointers___uses_empty_strings() {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let called = Arc::new(AtomicBool::new(false));
-        let called_clone = called.clone();
-
-        let callback: LogCallbackFn = Arc::new(move |_level, target, message| {
-            assert_eq!(target, "");
-            assert_eq!(message, "");
-            called_clone.store(true, Ordering::SeqCst);
-        });
-
-        set_log_callback(Some(callback));
-
-        unsafe {
-            ffi_log_callback(2, std::ptr::null(), std::ptr::null(), 0);
-        }
-
-        assert!(called.load(Ordering::SeqCst));
-
-        // Clean up
-        set_log_callback(None);
     }
 }

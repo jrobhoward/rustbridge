@@ -41,7 +41,7 @@
 //! # Supported Features
 //!
 //! - Doc comments (`///`)
-//! - `#[serde(rename = "...")]` attributes
+//! - `#[serde(rename = "...")]` and `#[serde(default)]` attributes
 //! - `Option<T>` for optional fields
 //! - `Vec<T>` for arrays
 //! - Nested custom types
@@ -56,7 +56,8 @@
 
 use anyhow::{Context, Result};
 use std::path::Path;
-use syn::{Attribute, Fields, Meta, Type};
+use syn::punctuated::Punctuated;
+use syn::{Attribute, Fields, Meta, Token, Type};
 
 /// A message type definition.
 #[derive(Debug, Clone)]
@@ -84,7 +85,7 @@ pub struct Field {
     /// Documentation comments.
     pub docs: Vec<String>,
 
-    /// Whether this field is optional (`Option<T>`).
+    /// Whether this field can be left out (`Option<T>` or `#[serde(default)]`).
     pub optional: bool,
 
     /// Serde rename attribute, if present.
@@ -158,7 +159,7 @@ impl MessageType {
         let name = s.ident.to_string();
         let docs = extract_docs(&s.attrs);
 
-        let fields = match &s.fields {
+        let mut fields = match &s.fields {
             Fields::Named(fields) => fields
                 .named
                 .iter()
@@ -169,6 +170,12 @@ impl MessageType {
             }
             Fields::Unit => Vec::new(),
         };
+
+        if has_serde_default(&s.attrs)? {
+            for field in &mut fields {
+                field.optional = true;
+            }
+        }
 
         Ok(MessageType { name, docs, fields })
     }
@@ -184,14 +191,14 @@ impl Field {
             .to_string();
 
         let docs = extract_docs(&f.attrs);
-        let serde_rename = extract_serde_rename(&f.attrs);
+        let serde_rename = extract_serde_rename(&f.attrs)?;
         let (ty, optional) = parse_field_type(&f.ty)?;
 
         Ok(Field {
             name,
             ty,
             docs,
-            optional,
+            optional: optional || has_serde_default(&f.attrs)?,
             serde_rename,
         })
     }
@@ -236,22 +243,35 @@ fn extract_docs(attrs: &[Attribute]) -> Vec<String> {
     docs
 }
 
-/// Extract serde(rename = "...") attribute.
-fn extract_serde_rename(attrs: &[Attribute]) -> Option<String> {
+/// Get the options in `#[serde(...)]` attributes.
+fn serde_options(attrs: &[Attribute]) -> Result<Vec<Meta>> {
+    let mut options = Vec::new();
     for attr in attrs {
-        if attr.path().is_ident("serde")
-            && let Meta::List(meta_list) = &attr.meta
-        {
-            // Parse nested meta items
-            let nested = meta_list.tokens.to_string();
-            if let Some(rename) = nested.strip_prefix("rename = \"")
-                && let Some(end) = rename.find('"')
-            {
-                return Some(rename[..end].to_string());
-            }
+        if attr.path().is_ident("serde") {
+            options.extend(attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?);
         }
     }
-    None
+    Ok(options)
+}
+
+/// Check for `#[serde(default)]` or `#[serde(default = "...")]`.
+fn has_serde_default(attrs: &[Attribute]) -> Result<bool> {
+    let options = serde_options(attrs)?;
+    Ok(options.iter().any(|o| o.path().is_ident("default")))
+}
+
+/// Extract serde(rename = "...") attribute.
+fn extract_serde_rename(attrs: &[Attribute]) -> Result<Option<String>> {
+    for option in serde_options(attrs)? {
+        if let Meta::NameValue(meta) = option
+            && meta.path.is_ident("rename")
+            && let syn::Expr::Lit(expr_lit) = &meta.value
+            && let syn::Lit::Str(name) = &expr_lit.lit
+        {
+            return Ok(Some(name.value()));
+        }
+    }
+    Ok(None)
 }
 
 /// Parse a syn::Type into a FieldType.
@@ -276,7 +296,7 @@ fn parse_field_type(ty: &Type) -> Result<(FieldType, bool)> {
             if path.is_ident("i32") {
                 return Ok((FieldType::I32, false));
             }
-            if path.is_ident("i64") {
+            if path.is_ident("i64") || path.is_ident("isize") {
                 return Ok((FieldType::I64, false));
             }
             if path.is_ident("u8") {
@@ -288,7 +308,7 @@ fn parse_field_type(ty: &Type) -> Result<(FieldType, bool)> {
             if path.is_ident("u32") {
                 return Ok((FieldType::U32, false));
             }
-            if path.is_ident("u64") {
+            if path.is_ident("u64") || path.is_ident("usize") {
                 return Ok((FieldType::U64, false));
             }
             if path.is_ident("f32") {

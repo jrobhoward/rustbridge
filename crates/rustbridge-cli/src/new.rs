@@ -418,7 +418,7 @@ fn print_consumer_instructions(ctx: &TemplateContext, options: &NewOptions) {
     }
 
     if options.csharp {
-        println!("\nC# consumer (requires .NET 8+):");
+        println!("\nC# consumer (requires .NET 10+):");
         println!("  cd consumers/csharp");
         println!("  cp ../../target/bundle/{} .", ctx.bundle_path);
         println!("  dotnet run");

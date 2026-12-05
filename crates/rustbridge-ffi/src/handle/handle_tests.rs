@@ -223,10 +223,7 @@ fn PluginHandleManager___default___same_as_new() {
 
 #[test]
 fn concurrency_limit___exceeded___returns_error() {
-    let config = PluginConfig {
-        max_concurrent_ops: 2,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(2);
     let (plugin, gate) = GatedPlugin::new(2);
     let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();
@@ -251,10 +248,7 @@ fn concurrency_limit___exceeded___returns_error() {
 
 #[test]
 fn concurrency_limit___zero___unlimited() {
-    let config = PluginConfig {
-        max_concurrent_ops: 0,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(0);
     let handle = Arc::new(PluginHandle::new(Box::new(TestPlugin), config).unwrap());
     handle.start().unwrap();
 
@@ -278,10 +272,7 @@ fn concurrency_limit___zero___unlimited() {
 
 #[test]
 fn concurrency_limit___permit_released___on_error() {
-    let config = PluginConfig {
-        max_concurrent_ops: 1,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(1);
     let handle = PluginHandle::new(Box::new(TestPlugin), config).unwrap();
     handle.start().unwrap();
 
@@ -299,10 +290,7 @@ fn concurrency_limit___permit_released___on_error() {
 
 #[test]
 fn rejected_request_count___incremented___on_limit_exceeded() {
-    let config = PluginConfig {
-        max_concurrent_ops: 1,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(1);
     let (plugin, gate) = GatedPlugin::new(1);
     let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();

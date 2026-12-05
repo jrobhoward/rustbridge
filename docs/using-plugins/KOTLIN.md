@@ -4,7 +4,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ## Prerequisites
 
-- **Kotlin 2.0+** - For Java 21+ support
+- **Kotlin 2.3+**
 - **Java 21+** - Required for FFM
 - **Gradle** - For dependency management
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
@@ -17,7 +17,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.0.0"
+    kotlin("jvm") version "2.3.0"
     application
 }
 
@@ -30,10 +30,10 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:1.0.0")  // Kotlin extensions
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Kotlin extensions
+    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
 
     // Optional: for coroutine support
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
@@ -42,8 +42,8 @@ dependencies {
 }
 
 kotlin {
-    // FFM requires Java 21+
-    jvmToolchain(21)
+    // Use the Java that runs Gradle. FFM requires Java 21+
+    jvmToolchain(maxOf(21, JavaVersion.current().majorVersion.toInt()))
 }
 
 // Check if running Java 21 (needs --enable-preview for FFM)
@@ -64,6 +64,8 @@ tasks.withType<JavaExec> {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 ```
 
@@ -94,7 +96,7 @@ import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 fun main() {
     val bundleLoader = BundleLoader.builder()
         .bundlePath("my-plugin-1.0.0.rbp")
-        .verifySignatures(false)  // Set true for production
+        .verifySignatures(false)  // Development only
         .build()
 
     val libraryPath = bundleLoader.extractLibrary()

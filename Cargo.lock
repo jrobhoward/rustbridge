@@ -95,6 +95,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "anyprobe"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8182d0385f6d86dd4b5910ab9f24690e313c4cfc3d4170552addb514776a86af"
+dependencies = [
+ "anyprobe-macros",
+ "dof",
+ "libc",
+ "thiserror",
+ "tracelogging_dynamic",
+ "unicode-ident",
+]
+
+[[package]]
+name = "anyprobe-macros"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89503a40164fa5d50c11f7fe39ed8dca6e408a78e02cb5d1b866d0956d8c0d3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "async-trait"
 version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -585,6 +610,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dof"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ed9b77e3c2a83995eedff2fbf992eef44c9f319b8016254f68108e27a4d06e7"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zerocopy",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -729,7 +766,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hello-plugin"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "rustbridge",
  "serde",
@@ -945,6 +982,12 @@ dependencies = [
  "rpassword",
  "scrypt",
 ]
+
+[[package]]
+name = "minisign-verify"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "871285dc19d8d0ebe0eef3d0e99a205f2a71363b122632cbbfa4a6c370a960ce"
 
 [[package]]
 name = "mio"
@@ -1281,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "rustbridge-core",
@@ -1295,14 +1338,15 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-bundle"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "base64",
  "hex",
  "minisign",
+ "minisign-verify",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror",
  "zip",
@@ -1310,11 +1354,12 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-cli"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "cc",
  "clap",
+ "libc",
  "minisign",
  "quote",
  "rpassword",
@@ -1331,7 +1376,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-consumer"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "libloading",
  "rustbridge-bundle",
@@ -1348,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-core"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -1360,11 +1405,11 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-ffi"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
+ "anyprobe",
  "async-trait",
  "dashmap",
- "once_cell",
  "parking_lot",
  "proptest",
  "rustbridge-core",
@@ -1381,9 +1426,8 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-logging"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
- "once_cell",
  "parking_lot",
  "rustbridge-core",
  "tokio",
@@ -1393,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-macros"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -1407,18 +1451,16 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-runtime"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
- "parking_lot",
  "rustbridge-core",
- "thiserror",
  "tokio",
  "tracing",
 ]
 
 [[package]]
 name = "rustbridge-transport"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "criterion",
  "proptest",
@@ -1893,6 +1935,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
+name = "tracelogging"
+version = "1.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0015caf14cad7613b7bbbb9ee44399ad9a694307be545d8af4e2711178e547e"
+
+[[package]]
+name = "tracelogging_dynamic"
+version = "1.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81357ee826ff21547ab41ceea8a4fcf58d60681de2055e65bc704c32e6e3614b"
+dependencies = [
+ "tracelogging",
+]
+
+[[package]]
 name = "tracing"
 version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2006,7 +2063,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "variant-log-plugin"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "rustbridge",
  "serde",

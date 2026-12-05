@@ -179,7 +179,7 @@ impl EchoRequestRaw {
 ### Registering Binary Handlers
 
 ```rust
-use rustbridge_ffi::register_binary_handler;
+use rustbridge::{PluginError, PluginHandle, PluginResult, register_binary_handler};
 
 pub fn register_handlers() {
     register_binary_handler(MSG_ECHO, handle_echo_raw);
@@ -191,8 +191,9 @@ fn handle_echo_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResult<Vec<u
         return Err(PluginError::HandlerError("Request too small".into()));
     }
 
-    // Parse request (safe: validated size, repr(C) struct)
-    let req = unsafe { &*(request.as_ptr() as *const EchoRequestRaw) };
+    // Parse request (safe: validated size, repr(C) struct). The bytes are not
+    // necessarily aligned for the struct, so copy it out instead of casting.
+    let req = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<EchoRequestRaw>()) };
 
     // Validate version
     if req.version != EchoRequestRaw::VERSION {
@@ -307,7 +308,6 @@ var response = plugin.CallRaw(MSG_ECHO, ref request, 268);
 from ctypes import Structure, c_uint8, c_uint32, c_char, sizeof
 
 class EchoRequestRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -316,7 +316,6 @@ class EchoRequestRaw(Structure):
     ]
 
 class EchoResponseRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -387,9 +386,10 @@ fn call_binary(plugin: &rustbridge_consumer::NativePlugin) -> ConsumerResult<()>
     // Call binary transport
     let response = plugin.call_raw(MSG_ECHO, request_bytes)?;
 
-    // Parse response
-    let result: &EchoResponseRaw = unsafe {
-        &*(response.as_ptr() as *const EchoResponseRaw)
+    // Parse response (the bytes are not necessarily aligned, so copy the struct out)
+    assert!(response.len() >= std::mem::size_of::<EchoResponseRaw>());
+    let result = unsafe {
+        std::ptr::read_unaligned(response.as_ptr().cast::<EchoResponseRaw>())
     };
     println!("Length: {}", result.length);
 
@@ -505,10 +505,13 @@ fn handle_request(request: &[u8]) -> PluginResult<Vec<u8>> {
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 2 | InvalidRequest (bad size/version) |
-| 4 | HandlerNotFound (unknown message ID) |
-| 5 | HandlerError (processing failed) |
-| 11 | InternalError (panic caught) |
+| 1 | Invalid handle, or plugin not active |
+| 6 | Unknown message ID |
+| 7 | Handler returned a `HandlerError`, such as for a bad size or version |
+| 11 | Panic caught, or response too large |
+
+A handler that returns another `PluginError` gives that error's code. See
+[FFI.md](./FFI.md#error-codes) for the full list.
 
 ### Response Structure
 
@@ -516,12 +519,14 @@ Binary responses use `RbResponse` wrapper:
 
 ```c
 typedef struct {
-    uint8_t* data;      // Pointer to response struct
-    size_t len;         // Response size
-    size_t capacity;    // Allocation capacity
-    uint32_t error_code; // 0 = success
+    uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
+
+`data` is not necessarily aligned for the response struct, so copy the bytes out before interpreting them. All the provided host loaders do this.
 
 ## Migration Checklist
 

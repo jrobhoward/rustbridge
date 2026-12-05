@@ -14,16 +14,27 @@
 //! - `plugin_free_buffer` - Free a buffer returned by plugin_call
 //! - `plugin_shutdown` - Shutdown a plugin instance
 //! - `plugin_set_log_level` - Set the log level for a plugin
+//!
+//! # Stability
+//!
+//! This crate is an implementation detail of `rustbridge`. Plugin authors should
+//! depend on the [`rustbridge`](https://docs.rs/rustbridge) crate. Items here that it
+//! does not re-export can change in any release.
+
+#![cfg_attr(not(test), warn(clippy::undocumented_unsafe_blocks))]
 
 mod binary_types;
 mod buffer;
 mod exports;
 mod handle;
 mod panic_guard;
+mod probes;
 
-pub use binary_types::{RbBytes, RbBytesOwned, RbResponse, RbString, RbStringOwned};
+pub use binary_types::{RbBytes, RbResponse, RbString};
 pub use buffer::FfiBuffer;
-pub use handle::{PluginHandle, PluginHandleManager};
+pub use handle::PluginHandle;
+#[doc(hidden)]
+pub use handle::PluginHandleManager;
 
 // Re-export FFI functions for use by plugins
 pub use exports::{
@@ -32,47 +43,5 @@ pub use exports::{
     plugin_shutdown, rb_response_free, register_binary_handler,
 };
 
-// Re-export types needed for plugin implementation
-pub use rustbridge_core::{LogLevel, Plugin, PluginConfig, PluginContext, PluginError};
+// Part of the signature of `plugin_init`
 pub use rustbridge_logging::LogCallback;
-pub use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
-pub use rustbridge_transport::{RequestEnvelope, ResponseEnvelope};
-
-/// Prelude module for convenient imports
-pub mod prelude {
-    pub use crate::{
-        FfiBuffer, PluginHandle, PluginHandleManager, RbBytes, RbBytesOwned, RbResponse, RbString,
-        RbStringOwned,
-    };
-    pub use rustbridge_core::prelude::*;
-    pub use rustbridge_logging::prelude::*;
-    pub use rustbridge_runtime::prelude::*;
-    pub use rustbridge_transport::prelude::*;
-}
-
-/// Macro to generate the FFI entry point for a plugin
-///
-/// This macro creates the necessary `extern "C"` functions that the host
-/// will call to interact with the plugin.
-///
-/// # Example
-///
-/// ```ignore
-/// use rustbridge_ffi::prelude::*;
-///
-/// struct MyPlugin;
-///
-/// // ... implement Plugin trait ...
-///
-/// rustbridge_ffi::plugin_entry!(MyPlugin::new);
-/// ```
-#[macro_export]
-macro_rules! plugin_entry {
-    ($factory:expr_2021) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn plugin_create() -> *mut std::ffi::c_void {
-            let plugin = Box::new($factory());
-            Box::into_raw(plugin) as *mut std::ffi::c_void
-        }
-    };
-}

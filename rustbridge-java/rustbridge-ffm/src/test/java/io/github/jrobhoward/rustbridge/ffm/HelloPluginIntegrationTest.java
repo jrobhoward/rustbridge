@@ -120,6 +120,7 @@ class HelloPluginIntegrationTest {
 
         assertEquals(6, exception.getErrorCode(),
                 "Expected UnknownMessageType(6), got: " + exception.getErrorCode());
+        assertEquals("unknown message type: invalid.type.tag", exception.getMessage());
     }
 
     @Test

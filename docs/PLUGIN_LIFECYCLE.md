@@ -9,7 +9,7 @@ This guide covers best practices for managing the rustbridge plugin lifecycle, i
 3. [Plugin Initialization](#plugin-initialization)
 4. [Plugin Operation](#plugin-operation)
 5. [Plugin Shutdown](#plugin-shutdown)
-6. [Plugin Reload](#plugin-reload)
+6. [Plugin Unloading and Reloading](#plugin-unloading-and-reloading)
 7. [Global State Management](#global-state-management)
 8. [Resource Cleanup](#resource-cleanup)
 9. [Common Patterns](#common-patterns)
@@ -141,7 +141,7 @@ The `on_start()` method is where you initialize resources:
 
 ```rust
 use async_trait::async_trait;
-use rustbridge_core::{Plugin, PluginContext, PluginResult};
+use rustbridge::{Plugin, PluginContext, PluginResult};
 use sqlx::PgPool;
 use std::sync::Arc;
 use parking_lot::RwLock;
@@ -362,7 +362,7 @@ rustbridge itself cleans up all framework-managed state during shutdown:
 
 - The plugin handle is removed from the global handle manager
 - FFI log callbacks are deregistered
-- Binary message handlers are cleared (thread-local)
+- Binary message handlers are cleared once the last plugin instance is gone (process-global, shared by all instances)
 - The tracing subscriber's reload handle persists (process-global, safe)
 
 ⚠️ **Known limitations:**
@@ -379,7 +379,7 @@ The `bundle_variant_tests.rs` integration test demonstrates unloading one varian
 ```rust
 // Load release variant, use it, shut down and drop
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "release", &config, None,
+    bundle_path, "release", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "release");
@@ -388,7 +388,7 @@ drop(plugin);
 
 // Load debug variant from the same bundle
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "debug", &config, None,
+    bundle_path, "debug", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "debug");
@@ -477,8 +477,8 @@ The framework uses these globals (you don't need to manage them):
 
 1. **HANDLE_MANAGER** - Stores active plugin handles (managed by framework)
 2. **CALLBACK_MANAGER** - Manages FFI log callbacks (managed by framework)
-3. **BINARY_HANDLERS** - Thread-local binary handlers (cleared on shutdown)
-4. **ReloadHandle** - Tracing subscriber reload handle (persists across reloads)
+3. **BINARY_HANDLERS** - Binary handlers shared by all plugin instances (cleared when the last instance is gone)
+4. **FILTER** - Tracing subscriber level filter (persists across reloads)
 
 ## Resource Cleanup
 

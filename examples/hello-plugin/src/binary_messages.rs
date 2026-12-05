@@ -52,8 +52,8 @@ impl SmallRequestRaw {
     /// Get key as string slice
     pub fn key_str(&self) -> &str {
         let len = self.key_len.min(64) as usize;
-        // SAFETY: We control the data and ensure valid UTF-8 in tests
-        unsafe { std::str::from_utf8_unchecked(&self.key[..len]) }
+        // The key comes from the host, so don't assume it is valid UTF-8
+        std::str::from_utf8(&self.key[..len]).unwrap_or_default()
     }
 
     /// Create a new request from a key and flags
@@ -138,8 +138,9 @@ fn handle_bench_small_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResul
         return Err(PluginError::HandlerError("Request too small".to_string()));
     }
 
-    // SAFETY: We validated the size, and SmallRequestRaw is repr(C)
-    let req = unsafe { &*(request.as_ptr() as *const SmallRequestRaw) };
+    // SAFETY: We validated the size, and SmallRequestRaw is repr(C) and valid for any bytes.
+    // The request is not necessarily aligned, so copy it out instead of casting.
+    let req = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<SmallRequestRaw>()) };
 
     // Validate version for forward compatibility
     if req.version != SmallRequestRaw::VERSION {
@@ -243,7 +244,8 @@ mod tests {
             std::mem::size_of::<SmallResponseRaw>()
         );
 
-        let resp = unsafe { &*(response_bytes.as_ptr() as *const SmallResponseRaw) };
+        let resp =
+            unsafe { std::ptr::read_unaligned(response_bytes.as_ptr().cast::<SmallResponseRaw>()) };
         assert!(resp.value_len > 0);
         assert_eq!(resp.ttl_seconds, 3600);
         assert_eq!(resp.cache_hit, 1); // flags & 1 != 0
@@ -255,7 +257,7 @@ mod tests {
             return Err(PluginError::HandlerError("Request too small".to_string()));
         }
 
-        let req = unsafe { &*(request.as_ptr() as *const SmallRequestRaw) };
+        let req = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<SmallRequestRaw>()) };
 
         // Validate version
         if req.version != SmallRequestRaw::VERSION {

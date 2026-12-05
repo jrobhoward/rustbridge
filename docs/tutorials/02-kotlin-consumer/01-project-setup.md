@@ -53,7 +53,7 @@ cp $RUSTBRIDGE_WORKSPACE/regex-plugin/target/bundle/regex-plugin-0.1.0.rbp .
 
 ## Examine build.gradle.kts
 
-The template's `build.gradle.kts` includes:
+The template's `build.gradle.kts`:
 
 ```kotlin
 plugins {
@@ -61,27 +61,60 @@ plugins {
     application
 }
 
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
-}
-
-kotlin {
-    jvmToolchain(21)  // FFM requires Java 21+ (LTS: 21, 25)
-}
+group = "com.example"
+version = "1.0.0"
 
 application {
     mainClass.set("com.example.MainKt")
 }
 
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // rustbridge dependencies
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
+
+    // JSON serialization
+    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
+
+    testImplementation(kotlin("test"))
+}
+
+kotlin {
+    // Use the Java that runs Gradle. FFM requires Java 21+
+    jvmToolchain(maxOf(21, JavaVersion.current().majorVersion.toInt()))
+}
+
+// Check if running Java 21 (needs --enable-preview for FFM)
+// Java 22+ has FFM as a stable feature and doesn't need this flag
+val needsPreview = provider {
+    java.toolchain.languageVersion.get().asInt() == 21
+}
+
+tasks.withType<org.gradle.api.tasks.compile.JavaCompile> {
+    if (needsPreview.get()) {
+        options.compilerArgs.add("--enable-preview")
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+    if (needsPreview.get()) {
+        jvmArgs("--enable-preview")
+    }
+}
+
 tasks.withType<JavaExec> {
-    // Required for FFM native access
+    // --enable-native-access is always required for FFM
+    if (needsPreview.get()) {
+        jvmArgs("--enable-preview")
+    }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 ```
 
@@ -90,7 +123,9 @@ Key points:
 - **mavenCentral()**: Resolves rustbridge libraries from Maven Central
 - **rustbridge-ffm**: Uses FFM (Foreign Function & Memory API) for native access (Java 21+)
 - **jackson-module-kotlin**: For JSON serialization
+- **needsPreview**: On Java 21, FFM is a preview feature, so the build adds `--enable-preview`. Java 22 and later don't need it
 - **--enable-native-access**: Required JVM flag for FFM
+- **stdout.encoding**: Makes text such as `µs` print correctly through Gradle on Windows
 
 ## Build the Project
 
@@ -100,7 +135,7 @@ Verify everything compiles:
 ./gradlew build
 ```
 
-You might see warnings about the echo plugin not being found - that's expected since we haven't updated Main.kt yet.
+Don't run it yet: `Main.kt` still calls the `echo` message, which the regex plugin doesn't have.
 
 ## Verify Your Bundle
 

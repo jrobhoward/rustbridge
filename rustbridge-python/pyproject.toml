@@ -1,10 +1,10 @@
 [project]
 name = "rustbridge"
-version = "1.0.1"
+version = "2.0.0"
 description = "Python bindings for rustbridge - Rust shared libraries callable from Python"
 readme = "README.md"
-license = {text = "MIT OR Apache-2.0"}
-requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.11"
 authors = [
     { name = "RustBridge Authors" }
 ]
@@ -13,15 +13,17 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Rust",
     "Topic :: Software Development :: Libraries",
 ]
 keywords = ["rust", "ffi", "plugin", "native"]
 dependencies = [
-    "PyNaCl>=1.5.0",
+    "PyNaCl>=1.6.2",
 ]
 
 [project.urls]
@@ -33,13 +35,13 @@ Changelog = "https://github.com/jrobhoward/rustbridge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0",
+    "pytest>=9.0.3",
     "pytest-cov>=4.0",
     "pytest-benchmark>=5.0",
 ]
 
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -54,14 +56,14 @@ addopts = "-v --tb=short"
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM"]
 ignore = ["E501"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

@@ -28,16 +28,17 @@
 //!
 //! - `String` → `{"type": "string"}`
 //! - `bool` → `{"type": "boolean"}`
-//! - `i8..i64` → `{"type": "integer"}`
-//! - `u8..u64` → `{"type": "integer", "minimum": 0}`
+//! - `i8..i64`, `isize` → `{"type": "integer"}`
+//! - `u8..u64`, `usize` → `{"type": "integer", "minimum": 0}`
 //! - `f32`, `f64` → `{"type": "number"}`
 //! - `Vec<T>` → `{"type": "array", "items": {...}}`
-//! - Custom types → `{"$ref": "#/definitions/TypeName"}`
+//! - Message types in the same file → `{"$ref": "#/definitions/TypeName"}`
+//! - Other types → `{}`, which accepts anything
 //!
 //! # Required vs Optional
 //!
 //! - Required fields appear in the `required` array
-//! - `Option<T>` fields are omitted from `required`
+//! - `Option<T>` and `#[serde(default)]` fields are omitted from `required`
 //!
 //! # Documentation
 //!
@@ -58,6 +59,7 @@
 use super::ir::{FieldType, MessageType};
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Generate JSON Schema from message types.
 pub fn generate_json_schema(messages: &[MessageType]) -> Result<Value> {
@@ -68,10 +70,32 @@ pub fn generate_json_schema(messages: &[MessageType]) -> Result<Value> {
         definitions.insert(message.name.clone(), schema);
     }
 
+    let names = definitions.keys().cloned().collect();
+    for schema in definitions.values_mut() {
+        remove_undefined_refs(schema, &names);
+    }
+
     Ok(json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "definitions": definitions,
     }))
+}
+
+/// Replace references to types that have no definition with `{}`, which accepts anything.
+///
+/// Those are types that are not messages in the same file, such as `HashMap` and enums.
+fn remove_undefined_refs(schema: &mut Value, names: &HashSet<String>) {
+    let reference = schema["$ref"].as_str();
+    let name = reference.and_then(|r| r.strip_prefix("#/definitions/"));
+    if name.is_some_and(|name| !names.contains(name)) {
+        *schema = json!({});
+    } else if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        for property in properties.values_mut() {
+            remove_undefined_refs(property, names);
+        }
+    } else if let Some(items) = schema.get_mut("items") {
+        remove_undefined_refs(items, names);
+    }
 }
 
 /// Generate JSON Schema for a single message type.
@@ -296,5 +320,51 @@ mod tests {
 
         assert_eq!(schema["type"], "integer");
         assert!(schema["minimum"].is_null());
+    }
+
+    fn schema_for(fields: &str) -> Value {
+        let source = format!("#[derive(Message)] struct Request {{ {fields} }}");
+        let messages = MessageType::parse_source(&source).unwrap();
+        generate_json_schema(&messages).unwrap()["definitions"]["Request"].clone()
+    }
+
+    #[test]
+    fn generate_json_schema___pointer_sized_integers___are_integers() {
+        let schema = schema_for("a: usize, b: isize");
+
+        assert_eq!(
+            schema["properties"],
+            json!({"a": {"type": "integer", "minimum": 0}, "b": {"type": "integer"}})
+        );
+    }
+
+    #[test]
+    fn generate_json_schema___type_without_definition___accepts_anything() {
+        let schema = schema_for("a: HashMap<String, u32>, b: Vec<Value>");
+
+        assert_eq!(
+            schema["properties"],
+            json!({"a": {}, "b": {"type": "array", "items": {}}})
+        );
+    }
+
+    #[test]
+    fn generate_json_schema___serde_default___is_not_required() {
+        let schema = schema_for(
+            r#"a: u32, #[serde(default)] b: u32, #[serde(default = "f", rename = "C")] c: u32"#,
+        );
+
+        assert_eq!(schema["required"], json!(["a"]));
+        assert!(schema["properties"]["C"].is_object());
+    }
+
+    #[test]
+    fn generate_json_schema___serde_default_on_struct___nothing_is_required() {
+        let source = "#[derive(Message)] #[serde(default)] struct Request { a: u32 }";
+        let messages = MessageType::parse_source(source).unwrap();
+
+        let schema = generate_json_schema(&messages).unwrap();
+
+        assert!(schema["definitions"]["Request"]["required"].is_null());
     }
 }

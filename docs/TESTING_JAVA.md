@@ -410,6 +410,9 @@ public void plugin___fullLifecycle___startCallStopSucceeds() throws Exception {
 cd rustbridge-java
 ./gradlew test
 
+# Also run the rustbridge-ffm tests on Java 25, where the Java 22+ classes are used
+./gradlew check
+
 # Run tests for a specific subproject
 ./gradlew :rustbridge-ffm:test
 

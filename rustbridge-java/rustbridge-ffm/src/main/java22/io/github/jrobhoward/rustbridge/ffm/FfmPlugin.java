@@ -1,8 +1,6 @@
 package io.github.jrobhoward.rustbridge.ffm;
 
 import io.github.jrobhoward.rustbridge.*;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -41,7 +39,6 @@ import java.nio.charset.StandardCharsets;
  */
 public class FfmPlugin implements Plugin {
     private static final Logger log = LoggerFactory.getLogger(FfmPlugin.class);
-    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.getInstance();
 
     private final Arena pluginArena;
     private final MemorySegment handle;
@@ -114,22 +111,6 @@ public class FfmPlugin implements Plugin {
             throw e;
         } catch (Throwable t) {
             throw new PluginException("Native call failed", t);
-        }
-    }
-
-    @Override
-    public <T, R> @NotNull R call(@NotNull String typeTag, @NotNull T request, @NotNull Class<R> responseType) throws PluginException {
-        String requestJson;
-        try {
-            requestJson = OBJECT_MAPPER.writeValueAsString(request);
-        } catch (JsonProcessingException e) {
-            throw new RuntimeException("Failed to serialize request", e);
-        }
-        String responseJson = call(typeTag, requestJson);
-        try {
-            return OBJECT_MAPPER.readValue(responseJson, responseType);
-        } catch (JsonProcessingException e) {
-            throw new RuntimeException("Failed to deserialize response", e);
         }
     }
 
@@ -281,11 +262,10 @@ public class FfmPlugin implements Plugin {
 
         try {
             if (errorCode != 0) {
-                // Error case - data contains error message
                 String errorMessage = "Unknown error";
                 if (!data.equals(MemorySegment.NULL) && len > 0) {
                     MemorySegment slice = data.reinterpret(len);
-                    errorMessage = new String(slice.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
+                    errorMessage = errorMessage(new String(slice.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8));
                 }
                 throw new PluginException(errorCode, errorMessage);
             }
@@ -309,6 +289,24 @@ public class FfmPlugin implements Plugin {
             // Free the buffer
             freeBuffer(bufferStruct);
         }
+    }
+
+    /**
+     * Get the message of a failed call.
+     * Errors from before the handler runs, and panics, are plain text. Others are in an envelope.
+     */
+    private static String errorMessage(String response) {
+        if (response.startsWith("{")) {
+            try {
+                String message = ResponseEnvelope.fromJson(response).getErrorMessage();
+                if (message != null) {
+                    return message;
+                }
+            } catch (RuntimeException e) {
+                log.debug("Error response is not an envelope: {}", e.getMessage());
+            }
+        }
+        return response;
     }
 
     /**

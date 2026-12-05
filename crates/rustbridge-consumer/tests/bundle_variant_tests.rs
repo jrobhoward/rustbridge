@@ -8,7 +8,9 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unwrap_used)]
 
-use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{
+    LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig, SignatureCheck,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -69,15 +71,13 @@ fn load_bundle_variant___base_release___returns_release_variant() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
         base_bundle_path(),
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -96,15 +96,13 @@ fn load_bundle_variant___base_debug___returns_debug_variant() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
         base_bundle_path(),
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -123,15 +121,13 @@ fn load_bundle_variant___extended_release___returns_release_extended_variant() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
         extended_bundle_path(),
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -150,15 +146,13 @@ fn load_bundle_variant___extended_debug___returns_debug_extended_variant() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
         extended_bundle_path(),
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -181,10 +175,7 @@ fn load_bundle_variant___unload_and_reload___works() {
         return;
     }
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
 
     // Load release variant, call, then shut down and drop
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
@@ -192,6 +183,7 @@ fn load_bundle_variant___unload_and_reload___works() {
         "release",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -207,6 +199,7 @@ fn load_bundle_variant___unload_and_reload___works() {
         "debug",
         &config,
         None,
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -235,15 +228,13 @@ fn load_bundle_variant___log_callback___captures_variant_text() {
         captured_clone.lock().unwrap().push(message.to_string());
     });
 
-    let config = PluginConfig {
-        log_level: LogLevel::Info,
-        ..PluginConfig::default()
-    };
+    let config = PluginConfig::default().with_log_level(LogLevel::Info);
     let plugin = NativePluginLoader::load_bundle_variant_with_config(
         extended_bundle_path(),
         "release",
         &config,
         Some(callback),
+        SignatureCheck::Skip,
     )
     .unwrap();
 
@@ -285,15 +276,13 @@ fn load_bundle_variant___parallel_from_two_bundles___both_respond_correctly() {
             log_count_clone.fetch_add(1, Ordering::SeqCst);
         });
 
-        let config = PluginConfig {
-            log_level: LogLevel::Info,
-            ..PluginConfig::default()
-        };
+        let config = PluginConfig::default().with_log_level(LogLevel::Info);
         let plugin = NativePluginLoader::load_bundle_variant_with_config(
             &base_path,
             "release",
             &config,
             Some(callback),
+            SignatureCheck::Skip,
         )
         .unwrap();
 
@@ -314,15 +303,13 @@ fn load_bundle_variant___parallel_from_two_bundles___both_respond_correctly() {
             log_count_clone.fetch_add(1, Ordering::SeqCst);
         });
 
-        let config = PluginConfig {
-            log_level: LogLevel::Info,
-            ..PluginConfig::default()
-        };
+        let config = PluginConfig::default().with_log_level(LogLevel::Info);
         let plugin = NativePluginLoader::load_bundle_variant_with_config(
             &extended_path,
             "release",
             &config,
             Some(callback),
+            SignatureCheck::Skip,
         )
         .unwrap();
 
@@ -356,6 +343,7 @@ fn load_bundle_variant___nonexistent_variant___returns_error() {
         "nonexistent",
         &PluginConfig::default(),
         None,
+        SignatureCheck::Skip,
     );
 
     assert!(result.is_err());

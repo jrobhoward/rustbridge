@@ -29,7 +29,7 @@ Comprehensive pre-commit validation script that runs all quality checks before c
 3. **Rust Unit Tests** - `cargo test --workspace --lib`
 4. **Rust Integration Tests** - `cargo test --workspace --test '*'` (skipped in --fast mode)
 5. **Example Builds** - `cargo build -p hello-plugin --release`
-6. **Java/Kotlin Tests** - `./gradlew test` (if Java is available)
+6. **Java/Kotlin Tests** - `./gradlew check` (if Java is available)
 7. **Clippy Lints** - `cargo clippy --workspace --examples --tests -- -D warnings` (skipped in --fast mode)
 
 ### CI Mode
@@ -71,3 +71,11 @@ chmod +x .git/hooks/pre-commit
 See `.github/workflows/ci.yml` for an example of using this script in GitHub Actions.
 
 The script is designed to be reusable in any CI system that supports bash scripts.
+
+## publish.sh
+
+Checks everything, asks for confirmation, then publishes the Rust crates to crates.io. `--check` only runs the checks. See [docs/VERSIONING.md](../docs/VERSIONING.md).
+
+## maintenance-check.sh
+
+Reports what needs attention in a maintenance pass. It changes nothing.

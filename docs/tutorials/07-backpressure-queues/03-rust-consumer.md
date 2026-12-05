@@ -33,7 +33,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 crossbeam-channel = "0.5"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -73,7 +73,7 @@ Create `src/main.rs`:
 //! Synchronized plugin demo - Rust consumer
 
 use crossbeam_channel::{bounded, Sender};
-use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePlugin, NativePluginLoader};
+use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePlugin, NativePluginLoader, SignatureCheck};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -224,10 +224,6 @@ impl Drop for SynchronizedPlugin {
     }
 }
 
-// SynchronizedPlugin is Send + Sync because it only holds Send types
-unsafe impl Send for SynchronizedPlugin {}
-unsafe impl Sync for SynchronizedPlugin {}
-
 // ============================================================================
 // Demo
 // ============================================================================
@@ -237,7 +233,7 @@ fn main() -> ConsumerResult<()> {
 
     // Load the plugin from bundle
     let bundle_path = "../sync-demo/target/bundle/sync-demo-0.1.0.rbp";
-    let plugin = NativePluginLoader::load_bundle(bundle_path)?;
+    let plugin = NativePluginLoader::load_bundle(bundle_path, SignatureCheck::Skip)?;
 
     // Wrap with synchronized access (queue size = 5 for demo)
     let sync_plugin = Arc::new(SynchronizedPlugin::new(plugin, 5)?);
@@ -377,7 +373,7 @@ cd $RUSTBRIDGE_WORKSPACE/sync-demo-rust-consumer
 cargo run --release
 ```
 
-Expected output:
+Expected output, from one run. The order of the calls and the queue counts change from run to run. On Windows, each sleep lasts until the next tick of the system timer, so the times are 10-20% longer:
 
 ```
 === Synchronized Plugin Demo (Rust) ===
@@ -403,8 +399,8 @@ Demo 3: Backpressure (queue size = 5)
   [00] Submit@1.23ms, Complete@52.45ms
   [01] Submit@1.45ms, Complete@103.67ms
   ...
-  [18] Submit@650.12ms, Complete@1002.34ms
-  [19] Submit@700.45ms, Complete@1052.67ms
+  [18] Submit@1.67ms, Complete@1.00s
+  [19] Submit@1.89ms, Complete@1.05s
 
 Total time: 1.05s
 
@@ -423,7 +419,7 @@ Total time is approximately `10 x 100ms = 1000ms`.
 With a queue size of 5:
 - First 6 requests submit immediately (1 processing + 5 queued)
 - Requests 6+ block until queue has space
-- Submit times show delays as callers wait for queue capacity
+- Callers wait inside `call_typed`, so `Submit` times (taken just before it) are all close to 0
 
 ## Understanding the Implementation
 

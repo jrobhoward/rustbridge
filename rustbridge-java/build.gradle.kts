@@ -7,7 +7,7 @@ plugins {
 
 allprojects {
     group = "io.github.jrobhoward.rustbridge"
-    version = "1.0.0"
+    version = "2.0.0"
 
     repositories {
         mavenCentral()
@@ -63,10 +63,10 @@ subprojects {
     }
 
     dependencies {
-        implementation("org.slf4j:slf4j-api:2.0.9")
-        testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
+        implementation("org.slf4j:slf4j-api:2.0.20")
+        testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
         testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-        testRuntimeOnly("org.slf4j:slf4j-simple:2.0.9")
+        testRuntimeOnly("org.slf4j:slf4j-simple:2.0.20")
     }
 
     if (isPublished) {

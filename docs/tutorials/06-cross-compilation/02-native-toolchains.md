@@ -49,6 +49,7 @@ rustbridge bundle create \
 ### macOS Apple Silicon (M1/M2/M3)
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
 cargo build --release
 
 rustbridge bundle create \
@@ -94,8 +95,8 @@ lipo -create \
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib darwin-aarch64:target/aarch64-apple-darwin/release/libjson_plugin.dylib \
-  --lib darwin-x86_64:target/x86_64-apple-darwin/release/libjson_plugin.dylib \
+  --lib darwin-aarch64:libjson_plugin.dylib \
+  --lib darwin-x86_64:libjson_plugin.dylib \
   --output json-plugin-darwin.rbp
 ```
 
@@ -103,9 +104,11 @@ rustbridge bundle create \
 
 ### Windows x64
 
-Open PowerShell or Command Prompt:
+Open PowerShell:
 
 ```powershell
+cd $env:RUSTBRIDGE_WORKSPACE\json-plugin
+
 # Build
 cargo build --release
 
@@ -124,6 +127,8 @@ If you don't have Visual Studio, install the Build Tools:
 1. Download [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
 2. Install "Desktop development with C++"
 3. Restart your terminal
+
+To build for Windows ARM64 (`aarch64-pc-windows-msvc`) on an x64 machine, also install the "MSVC ARM64 build tools" component. Without it, the build fails at the link step.
 
 ## Combining Platform Bundles
 
@@ -147,26 +152,34 @@ rustbridge bundle list json-plugin-0.1.0.rbp
 ```
 
 ```
-json-plugin-0.1.0.rbp
-├── manifest.json
-├── manifest.json.minisig
-└── lib/
-    ├── linux-x86_64/
-    │   └── release/
-    │       ├── libjson_plugin.so
-    │       └── libjson_plugin.so.minisig
-    ├── linux-aarch64/
-    │   └── release/
-    │       └── libjson_plugin.so
-    ├── darwin-x86_64/
-    │   └── release/
-    │       └── libjson_plugin.dylib
-    ├── darwin-aarch64/
-    │   └── release/
-    │       └── libjson_plugin.dylib
-    └── windows-x86_64/
-        └── release/
-            └── json_plugin.dll
+Bundle: json-plugin v0.1.0
+Bundle format: v1.1
+
+Platforms:
+  darwin-aarch64:
+    Variants: release
+  darwin-x86_64:
+    Variants: release
+  linux-aarch64:
+    Variants: release
+  linux-x86_64:
+    Variants: release
+  windows-x86_64:
+    Variants: release
+
+Files:
+  manifest.json
+  manifest.json.minisig
+  lib/linux-x86_64/release/libjson_plugin.so
+  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-aarch64/release/libjson_plugin.so
+  lib/linux-aarch64/release/libjson_plugin.so.minisig
+  lib/darwin-aarch64/release/libjson_plugin.dylib
+  lib/darwin-aarch64/release/libjson_plugin.dylib.minisig
+  lib/darwin-x86_64/release/libjson_plugin.dylib
+  lib/darwin-x86_64/release/libjson_plugin.dylib.minisig
+  lib/windows-x86_64/release/json_plugin.dll
+  lib/windows-x86_64/release/json_plugin.dll.minisig
 ```
 
 ## Build Scripts
@@ -225,10 +238,9 @@ param(
     [string]$Version = "0.1.0"
 )
 
-$ErrorActionPreference = "Stop"
-
 # Build
 cargo build --release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Create bundle
 rustbridge bundle create `
@@ -236,9 +248,12 @@ rustbridge bundle create `
     --version $Version `
     --lib "windows-x86_64:target\release\json_plugin.dll" `
     --output "json-plugin-windows-x86_64.rbp"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Created json-plugin-windows-x86_64.rbp"
 ```
+
+Run it with `powershell -ExecutionPolicy Bypass -File build.ps1`. By default, PowerShell refuses to run a script you saved yourself.
 
 ## Summary
 

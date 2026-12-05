@@ -60,8 +60,8 @@ flowchart TB
 | Rust | 1.93.1 (Edition 2024) |
 | Java (FFM) | 21+ (22+ recommended) |
 | .NET | 8.0+ |
-| Python | 3.10+ |
-| Go | 1.21+ (Tier 2) |
+| Python | 3.11+ |
+| Go | 1.26+ (Tier 2) |
 | Erlang/OTP | 27+ (Tier 2) |
 
 ## Crate Architecture
@@ -115,9 +115,9 @@ flowchart BT
 | **rustbridge-core** | Core abstractions | `Plugin`, `PluginFactory`, `LifecycleState`, `PluginError`, `PluginConfig` |
 | **rustbridge-transport** | Serialization | `Codec`, `JsonCodec`, `RequestEnvelope`, `ResponseEnvelope` |
 | **rustbridge-runtime** | Async execution | `AsyncRuntime`, `AsyncBridge`, `ShutdownSignal` |
-| **rustbridge-logging** | Log forwarding | `FfiLoggingLayer`, `LogCallbackManager` |
+| **rustbridge-logging** | Log forwarding | `init_logging`, `LogCallbackManager` |
 | **rustbridge-ffi** | C ABI exports | `FfiBuffer`, `PluginHandle`, `RbString`, `RbBytes`, FFI functions |
-| **rustbridge-macros** | Code generation | `#[rustbridge_plugin]`, `#[derive(Message)]`, `rustbridge_entry!` |
+| **rustbridge-macros** | Code generation | `#[derive(Message)]`, `rustbridge_entry!` |
 | **rustbridge-cli** | Build tooling | `new`, `bundle create/inspect/extract`, `keygen`, `generate-header` |
 | **rustbridge-bundle** | Bundle handling | `BundleBuilder`, `BundleLoader`, `Manifest`, minisign verification |
 | **rustbridge-consumer** | Rust consumer | `NativePluginLoader`, `NativePlugin`, bundle loading for Rust hosts |
@@ -192,10 +192,7 @@ The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of 
 - **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced (default: 1000)
 
 ```rust
-let config = PluginConfig {
-    max_concurrent_ops: 100,  // Allow up to 100 concurrent requests
-    ..Default::default()
-};
+let config = PluginConfig::default().with_max_concurrent_ops(100);
 ```
 
 ### Implementation
@@ -326,8 +323,6 @@ For high-performance scenarios, rustbridge provides zero-copy binary types:
 |------|-----------|---------|
 | `RbString` | Borrowed | UTF-8 string reference (caller-owned) |
 | `RbBytes` | Borrowed | Binary data reference (caller-owned) |
-| `RbStringOwned` | Rust-owned | UTF-8 string (must free) |
-| `RbBytesOwned` | Rust-owned | Binary data (must free) |
 | `RbResponse` | Rust-owned | Binary response struct |
 
 ### Panic Safety
@@ -573,7 +568,7 @@ using var plugin = NativePluginLoader.Load("myplugin.dll");
 var response = plugin.Call("echo", "{\"message\": \"hello\"}");
 ```
 
-### Python Integration (3.10+)
+### Python Integration (3.11+)
 
 Uses `ctypes` for FFI:
 
@@ -610,16 +605,15 @@ fn main() -> ConsumerResult<()> {
 
 Or with bundle loading and signature verification:
 ```rust
-let plugin = NativePluginLoader::load_bundle_with_verification(
+let plugin = NativePluginLoader::load_bundle_with_config(
     "myplugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // log callback
-    true,   // verify signatures
-    None,   // use manifest's public key
+    SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
 
-### Go Integration (1.21+)
+### Go Integration (1.26+)
 
 Uses CGo with dlopen/dlsym for direct in-process FFI:
 
@@ -761,6 +755,7 @@ my-plugin-1.0.0.rbp (ZIP archive)
 | `darwin-aarch64` | `.dylib` | `lib` |
 | `windows-x86_64` | `.dll` | (none) |
 | `windows-aarch64` | `.dll` | (none) |
+| `freebsd-x86_64` | `.so` | `lib` |
 
 ## Error Handling Strategy
 
@@ -814,26 +809,14 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 | Pattern | Type | Usage |
 |---------|------|-------|
-| `OnceCell<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
+| `OnceLock<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
 | `Arc<T>` | Reference counting | Shared plugin instances, runtime handles |
 | `DashMap<K, V>` | Concurrent map | Lock-free handle storage |
 | `AtomicU8` | Lock-free state | PluginContext lifecycle state |
 
 ### Callback Safety
 
-Log callbacks are cleared on plugin unregister to prevent use-after-free:
-
-```rust
-impl LogCallbackManager {
-    pub fn unregister_plugin(&self) {
-        let mut guard = self.inner.lock();
-        guard.ref_count -= 1;
-        if guard.ref_count == 0 {
-            guard.callback = None;  // Prevent dangling pointer
-        }
-    }
-}
-```
+The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown removes the callback, then waits up to 5 seconds for calls to it that are still running.
 
 ## Security Considerations
 
@@ -848,7 +831,7 @@ impl LogCallbackManager {
 
 1. **No raw pointer arithmetic**: Use safe Rust abstractions
 2. **Clear ownership**: "Rust allocates, host frees" pattern
-3. **ASAN/MSAN testing**: Regular sanitizer runs in CI
+3. **Miri**: CI checks the FFI buffer code for undefined behaviour
 
 ## Plugin Development
 
@@ -917,8 +900,10 @@ pub struct MyPluginConfig {
 }
 
 impl PluginFactory for MyPlugin {
-    fn create(config: &PluginConfig) -> PluginResult<Self> {
-        let my_config: MyPluginConfig = config.get("settings")?;
+    fn create_configured(config: &PluginConfig) -> PluginResult<Self> {
+        let my_config: MyPluginConfig = config
+            .get("settings")
+            .ok_or_else(|| PluginError::ConfigError("missing settings".into()))?;
         Ok(MyPlugin::new(my_config))
     }
 }

@@ -10,6 +10,96 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins and applications.
+
+### Breaking
+- **Rust**: These enums are now `#[non_exhaustive]`, so a `match` on them needs a wildcard arm: `PluginError`, `LifecycleState`, `LogLevel`, `CodecError`, `ResponseStatus` and `rustbridge_bundle::Platform`
+- **Rust**: These structs are now `#[non_exhaustive]`, so they cannot be built with a struct literal (including `..Default::default()`): `PluginConfig`, `PluginMetadata`, `RuntimeConfig`, `RequestEnvelope`, `ResponseEnvelope`, and the bundle manifest types `Manifest`, `PluginInfo`, `PlatformInfo`, `VariantInfo`, `BuildInfo`, `GitInfo`, `Sbom` and `SchemaInfo`. Use their constructors or `Default`, then set fields. For `PluginConfig`, replace `PluginConfig { log_level, ..Default::default() }` with `PluginConfig::default().with_log_level(log_level)`
+- **Rust**: Loading a bundle takes a `SignatureCheck`, so you choose whether to verify its signatures. `load_bundle`, `load_bundle_with_config`, `load_bundle_variant_with_config` and `load_bundle_to_dir` on `NativePluginLoader` have it as a new last argument. They did not verify signatures before: pass `SignatureCheck::TrustedKey(key)` with the publisher's key, or `SignatureCheck::Skip` to keep that behaviour. `load_bundle_with_verification` is removed: use `load_bundle_with_config`
+- **Rust**: The signature checks on `rustbridge_bundle::BundleLoader` (`extract_library_verified`, `verify_manifest_signature` and `verify_library_signature`) take a `SignatureCheck` instead of a `bool` and an optional key, and the two `_with_key` variants are removed. `extract_library_verified` also takes the variant to extract. For these and `load_bundle_with_verification`, replace `true, Some(key)` with `SignatureCheck::TrustedKey(key)` and `false, None` with `SignatureCheck::Skip`. `true, None` checked against the key inside the bundle, which does not show who made it: pass a trusted key, or use `SignatureCheck::EmbeddedKeyIntegrityOnly` to keep that behaviour
+- **Rust**: Removed items that did nothing or had no use: the `impl_plugin!` macro (it generated no code), the `#[rustbridge_plugin]` and `#[rustbridge_handler]` attributes (they did not dispatch messages as documented; `rustbridge_plugin` only added a `new()` that calls `default()`), `RequestContext`, `ResponseBuilder`, `rustbridge_ffi::plugin_entry!` (use `rustbridge_entry!`), and `RbStringOwned` and `RbBytesOwned` (the functions to free them never existed)
+- **Rust**: `RbResponse::as_ref` is replaced by `RbResponse::read`, which copies the struct out and so works for any alignment. `RbResponse::success` needs a `Copy` type
+- **Rust**: `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` are now documented as implementation details of `rustbridge`, and expose less: their `prelude` modules, the types `rustbridge-ffi` re-exported from other crates (other than `LogCallback`), `AsyncRuntime::handle`, `ResponseEnvelope::success_raw`, `FfiLoggingLayer` and `ReloadHandle` (use `rustbridge_logging::set_log_level`) are gone. `rustbridge` no longer re-exports `PluginHandleManager`. Plugins that depend on `rustbridge` and use its `prelude` are not affected
+- **Rust**: Signing bundles with `rustbridge-bundle` (`SigningKey` and `BundleBuilder::with_signing_key`) needs its new `sign` feature. Verifying signatures does not
+- **Java/Kotlin**, **C#**, **Python**, **Go**, **Erlang**: Verifying a bundle's signatures needs a trusted public key, and loading fails without one. Previously the key inside the bundle was used, which does not show who made it. Pass the publisher's key, or turn verification off:
+  - **Java/Kotlin**: `trustedPublicKey("RWS...")` (was `publicKey`) or `verifySignatures(false)`
+  - **C#**: `WithTrustedPublicKey("RWS...")` (was `WithPublicKey`) or `WithSignatureVerification(false)`
+  - **Python**: `BundleLoader(trusted_public_key="RWS...")` (was `public_key_override`) or `verify_signatures=False`
+  - **Go**: `WithTrustedPublicKey("RWS...")` (was `WithPublicKeyOverride`) or `WithVerifySignatures(false)`
+  - **Erlang**: `trusted_public_key => <<"RWS...">>` (was `public_key`) or `verify_signatures => false`
+
+  To keep checking against the key inside the bundle, which detects corruption but not tampering, use the new `embeddedKeyIntegrityOnly` option (`WithEmbeddedKeyIntegrityOnly` in C# and Go, `embedded_key_integrity_only` in Python and Erlang)
+- **Go**: `LoadBundle` now verifies signatures, and takes the trusted public key as its second argument. To load a bundle without verifying it, replace `LoadBundle(path, opts...)` with `NewBundleLoader(WithVerifySignatures(false)).Load(path, opts...)`
+- **Erlang**: `start_link_bundle` now verifies signatures by default, and always takes an options map: use `start_link_bundle(Path, Config, Opts)` or `start_link_bundle(Name, Path, Config, Opts)`. To load a bundle without verifying it, pass `#{verify_signatures => false}`
+- **Python**, **Go**: Reading a bundle's manifest, variants or schemas now verifies the manifest's signature, so it needs a trusted public key too. Previously only loading or extracting the plugin did. To read them without verifying, turn verification off as shown above
+- **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
+- **Java/Kotlin**: `rustbridge-kotlin` needs Kotlin 2.3 or later (was 2.2)
+- **Java/Kotlin**: Apart from its annotations, Jackson is no longer part of the API, so later Jackson updates should not affect your code. `JsonMapper` is no longer public. If your code uses Jackson for more than annotations, add it as a dependency, in any version. rustbridge itself now uses Jackson 3; the JSON sent to plugins has not changed
+- **Java/Kotlin**: Code that uses the Kotlin extensions must be recompiled. When JSON does not match the type, typed Kotlin calls now throw a `RuntimeException` with the Jackson exception as its cause, as the Java ones do
+- **Python**: Python 3.11 or later is required. Python 3.10 is out of support
+- **Go**: The module is now `github.com/jrobhoward/rustbridge/rustbridge-go`, so that `go get` works. Under the old name, `github.com/jrobhoward/rustbridge-go`, it could not be installed
+- **Go**: Go 1.26 or later is required, by the current `golang.org/x/crypto`. Security scanners flag the version used before, although the affected parts were not used
+
+### Changed
+- **Rust**: JSON calls are faster, because a plugin's response is no longer parsed and rewritten on its way to the host. With a Rust host they take about half as long. Hosts now get the JSON exactly as the plugin wrote it: previously its keys were sorted and its whitespace removed
+- **Rust**: `rustbridge-bundle` verifies signatures with the `minisign-verify` crate, so `rustbridge-consumer` no longer pulls in `minisign`, `scrypt` and `rpassword`
+- **Java/Kotlin**: Signatures are verified with the JDK's Ed25519 instead of `net.i2p.crypto:eddsa`, which is unmaintained and accepts altered copies of a valid signature (signature malleability)
+- **Java/Kotlin**: Updated dependencies, including Jackson and Bouncy Castle, which fix published security advisories
+- **C#**: The packages now include builds for .NET 10 as well as .NET 8, and use newer versions of NSec
+- **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
+- **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
+
+### Added
+- **Rust**: `rustbridge keygen` and the commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so keys can be made and bundles signed in CI. Otherwise they prompt for it as before, and stop with an error if there is no terminal to prompt on. On Windows they used to wait for ever
+- **Rust**, **Python**: Bundles can contain plugins for FreeBSD on x86_64 (`freebsd-x86_64`), and Rust and Python applications can load them there. CI does not test this platform
+- **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
+- **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
+- **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
+
+### Fixed
+- **Rust**: `rustbridge bundle create` accepts Windows paths with a drive letter, such as `--lib windows-x86_64:C:\build\plugin.dll`. The drive letter was read as a variant name. `--schema`, `--sbom`, `--generate-header` and `--generate-schema` had the same problem
+- **Python**: On Windows, closing a plugin unloads its library once calls on other threads have returned, so the temporary copy is deleted when the program exits. Previously it stayed in the temporary directory. Counting those calls adds about 1 μs to each call on Windows
+- **Python**: Requests, responses and configuration are copied in one step instead of byte by byte. A binary call with an 84 KB request took 13 ms longer
+- **Rust**: Java and Kotlin projects from `rustbridge new` print text such as `µs` correctly through `gradlew run` on Windows
+- **Rust**: `rustbridge pack` and `bundle create` record the build machine's target triple as `host` in the build info
+- **Rust**, **Erlang**: A bundle that also has a platform unknown to this version can be opened. Previously the whole bundle was rejected
+- **Rust**: A plugin's state can no longer be overwritten when two threads change it at the same time, for example when a call panics during shutdown
+- **Rust**: `rustbridge promote`, `bundle slim` and `bundle combine` keep the schemas, license and notices in the manifest, so that applications can find them. `bundle combine` also keeps the SBOM files
+- **Rust**: `rustbridge bundle combine` fails if the bundles have different schemas, as documented. Use `--schema-mismatch warn` to combine them anyway
+- **Rust**: Java and Kotlin projects from `rustbridge new` use the Java that runs Gradle, if it is 21 or later. Previously they needed Java 21 itself, and failed to build with only a newer one
+- **Rust**, **Erlang**: Loading a rebuilt bundle no longer overwrites a library that another program is using, which could crash either program. On macOS, the second program was killed
+- **Java/Kotlin**, **C#**, **Python**: The temporary copy of a plugin's library is deleted when the program exits. On Windows, it stays if the library is still loaded
+- **Rust**: Generated JSON schemas are valid for `usize` fields and types from other files, and `#[serde(default)]` fields are not required
+- **Java/Kotlin**, **C#**, **Python**: Extracting a schema creates the output directory if it does not exist
+- **Rust**: `rustbridge keygen` creates secret keys that only you can read. Keys made before may be readable by other users: run `chmod 600 ~/.rustbridge/signing.key`
+- **Rust**, **Java/Kotlin**, **C#**, **Python**: When a call fails, the error has the plugin's message. Previously the message was the plugin's whole JSON response
+- **Go**: When a plugin panics, the error has the panic message and its code. Previously it was a JSON parse error
+- **Rust**: Error messages from binary calls no longer end with a NUL character
+- **Rust**: `rustbridge bundle list` shows platforms and variants in alphabetical order
+- **Rust**: Shutting down a plugin now waits up to 5 seconds for log callbacks that are still running. Previously a plugin could call the host's log callback after the host had freed it, if another thread was logging during shutdown
+- **Python**: Log callbacks no longer read past the end of the message in the plugin's memory. Messages containing a NUL character are no longer cut off
+- **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
+- **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected
+- **Rust**: Plugins loaded with `rustbridge-consumer` from different library files, or from bundles, each keep their own log callback. Previously the callback of the last plugin loaded received the messages of all of them, including plugins loaded without one. A callback that panics no longer aborts the process
+- **Rust**: `PluginFactory::create_configured` now receives the configuration data set by the host. Previously no host loader passed it on, so plugins using `rustbridge_entry!(MyPlugin::create)` were always built with `Default`. Plugins need to be rebuilt with this release; hosts do not. A constructor error now makes `plugin_init` fail and is sent to the host's log callback
+- **Rust**: The `log_level` setting now applies to every plugin instance. Previously only the first one in a process could turn on more verbose logging
+- **Rust**: The `shutdown_timeout_ms` setting is now respected. Previously the timeout was always 5 seconds
+- **Rust**: A panic in a plugin's constructor (`PluginFactory::create_configured` or `Default::default`) no longer aborts the host process. The `plugin_create` and `plugin_create_with_config` functions generated by `rustbridge_entry!` now catch it and return null
+- **Rust**: `plugin_free_buffer`, `plugin_set_log_level`, `plugin_get_state`, `plugin_get_rejected_count` and `rb_response_free` now catch panics like the other FFI functions. Previously a plugin whose `Drop` panicked could abort the host if it was shut down while another thread was in one of the calls that take a handle
+- **Rust**: A panic caught in `plugin_init` or `plugin_shutdown` no longer leaks its error message
+- **Rust**: Shutting down one plugin instance no longer removes the binary message handlers of the other instances in the process, which made their binary calls fail with error 6. Handlers are now cleared when the last instance is gone, including after a failed start or a panic in `on_stop`
+- **Rust**: The host's log callback is now removed when `plugin_init` fails or a plugin panics in `on_stop`. Previously it stayed installed, so later logging could call a function the host had already freed. `plugin_init` also no longer leaks the plugin when the config is invalid
+- **Rust**: Binary transport responses are now freed with the same layout they were allocated with. Previously `rb_response_free` used a different alignment, which is undefined behaviour and can corrupt the heap with some allocators
+- **Rust**: A binary response too large for the 32-bit size fields of `RbResponse` is now returned as an error (code 11) instead of with truncated sizes
+- **Rust**: `RbString::as_str` and `RbString::to_string` return `None` for invalid UTF-8 instead of causing undefined behaviour
+- **Rust**: `plugin_init` reports an invalid config through the host's log callback instead of writing to the host's stderr
+- **Docs**: The binary transport examples read request and response structs with `ptr::read_unaligned`. They cast a byte pointer to a struct reference, which is undefined behaviour if the bytes are not aligned: plugins that copied this code should make the same change
+- **Rust**: `SigningKey::from_minisign` loads a key without a password when `password` is `None`, as documented. It rejected those keys, and prompted on the terminal for encrypted ones
+- **Docs**: The examples of loading bundles used a static `BundleLoader.load` method that does not exist
+- **Docs**: The guide in `docs/creating-plugins` depends on the `rustbridge` crate. It listed only the sub-crates, and did not compile
+- **Docs**: `RbLogCallback` in `include/rustbridge_types.h` was missing its `target` parameter: C hosts that use it need to add the parameter to their callback. The binary transport error codes in `docs/TRANSPORT.md` were wrong
+- **Docs**: The `RbResponse` struct in `docs/FFI.md` and `docs/TRANSPORT.md` had the wrong field order and types
+
 ## 2026-12-01 — Rust 2.0.0
 
 **Published:** Rust crates 2.0.0 (crates.io), rustbridge-cli 2.0.0

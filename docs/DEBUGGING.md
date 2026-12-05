@@ -509,7 +509,7 @@ nm -gU target/release/libplugin.dylib | grep plugin_
 ```
 
 **Solutions:**
-- Verify `pub use rustbridge_ffi::{...}` in lib.rs
+- Verify `pub use rustbridge::ffi_exports::*;` in lib.rs
 - Check `crate-type = ["cdylib"]` in Cargo.toml
 - Rebuild the plugin
 
@@ -760,6 +760,10 @@ long duration = System.nanoTime() - start;
 
 System.out.printf("Call took: %.3f ms%n", duration / 1_000_000.0);
 ```
+
+### Tracing Calls in a Running Application
+
+See the [tracing tutorial](./tutorials/09-tracing/README.md).
 
 ### Profiling with perf (Linux)
 

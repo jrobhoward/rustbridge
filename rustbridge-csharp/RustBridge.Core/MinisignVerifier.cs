@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using NSec.Cryptography;
 
 namespace RustBridge;
@@ -25,11 +26,12 @@ public class MinisignVerifier
     private const int KeyIdBytes = 8;
     private const int AlgorithmIdBytes = 2;
 
-    // Algorithm ID for Ed25519 public key ("Ed" = 0x45, 0x64)
-    private static readonly byte[] Ed25519PubkeyAlgorithmId = { 0x45, 0x64 };
+    private const string UntrustedCommentPrefix = "untrusted comment: ";
+    private const string TrustedCommentPrefix = "trusted comment: ";
 
-    // Algorithm ID for Ed25519 signature ("ED" = 0x45, 0x44)
-    private static readonly byte[] Ed25519SigAlgorithmId = { 0x45, 0x44 };
+    private static ReadOnlySpan<byte> PublicKeyAlgorithmId => "Ed"u8;
+    private static ReadOnlySpan<byte> SignatureAlgorithmId => "ED"u8; // prehashed with BLAKE2b
+    private static ReadOnlySpan<byte> LegacyAlgorithmId => "Ed"u8; // not prehashed
 
     private readonly PublicKey _publicKey;
     private readonly byte[] _keyId;
@@ -68,7 +70,7 @@ public class MinisignVerifier
         byte[] decoded;
         try
         {
-            decoded = Convert.FromBase64String(publicKeyBase64.Trim());
+            decoded = DecodeBase64(publicKeyBase64.Trim());
         }
         catch (FormatException ex)
         {
@@ -84,7 +86,7 @@ public class MinisignVerifier
 
         // Verify algorithm ID
         var algorithmId = decoded.AsSpan(0, AlgorithmIdBytes);
-        if (!algorithmId.SequenceEqual(Ed25519PubkeyAlgorithmId))
+        if (!algorithmId.SequenceEqual(PublicKeyAlgorithmId))
         {
             throw new ArgumentException(
                 $"Invalid algorithm ID: expected Ed25519, got {Convert.ToHexString(algorithmId)}");
@@ -100,7 +102,7 @@ public class MinisignVerifier
     }
 
     /// <summary>
-    /// Parse a minisign signature from the multi-line format.
+    /// Parse the contents of a .minisig file.
     /// <para>
     /// Format:
     /// <code>
@@ -110,23 +112,36 @@ public class MinisignVerifier
     /// &lt;base64-encoded global signature&gt;
     /// </code>
     /// </para>
-    /// We only use the second line (the signature itself).
     /// </summary>
-    private static (byte[] keyId, byte[] signature, bool isPrehashed) ParseSignature(string signatureString)
+    private static ParsedSignature ParseSignature(string signatureString)
     {
-        var lines = signatureString.Split('\n');
-        if (lines.Length < 2)
+        var text = signatureString.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (text.EndsWith('\n'))
         {
-            throw new CryptographicException("Invalid signature format: expected at least 2 lines");
+            text = text[..^1];
         }
 
-        // The signature is on the second line
-        var signatureBase64 = lines[1].Trim();
+        var lines = text.Split('\n');
+        if (lines.Length != 4)
+        {
+            throw new CryptographicException("Invalid signature format: expected 4 lines");
+        }
+        if (!lines[0].StartsWith(UntrustedCommentPrefix, StringComparison.Ordinal)
+            || !lines[2].StartsWith(TrustedCommentPrefix, StringComparison.Ordinal))
+        {
+            throw new CryptographicException("Invalid signature format: missing comment");
+        }
+        if (HasControlCharacter(lines[0]) || HasControlCharacter(lines[2]))
+        {
+            throw new CryptographicException("Invalid signature format: control character in comment");
+        }
 
         byte[] decoded;
+        byte[] globalSignature;
         try
         {
-            decoded = Convert.FromBase64String(signatureBase64);
+            decoded = DecodeBase64(lines[1]);
+            globalSignature = DecodeBase64(lines[3]);
         }
         catch (FormatException ex)
         {
@@ -139,71 +154,81 @@ public class MinisignVerifier
             throw new CryptographicException(
                 $"Invalid signature length: expected {expectedLength}, got {decoded.Length}");
         }
+        if (globalSignature.Length != Ed25519SignatureBytes)
+        {
+            throw new CryptographicException(
+                $"Invalid global signature length: expected {Ed25519SignatureBytes}, got {globalSignature.Length}");
+        }
 
-        // Check algorithm ID - "ED" = prehashed, "Ed" = legacy non-prehashed
         var algorithmId = decoded.AsSpan(0, AlgorithmIdBytes);
-        bool isPrehashed;
-        if (algorithmId.SequenceEqual(Ed25519SigAlgorithmId))
+        if (algorithmId.SequenceEqual(LegacyAlgorithmId))
         {
-            isPrehashed = true;  // "ED" - prehashed with BLAKE2b
+            throw new CryptographicException("Legacy minisign signatures are not supported");
         }
-        else if (algorithmId.SequenceEqual(Ed25519PubkeyAlgorithmId))
-        {
-            isPrehashed = false; // "Ed" - legacy non-prehashed
-        }
-        else
+        if (!algorithmId.SequenceEqual(SignatureAlgorithmId))
         {
             throw new CryptographicException(
                 $"Invalid algorithm ID in signature: expected Ed25519, got {Convert.ToHexString(algorithmId)}");
         }
 
-        // Extract key ID
-        var keyId = decoded.AsSpan(AlgorithmIdBytes, KeyIdBytes).ToArray();
-
-        // Extract signature
-        var signature = decoded.AsSpan(AlgorithmIdBytes + KeyIdBytes, Ed25519SignatureBytes).ToArray();
-
-        return (keyId, signature, isPrehashed);
+        return new ParsedSignature(
+            KeyId: decoded[AlgorithmIdBytes..(AlgorithmIdBytes + KeyIdBytes)],
+            Signature: decoded[(AlgorithmIdBytes + KeyIdBytes)..],
+            TrustedComment: lines[2][TrustedCommentPrefix.Length..],
+            GlobalSignature: globalSignature);
     }
 
     /// <summary>
-    /// Verify a minisign signature against data.
+    /// Check for ASCII control characters other than tab.
+    /// </summary>
+    private static bool HasControlCharacter(string text) =>
+        text.Any(c => (c < ' ' && c != '\t') || c == '\x7f');
+
+    /// <summary>
+    /// Decode standard base64, accepting only the canonical encoding.
+    /// </summary>
+    private static byte[] DecodeBase64(string encoded)
+    {
+        var decoded = Convert.FromBase64String(encoded);
+        if (Convert.ToBase64String(decoded) != encoded)
+        {
+            throw new FormatException("Base64 encoding is not canonical");
+        }
+        return decoded;
+    }
+
+    /// <summary>
+    /// Verify a minisign signature against data, including its trusted comment.
     /// </summary>
     /// <param name="data">The data that was signed.</param>
-    /// <param name="signatureString">The minisign signature (multi-line format).</param>
+    /// <param name="signatureString">The contents of a .minisig file.</param>
     /// <returns>True if the signature is valid, false otherwise.</returns>
-    /// <exception cref="CryptographicException">If signature parsing fails.</exception>
+    /// <exception cref="CryptographicException">
+    /// If the signature is malformed or has an unsupported type, such as legacy (not prehashed) signatures.
+    /// </exception>
     public bool Verify(byte[] data, string signatureString)
     {
         return Verify((ReadOnlySpan<byte>)data, signatureString);
     }
 
-    /// <summary>
-    /// Verify a minisign signature against data.
-    /// </summary>
-    /// <param name="data">The data that was signed.</param>
-    /// <param name="signatureString">The minisign signature (multi-line format).</param>
-    /// <returns>True if the signature is valid, false otherwise.</returns>
-    /// <exception cref="CryptographicException">If signature parsing fails.</exception>
+    /// <inheritdoc cref="Verify(byte[], string)"/>
     public bool Verify(ReadOnlySpan<byte> data, string signatureString)
     {
-        var (sigKeyId, signature, isPrehashed) = ParseSignature(signatureString);
+        var sig = ParseSignature(signatureString);
 
-        // Verify key ID matches
-        if (!sigKeyId.AsSpan().SequenceEqual(_keyId))
+        if (!sig.KeyId.AsSpan().SequenceEqual(_keyId))
         {
             return false;
         }
 
-        // Minisign "ED" signatures are prehashed - compute BLAKE2b-512 hash first
-        // This matches SIGALG_PREHASHED in the minisign crate
-        if (isPrehashed)
-        {
-            var hash = NSec.Cryptography.HashAlgorithm.Blake2b_512.Hash(data);
-            return SignatureAlgorithm.Ed25519.Verify(_publicKey, hash, signature);
-        }
+        var hash = NSec.Cryptography.HashAlgorithm.Blake2b_512.Hash(data);
+        // The global signature covers the signature and the trusted comment
+        byte[] signedComment = [.. sig.Signature, .. Encoding.UTF8.GetBytes(sig.TrustedComment)];
 
-        // Non-prehashed: verify directly without allocation
-        return SignatureAlgorithm.Ed25519.Verify(_publicKey, data, signature);
+        return SignatureAlgorithm.Ed25519.Verify(_publicKey, hash, sig.Signature)
+            && SignatureAlgorithm.Ed25519.Verify(_publicKey, signedComment, sig.GlobalSignature);
     }
+
+    private sealed record ParsedSignature(
+        byte[] KeyId, byte[] Signature, string TrustedComment, byte[] GlobalSignature);
 }

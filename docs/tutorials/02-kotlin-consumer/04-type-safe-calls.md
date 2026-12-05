@@ -44,7 +44,7 @@ data class MatchResponse(
 
 // Configuration type
 data class PluginConfig(
-    @JsonProperty("cache_size")
+    @param:JsonProperty("cache_size")
     val cacheSize: Int = 100
 )
 ```
@@ -54,8 +54,8 @@ data class PluginConfig(
 Add an extension function that handles serialization:
 
 ```kotlin
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.Plugin
 
 val mapper = jacksonObjectMapper()
@@ -78,6 +78,7 @@ Now you can write:
 ```kotlin
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.LogCallback
+import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.PluginConfig as RbPluginConfig
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 
@@ -137,8 +138,8 @@ Here's the complete file:
 package com.example
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.LogCallback
 import io.github.jrobhoward.rustbridge.LogLevel
@@ -158,7 +159,7 @@ data class MatchResponse(
 )
 
 data class PluginConfig(
-    @JsonProperty("cache_size")
+    @param:JsonProperty("cache_size")
     val cacheSize: Int = 100
 )
 
@@ -234,7 +235,8 @@ fun main(args: Array<String>) {
 Output:
 
 ```
-[INFO] regex_plugin: regex-plugin started cache_size=100
+[INFO] regex_plugin: Creating regex plugin with custom configuration cache_size=50
+[INFO] regex_plugin: regex-plugin started cache_size=50
 [INFO] rustbridge_ffi::handle: Plugin started successfully
 
 === Pattern Matching ===
@@ -264,7 +266,7 @@ try {
 } catch (e: PluginException) {
     // Plugin returned an error (e.g., invalid regex)
     println("Plugin error: ${e.message}")
-} catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+} catch (e: tools.jackson.core.JacksonException) {
     // JSON serialization/deserialization failed
     println("JSON error: ${e.message}")
 }

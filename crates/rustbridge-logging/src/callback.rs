@@ -1,9 +1,23 @@
 //! FFI log callback management
 
-use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rustbridge_core::LogLevel;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering, fence};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long to wait for calls to a callback that is being removed
+///
+/// A limit is needed because a call may never finish: for example, it may be
+/// waiting for the thread that is shutting the plugin down.
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+
+thread_local! {
+    /// The log callbacks this thread is inside
+    static CALLS: RefCell<Vec<*const LogCallback>> = const { RefCell::new(Vec::new()) };
+}
 
 /// FFI callback function type for logging
 ///
@@ -24,7 +38,7 @@ pub type LogCallback = extern "C" fn(
 );
 
 /// Global log callback manager
-static CALLBACK_MANAGER: OnceCell<LogCallbackManager> = OnceCell::new();
+static CALLBACK_MANAGER: OnceLock<LogCallbackManager> = OnceLock::new();
 
 /// Manager for FFI log callbacks
 ///
@@ -33,13 +47,13 @@ static CALLBACK_MANAGER: OnceCell<LogCallbackManager> = OnceCell::new();
 /// (the callback function pointer is tied to the plugin's FFI arena lifetime).
 ///
 /// Log level is shared globally and persists across plugin reload cycles.
+#[derive(Debug)]
 pub struct LogCallbackManager {
-    callback: RwLock<Option<LogCallback>>,
+    /// Each call in progress holds a reference to the callback
+    callback: RwLock<Option<Arc<LogCallback>>>,
     level: AtomicU8,
     /// Number of active plugins using this callback manager
     ref_count: AtomicUsize,
-    /// Whether the current callback was registered by a plugin (vs None)
-    has_callback: std::sync::atomic::AtomicBool,
 }
 
 impl LogCallbackManager {
@@ -49,7 +63,6 @@ impl LogCallbackManager {
             callback: RwLock::new(None),
             level: AtomicU8::new(LogLevel::Info as u8),
             ref_count: AtomicUsize::new(0),
-            has_callback: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -59,9 +72,27 @@ impl LogCallbackManager {
     }
 
     /// Set the log callback
+    ///
+    /// Waits for calls to the previous callback to finish, because the host may
+    /// free it as soon as this returns.
     pub fn set_callback(&self, callback: Option<LogCallback>) {
-        let mut guard = self.callback.write();
-        *guard = callback;
+        let previous = std::mem::replace(&mut *self.callback.write(), callback.map(Arc::new));
+        let Some(previous) = previous else {
+            return;
+        };
+
+        // Calls on this thread can't finish until this returns
+        let id = Arc::as_ptr(&previous);
+        let own_calls = CALLS
+            .try_with(|calls| calls.borrow().iter().filter(|call| **call == id).count())
+            .unwrap_or(0);
+        let references = 1 + own_calls;
+        let deadline = Instant::now() + CALL_TIMEOUT;
+        while Arc::strong_count(&previous) > references && Instant::now() < deadline {
+            thread::sleep(Duration::from_micros(100));
+        }
+        // Pairs with the release when a call drops its reference
+        fence(Ordering::Acquire);
     }
 
     /// Register a plugin with the callback manager
@@ -79,11 +110,8 @@ impl LogCallbackManager {
         self.ref_count.fetch_add(1, Ordering::SeqCst);
 
         // Set callback if provided
-        if let Some(cb) = callback {
-            let mut guard = self.callback.write();
-            *guard = Some(cb);
-            self.has_callback
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+        if callback.is_some() {
+            self.set_callback(callback);
         }
     }
 
@@ -106,12 +134,7 @@ impl LogCallbackManager {
     pub fn unregister_plugin(&self) {
         // ALWAYS clear the callback first, before decrementing ref count.
         // This prevents use-after-free when the plugin's arena is closed.
-        {
-            let mut guard = self.callback.write();
-            *guard = None;
-            self.has_callback
-                .store(false, std::sync::atomic::Ordering::SeqCst);
-        } // Write lock must be released BEFORE logging to avoid deadlock
+        self.set_callback(None);
 
         let prev_count = self.ref_count.fetch_sub(1, Ordering::SeqCst);
 
@@ -132,7 +155,7 @@ impl LogCallbackManager {
 
     /// Get the current log callback
     pub fn get_callback(&self) -> Option<LogCallback> {
-        *self.callback.read()
+        self.callback.read().as_deref().copied()
     }
 
     /// Set the log level
@@ -161,10 +184,10 @@ impl LogCallbackManager {
             return;
         }
 
-        // Get callback
-        let callback = match self.get_callback() {
-            Some(cb) => cb,
-            None => return,
+        // Get callback. Holding a reference keeps `set_callback` waiting.
+        let callback = self.callback.read().clone();
+        let Some(callback) = callback else {
+            return;
         };
 
         // Prepare target as C string
@@ -173,13 +196,15 @@ impl LogCallbackManager {
             Err(_) => return, // Invalid target string
         };
 
-        // Invoke callback
+        // Invoke callback. `CALLS` is not available while the thread is exiting.
+        let _ = CALLS.try_with(|calls| calls.borrow_mut().push(Arc::as_ptr(&callback)));
         callback(
             level as u8,
             target_cstring.as_ptr(),
             message.as_ptr(),
             message.len(),
         );
+        let _ = CALLS.try_with(|calls| calls.borrow_mut().pop());
     }
 }
 
@@ -190,8 +215,10 @@ impl Default for LogCallbackManager {
 }
 
 // Ensure LogCallbackManager is thread-safe
-unsafe impl Send for LogCallbackManager {}
-unsafe impl Sync for LogCallbackManager {}
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<LogCallbackManager>();
+};
 
 #[cfg(test)]
 #[path = "callback/callback_tests.rs"]

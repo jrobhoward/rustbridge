@@ -5,8 +5,8 @@
 [![Rust](https://img.shields.io/badge/rust-1.93.1%2B-orange.svg)](https://www.rust-lang.org)
 [![Java](https://img.shields.io/badge/java-21%2B-red.svg)](https://openjdk.org)
 [![.NET](https://img.shields.io/badge/.NET-8.0%2B-purple.svg)](https://dotnet.microsoft.com)
-[![Python](https://img.shields.io/badge/python-3.10%2B-green.svg)](https://www.python.org)
-[![Go](https://img.shields.io/badge/go-1.21%2B_(tier--2)-lightblue.svg)](https://go.dev)
+[![Python](https://img.shields.io/badge/python-3.11%2B-green.svg)](https://www.python.org)
+[![Go](https://img.shields.io/badge/go-1.26%2B_(tier--2)-lightblue.svg)](https://go.dev)
 [![Erlang](https://img.shields.io/badge/erlang%2FOTP-27%2B_(tier--2)-lightblue.svg)](https://www.erlang.org)
 [![crates.io](https://img.shields.io/crates/v/rustbridge-cli.svg)](https://crates.io/crates/rustbridge-cli)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.jrobhoward.rustbridge/rustbridge-core.svg)](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge)
@@ -85,21 +85,15 @@ rustbridge handles the messy bits. You get:
 - **One plugin, many languages** — Same binary called from Java, Kotlin, C#, Python, Go, or Erlang
 - **Production-ready bundles** — Code signing, SBOM, checksums, multi-platform support
 - **Managed lifecycle** — Startup, shutdown, and logging callbacks built-in
+- **Observability (opt-in)** — Watch calls in a running application with `bpftrace`, `dtrace` or ETW, by building the plugin with the `probes` feature ([tutorial](https://github.com/jrobhoward/rustbridge/blob/main/docs/tutorials/09-tracing/README.md))
 
 ## Project Status
 
-Components planned for a 1.0 release:
+rustbridge is stable and in maintenance. I plan to update it two or three times a year, and sooner for security advisories or GitHub issues that need it.
 
-| Component         | Status      |
-|-------------------|-------------|
-| JSON Transport    | Stable      |
-| Plugin Lifecycle  | Stable      |
-| Bundle Format     | Stable      |
-| Java FFM Bindings | Stable      |
-| C# Bindings       | Stable      |
-| Python Bindings   | Stable      |
-| Binary Transport  | Stable      |
-| Documentation     | Stable      |
+- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 1.x or 2.x to 3.0
+- [Roadmap](https://github.com/jrobhoward/rustbridge/blob/main/docs/ROADMAP.md) — Ideas for later
+- [Support policy](https://github.com/jrobhoward/rustbridge/blob/main/docs/VERSIONING.md#support-policy) — Which versions get fixes
 
 ## The .rbp Bundle
 
@@ -135,9 +129,11 @@ rustbridge bundle create \
 
 Load from any language; rustbridge will auto-detect the platform:
 
-```java
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp");
+```python
+plugin = BundleLoader(verify_signatures=False).load("my-plugin-1.0.0.rbp")
 ```
+
+In production, [sign your bundles](./docs/BUNDLE_FORMAT.md#code-signing-optional) and pass the loader your public key instead.
 
 ## Quick Example
 
@@ -185,9 +181,9 @@ first plugin and call it from Java
 | Java     | 21+       | [docs/using-plugins/JAVA_FFM.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/JAVA_FFM.md) |
 | Kotlin   | 2.0+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
 | C#       | .NET 8.0+ | [docs/using-plugins/CSHARP.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/CSHARP.md)     |
-| Python   | 3.10+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
+| Python   | 3.11+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
 | Rust     | 1.93.1+   | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
-| Go       | 1.21+     | [docs/using-plugins/GO.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/GO.md) (Tier 2)    |
+| Go       | 1.26+     | [docs/using-plugins/GO.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/GO.md) (Tier 2)    |
 | Erlang   | OTP 27+   | [docs/using-plugins/ERLANG.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/ERLANG.md) (Tier 2) |
 
 > **Note**: Java 21 users must add `--enable-preview` flag. It works, but Java 22+ is recommended.
@@ -204,7 +200,7 @@ pip install rustbridge                                                      # Py
 dotnet add package RustBridge.Core && dotnet add package RustBridge.Native   # C# (NuGet)
 ```
 
-Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0`.
+Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0`.
 
 📖 **[Full Installation Guide](https://github.com/jrobhoward/rustbridge/blob/main/docs/INSTALL.md)** — All languages
 and package managers.

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 /// The type_tag identifies the handler, and payload contains the
 /// serialized request data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RequestEnvelope {
     /// Message type identifier (e.g., "user.create", "order.submit")
     pub type_tag: String,
@@ -80,6 +81,7 @@ impl RequestEnvelope {
 /// Response status indicating success or failure
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ResponseStatus {
     /// Request completed successfully
     Success,
@@ -89,6 +91,7 @@ pub enum ResponseStatus {
 
 /// Response envelope wrapping a response for FFI transport
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ResponseEnvelope {
     /// Response status
     pub status: ResponseStatus,
@@ -125,12 +128,6 @@ impl ResponseEnvelope {
     /// Create a success response from a serializable value
     pub fn success_typed<T: Serialize>(value: &T) -> Result<Self, serde_json::Error> {
         Ok(Self::success(serde_json::to_value(value)?))
-    }
-
-    /// Create a success response from raw bytes (already JSON-encoded)
-    pub fn success_raw(data: &[u8]) -> Result<Self, serde_json::Error> {
-        let payload: serde_json::Value = serde_json::from_slice(data)?;
-        Ok(Self::success(payload))
     }
 
     /// Create an error response

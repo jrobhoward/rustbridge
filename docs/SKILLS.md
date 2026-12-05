@@ -490,22 +490,18 @@ rustbridge is designed to support plugin reload cycles (load → shutdown → re
 
 The framework uses the following global state:
 
-1. **HANDLE_MANAGER** (`OnceCell<PluginHandleManager>`) - Stores active plugin handles in a DashMap
-2. **CALLBACK_MANAGER** (`OnceCell<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
-3. **BINARY_HANDLERS** (`thread_local! HashMap`) - Stores binary message handlers per thread
-4. **ReloadHandle** - Tracing subscriber filter reload handle
+1. **HANDLE_MANAGER** (`OnceLock<PluginHandleManager>`) - Stores active plugin handles in a DashMap
+2. **CALLBACK_MANAGER** (`OnceLock<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
+3. **BINARY_HANDLERS** (`OnceLock<DashMap>`) - Stores binary message handlers, shared by all plugin instances
+4. **FILTER** (`OnceLock`) - Tracing subscriber level filter
 
 ### Reload Safety Guarantees
 
 **Automatic cleanup on shutdown:**
 - Plugin handles are removed from HANDLE_MANAGER when `plugin_shutdown()` is called
-- Log callback is cleared when the last plugin unregisters (ref count reaches 0)
-- Binary handlers are cleared on shutdown to prevent stale handlers
+- Log callback is cleared whenever a plugin shuts down or fails to start, because the host may free it afterwards
+- Binary handlers are cleared when the last plugin instance is gone, to prevent stale handlers
 - Reload handle persists across reloads (logging only initializes once per process)
-
-**Thread-local state:**
-- Binary handlers are cleared per-thread on shutdown
-- Each thread maintains its own handler registry
 
 ### Safe Global State Patterns for Plugin Authors
 
@@ -588,7 +584,7 @@ void testReloadCycle() {
 
 ### Known Limitations
 
-1. **OnceCell globals persist** - The OnceCell containers themselves are never cleared (only their contents)
+1. **OnceLock globals persist** - The OnceLock containers themselves are never cleared (only their contents)
 2. **Static initialization order** - Rust doesn't guarantee initialization order across reloads
 3. **Platform-specific behavior** - Some platforms may cache dynamic libraries differently
 

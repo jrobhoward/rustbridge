@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Plugin configuration passed during initialization
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PluginConfig {
     /// Plugin-specific configuration data
     ///
@@ -63,6 +64,42 @@ impl PluginConfig {
     /// Create a new empty configuration
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Set the plugin-specific configuration data
+    pub fn with_data(mut self, data: serde_json::Value) -> Self {
+        self.data = data;
+        self
+    }
+
+    /// Set the initialization parameters
+    pub fn with_init_params(mut self, params: serde_json::Value) -> Self {
+        self.init_params = Some(params);
+        self
+    }
+
+    /// Set the number of async worker threads
+    pub fn with_worker_threads(mut self, threads: usize) -> Self {
+        self.worker_threads = Some(threads);
+        self
+    }
+
+    /// Set the initial log level
+    pub fn with_log_level(mut self, level: LogLevel) -> Self {
+        self.log_level = level;
+        self
+    }
+
+    /// Set the maximum number of concurrent operations (0 = unlimited)
+    pub fn with_max_concurrent_ops(mut self, max: usize) -> Self {
+        self.max_concurrent_ops = max;
+        self
+    }
+
+    /// Set the shutdown timeout in milliseconds
+    pub fn with_shutdown_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.shutdown_timeout_ms = timeout_ms;
+        self
     }
 
     /// Create configuration from JSON bytes
@@ -167,6 +204,7 @@ impl PluginConfig {
 
 /// Plugin metadata from bundle manifest
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PluginMetadata {
     /// Plugin name
     pub name: String,
