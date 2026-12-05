@@ -100,8 +100,8 @@ public class BundleLoader implements AutoCloseable {
      * Extract the library for the current platform to a unique temporary directory.
      *
      * <p>The library is extracted to a unique subdirectory under the system temp directory,
-     * ensuring no conflicts with other extractions. The caller is responsible for cleaning
-     * up the temporary directory when done.
+     * ensuring no conflicts with other extractions. It is deleted when the program exits,
+     * except on Windows if the library is still loaded.
      *
      * <p>Uses the default variant (typically "release").
      *
@@ -113,9 +113,12 @@ public class BundleLoader implements AutoCloseable {
         // Create unique temp directory under system temp path
         Path tempBase = Paths.get(System.getProperty("java.io.tmpdir"));
         Path tempDir = Files.createTempDirectory(tempBase, "rustbridge-");
+        tempDir.toFile().deleteOnExit();
         String platform = detectPlatform();
         String variant = getDefaultVariant(platform);
-        return extractLibraryInternal(platform, variant, tempDir, false);
+        Path library = extractLibraryInternal(platform, variant, tempDir, false);
+        library.toFile().deleteOnExit();
+        return library;
     }
 
     /**

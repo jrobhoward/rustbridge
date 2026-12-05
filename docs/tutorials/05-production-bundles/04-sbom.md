@@ -46,6 +46,8 @@ cargo sbom --output-format cyclone_dx_json_1_6 > sbom.cdx.json
 
 > **Note**: Use `cargo sbom --help` to see all available formats. CycloneDX 1.6 is recommended.
 
+> **Note**: The SBOM can contain your name, as its author. Check it before you publish the bundle.
+
 ### Using cargo-sbom (SPDX)
 
 `cargo-sbom` can also generate SPDX format (it's actually the default):
@@ -58,13 +60,25 @@ cargo sbom --output-format spdx_json_2_3 > sbom.spdx.json
 
 ## Include SBOM in Bundle
 
+The `bundle create` commands on this page need your platform and library. Set them once, on Linux:
+
+```bash
+export PLUGIN_LIB=linux-x86_64:target/release/libjson_plugin.so
+```
+
+Or on macOS:
+
+```bash
+export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
+```
+
 Use the `--sbom` flag:
 
 ```bash
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --sbom sbom.cdx.json:sbom.cdx.json \
   --sign-key ~/.rustbridge/signing.key \
   --output json-plugin-0.1.0.rbp
@@ -76,7 +90,7 @@ Include both formats:
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --sbom sbom.cdx.json:sbom.cdx.json \
   --sbom sbom.spdx.json:sbom.spdx.json \
   --sign-key ~/.rustbridge/signing.key \
@@ -126,7 +140,7 @@ The manifest references the SBOM files:
 ### Command Line
 
 ```bash
-unzip -j json-plugin-0.1.0.rbp "sbom/*" -d ./
+unzip -j json-plugin-0.1.0.rbp "sbom/*" -d extracted
 ```
 
 ### Java
@@ -241,7 +255,7 @@ Then add it to the bundle:
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --sbom sbom.cdx.json:sbom.cdx.json \
   --notices NOTICES.txt \
   --sign-key ~/.rustbridge/signing.key \

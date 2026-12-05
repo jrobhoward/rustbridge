@@ -449,6 +449,8 @@ completion.set_exception(e)
 Errors are propagated through the `Future`:
 
 ```python
+from rustbridge.core.plugin_exception import PluginException
+
 try:
     response = sync_plugin.call("invalid.tag", "{}")
 except PluginException as e:

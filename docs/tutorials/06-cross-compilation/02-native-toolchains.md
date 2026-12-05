@@ -49,6 +49,7 @@ rustbridge bundle create \
 ### macOS Apple Silicon (M1/M2/M3)
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
 cargo build --release
 
 rustbridge bundle create \

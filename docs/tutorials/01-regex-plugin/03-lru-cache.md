@@ -150,59 +150,53 @@ tracing::debug!(
 
 ## Update Tests
 
-Add tests to check the `cached` field:
+Add these tests to the `tests` module, to check the `cached` field:
 
 ```rust
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests {
-    use super::*;
+#[tokio::test]
+async fn handle_request___first_request___not_cached() {
+    let plugin = RegexPlugin::default();
+    let ctx = PluginContext::new(PluginConfig::default());
 
-    #[tokio::test]
-    async fn handle_request___first_request___not_cached() {
-        let plugin = RegexPlugin::default();
-        let ctx = PluginContext::new(PluginConfig::default());
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "test123".to_string(),
+    })
+        .unwrap();
 
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "test123".to_string(),
-        })
-            .unwrap();
+    let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
 
-        let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
-        let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
+    assert!(match_response.matches);
+    assert!(!match_response.cached);  // First time, not cached
+}
 
-        assert!(match_response.matches);
-        assert!(!match_response.cached);  // First time, not cached
-    }
+#[tokio::test]
+async fn handle_request___same_pattern_twice___second_is_cached() {
+    let plugin = RegexPlugin::default();
+    let ctx = PluginContext::new(PluginConfig::default());
 
-    #[tokio::test]
-    async fn handle_request___same_pattern_twice___second_is_cached() {
-        let plugin = RegexPlugin::default();
-        let ctx = PluginContext::new(PluginConfig::default());
+    // First request
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "test123".to_string(),
+    })
+        .unwrap();
 
-        // First request
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "test123".to_string(),
-        })
-            .unwrap();
+    let _ = plugin.handle_request(&ctx, "match", &request).await.unwrap();
 
-        let _ = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    // Second request with same pattern
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "456".to_string(),
+    })
+        .unwrap();
 
-        // Second request with same pattern
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "456".to_string(),
-        })
-            .unwrap();
+    let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
 
-        let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
-        let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
-
-        assert!(match_response.matches);
-        assert!(match_response.cached);  // Second time, from cache!
-    }
+    assert!(match_response.matches);
+    assert!(match_response.cached);  // Second time, from cache!
 }
 ```
 

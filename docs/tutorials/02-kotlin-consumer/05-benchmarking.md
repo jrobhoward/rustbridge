@@ -22,22 +22,15 @@ Instead of creating separate bundles, we can package both debug and release buil
 cd $RUSTBRIDGE_WORKSPACE/regex-plugin
 
 # Build both variants
-cargo build                # Debug
-cargo build --release      # Release
+cargo build
+cargo build --release
 
 # Create bundle with both variants
-rustbridge bundle create \
-  --name regex-plugin \
-  --version 0.1.0 \
-  --lib linux-x86_64:target/release/libregex_plugin.so \
-  --lib linux-x86_64:debug:target/debug/libregex_plugin.so \
-  --output regex-plugin-0.1.0.rbp
+rustbridge pack --dev
 
 # Copy to Kotlin app
-cp regex-plugin-0.1.0.rbp $RUSTBRIDGE_WORKSPACE/regex-kotlin-app/consumers/kotlin/
+cp target/bundle/regex-plugin-0.1.0-dev.rbp $RUSTBRIDGE_WORKSPACE/regex-kotlin-app/consumers/kotlin/regex-plugin-0.1.0.rbp
 ```
-
-> **Note**: Format is `PLATFORM:VARIANT:PATH`. If variant is omitted, it defaults to "release".
 
 ## Complete Benchmark Code
 

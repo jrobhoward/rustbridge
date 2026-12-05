@@ -435,8 +435,8 @@ The generated `build.gradle.kts` already enables FFM, so you don't need to chang
 ```kotlin
 java {
     toolchain {
-        // FFM requires Java 21+
-        languageVersion.set(JavaLanguageVersion.of(21))
+        // Use the Java that runs Gradle. FFM requires Java 21+
+        languageVersion.set(JavaLanguageVersion.of(maxOf(21, JavaVersion.current().majorVersion.toInt())))
     }
 }
 

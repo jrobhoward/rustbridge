@@ -72,7 +72,8 @@ dependencies {
 }
 
 kotlin {
-    jvmToolchain(21)  // FFM requires Java 21+ (LTS: 21, 25)
+    // Use the Java that runs Gradle. FFM requires Java 21+
+    jvmToolchain(maxOf(21, JavaVersion.current().majorVersion.toInt()))
 }
 
 application {

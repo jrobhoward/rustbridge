@@ -30,6 +30,10 @@ Then reload your shell (`source ~/.bashrc` or open a new terminal).
 [Environment]::SetEnvironmentVariable("RUSTBRIDGE_WORKSPACE", "$HOME\rustbridge-workspace", "User")
 ```
 
+> **macOS**: To paste commands that have comments, run `setopt interactive_comments` first, or add it to your `~/.zshrc`. Otherwise zsh treats `#` as part of the command.
+
+> **Note**: The sample output is from Linux. On macOS, you'll see `darwin-aarch64` instead of `linux-x86_64`, and libraries end in `.dylib` instead of `.so`.
+
 > **Note**: Windows users should translate bash commands (e.g., `cp` → `copy`, `./gradlew` → `gradlew.bat`). The tutorial uses bash syntax throughout.
 
 ### Workspace Structure
@@ -106,7 +110,7 @@ These tutorials progress from basic plugin development to advanced production to
 │                                                                             │
 │  Tracing (Chapter 9)                                                        │
 │  ───────────────────                                                        │
-│  • Find slow calls with bpftrace                                            │
+│  • Find slow calls with bpftrace or dtrace                                  │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```

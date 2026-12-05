@@ -60,13 +60,25 @@ The build information is stored in `manifest.json`:
 
 ## Disable Automatic Metadata
 
+The `bundle create` commands on this page need your platform and library. Set them once, on Linux:
+
+```bash
+export PLUGIN_LIB=linux-x86_64:target/release/libjson_plugin.so
+```
+
+Or on macOS:
+
+```bash
+export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
+```
+
 For reproducible builds or privacy, skip metadata collection:
 
 ```bash
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --no-metadata \
   --output json-plugin-0.1.0.rbp
 ```
@@ -126,7 +138,7 @@ explicitly add it:
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --metadata repository=https://github.com/jrobhoward/rustbridge \
   --sign-key ~/.rustbridge/signing.key \
   --output json-plugin-0.1.0.rbp
@@ -140,7 +152,7 @@ You can add any key/value pairs that are useful for your workflow:
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --metadata repository=https://github.com/jrobhoward/rustbridge \
   --metadata ci_job_id=12345 \
   --metadata pipeline=release \
@@ -309,7 +321,7 @@ With a `LICENSE` file in your project:
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib linux-x86_64:target/release/libjson_plugin.so \
+  --lib $PLUGIN_LIB \
   --license LICENSE \
   --metadata repository=https://github.com/jrobhoward/rustbridge \
   --sign-key ~/.rustbridge/signing.key \
