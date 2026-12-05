@@ -58,7 +58,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 
 ### Fixed
 - **Rust**: `rustbridge bundle create` accepts Windows paths with a drive letter, such as `--lib windows-x86_64:C:\build\plugin.dll`. The drive letter was read as a variant name. `--schema`, `--sbom`, `--generate-header` and `--generate-schema` had the same problem
-- **Python**: On Windows, closing a plugin unloads its library once calls on other threads have returned, so the temporary copy is deleted when the program exits. Previously it stayed in the temporary directory
+- **Python**: On Windows, closing a plugin unloads its library once calls on other threads have returned, so the temporary copy is deleted when the program exits. Previously it stayed in the temporary directory. Counting those calls adds about 1 μs to each call on Windows
 - **Python**: Requests, responses and configuration are copied in one step instead of byte by byte. A binary call with an 84 KB request took 13 ms longer
 - **Rust**: Java and Kotlin projects from `rustbridge new` print text such as `µs` correctly through `gradlew run` on Windows
 - **Rust**: `rustbridge pack` and `bundle create` record the build machine's target triple as `host` in the build info

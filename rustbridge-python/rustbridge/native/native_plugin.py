@@ -27,7 +27,7 @@ LogCallbackFn = Callable[[LogLevel, str, str], None]
 # Whether closing a plugin unloads its library. Only Windows needs it, to delete the
 # library's temporary copy: elsewhere a loaded file can be deleted, and glibc keeps a
 # Rust library loaded anyway. Counting the calls in the library, so that it is not
-# unloaded under one, adds about 2 us to each call, so it is done only where needed
+# unloaded under one, adds about 1 us to each call, so it is done only where needed
 _UNLOADS_LIBRARY = sys.platform == "win32"
 
 
