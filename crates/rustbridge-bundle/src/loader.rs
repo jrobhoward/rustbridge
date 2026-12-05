@@ -8,6 +8,7 @@ use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use zip::ZipArchive;
 
 /// How to check a bundle's signatures.
@@ -358,8 +359,7 @@ impl BundleLoader {
 
         let output_path = output_dir.join(file_name);
 
-        // Write the library file
-        fs::write(&output_path, &contents)?;
+        replace_file(&output_path, &contents)?;
 
         // Set executable permissions on Unix
         #[cfg(unix)]
@@ -372,6 +372,26 @@ impl BundleLoader {
 
         Ok(output_path)
     }
+}
+
+/// Put a file with these contents at `path`.
+///
+/// Another program may have the old file loaded as a library, and overwriting it could crash
+/// either program. So this puts a new file in its place, or keeps the old one if it is the same.
+fn replace_file(path: &Path, contents: &[u8]) -> BundleResult<()> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    if fs::read(path).is_ok_and(|existing| existing == contents) {
+        return Ok(());
+    }
+
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let new_path = path.with_extension(format!("{}-{id}.tmp", std::process::id()));
+    let result = fs::write(&new_path, contents).and_then(|()| fs::rename(&new_path, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&new_path);
+    }
+    Ok(result?)
 }
 
 /// Verify a minisign signature.

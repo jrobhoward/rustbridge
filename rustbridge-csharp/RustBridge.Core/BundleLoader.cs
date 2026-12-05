@@ -85,8 +85,8 @@ public sealed class BundleLoader : IDisposable
     /// Extract the library for the current platform to a unique temporary directory.
     /// <para>
     /// The library is extracted to a unique subdirectory under the system temp directory,
-    /// ensuring no conflicts with other extractions. The caller is responsible for cleaning
-    /// up the temporary directory when done.
+    /// ensuring no conflicts with other extractions. It is deleted when the program exits,
+    /// except on Windows if the library is still loaded.
     /// </para>
     /// <para>Uses the default variant (typically "release").</para>
     /// </summary>
@@ -95,12 +95,31 @@ public sealed class BundleLoader : IDisposable
     /// <exception cref="CryptographicException">If signature verification fails (when enabled).</exception>
     public string ExtractLibrary()
     {
-        // Create unique temp directory under system temp path
-        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempDir);
+        var tempDir = CreateTempDirectory();
         var platform = DetectPlatform();
         var variant = GetDefaultVariant(platform);
         return ExtractLibraryInternal(platform, variant, tempDir, failIfExists: false);
+    }
+
+    /// <summary>
+    /// Create a unique directory under the system temp path, which is deleted when the program exits.
+    /// </summary>
+    private static string CreateTempDirectory()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tempDir);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Windows cannot delete a library that is still loaded
+            }
+        };
+        return tempDir;
     }
 
     /// <summary>
@@ -218,8 +237,8 @@ public sealed class BundleLoader : IDisposable
     /// Extract the JNI bridge library for the current platform to a unique temporary directory.
     /// <para>
     /// The library is extracted to a unique subdirectory under the system temp directory,
-    /// ensuring no conflicts with other extractions. The caller is responsible for cleaning
-    /// up the temporary directory when done.
+    /// ensuring no conflicts with other extractions. It is deleted when the program exits,
+    /// except on Windows if the library is still loaded.
     /// </para>
     /// <para>Uses the default variant (typically "release").</para>
     /// </summary>
@@ -228,8 +247,7 @@ public sealed class BundleLoader : IDisposable
     /// <exception cref="CryptographicException">If signature verification fails (when enabled).</exception>
     public string ExtractJniBridge()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempDir);
+        var tempDir = CreateTempDirectory();
         var platform = DetectPlatform();
         var variant = GetJniBridgeDefaultVariant(platform);
         return ExtractJniBridgeInternal(platform, variant, tempDir, failIfExists: false);

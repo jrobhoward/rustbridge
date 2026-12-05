@@ -51,7 +51,7 @@ Cross-compile from a single machine using `cross` or cargo targets.
 
 ## Prerequisites
 
-- Completed Chapter 1 (Production Bundles) or have a working plugin
+- Completed Chapter 5 (Production Bundles) or have a working plugin
 - Access to target platforms (physical, VM, or CI)
 
 ## Recommended Approach

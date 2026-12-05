@@ -175,7 +175,7 @@ val logCallback = LogCallback { level, target, message ->
     // Parse "Processing match request pattern=\d+ text_len=7"
     val parts = message.split(" ")
     val baseMessage = parts.takeWhile { !it.contains("=") }.joinToString(" ")
-    val fields = parts.dropWhile { !it.contains("=") }
+    val fields = parts.filter { it.contains("=") }
         .associate {
             val (k, v) = it.split("=", limit = 2)
             k to v

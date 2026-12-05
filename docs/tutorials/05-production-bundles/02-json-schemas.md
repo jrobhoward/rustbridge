@@ -27,6 +27,8 @@ cd $RUSTBRIDGE_WORKSPACE/json-plugin
 rustbridge pack --no-sign
 ```
 
+You can ignore a warning that the release library appears out of date. You only changed `Cargo.toml`.
+
 This parses your Rust source file, finds the message types (structs that derive `Message`, or both `Serialize` and `Deserialize`), generates a JSON Schema file, and embeds it in the bundle. The doc comments (`///`) on the types become `description` fields.
 
 > **Tip**: You can also pass `--generate-schema src/lib.rs:messages.json` to `rustbridge bundle create` for one-off builds without modifying `Cargo.toml`.
@@ -199,6 +201,8 @@ if (errors.isEmpty()) {
 ```
 
 ### Python with jsonschema
+
+Install it with `pip install jsonschema`.
 
 ```python
 import jsonschema

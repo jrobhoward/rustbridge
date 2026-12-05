@@ -56,6 +56,9 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 ### Fixed
 - **Rust**: `rustbridge promote`, `bundle slim` and `bundle combine` keep the schemas, license and notices in the manifest, so that applications can find them. `bundle combine` also keeps the SBOM files
 - **Rust**: `rustbridge bundle combine` fails if the bundles have different schemas, as documented. Use `--schema-mismatch warn` to combine them anyway
+- **Rust**: Java and Kotlin projects from `rustbridge new` use the Java that runs Gradle, if it is 21 or later. Previously they needed Java 21 itself, and failed to build with only a newer one
+- **Rust**, **Erlang**: Loading a rebuilt bundle no longer overwrites a library that another program is using, which could crash either program. On macOS, the second program was killed
+- **Java/Kotlin**, **C#**, **Python**: The temporary copy of a plugin's library is deleted when the program exits. On Windows, it stays if the library is still loaded
 - **Rust**: Generated JSON schemas are valid for `usize` fields and types from other files, and `#[serde(default)]` fields are not required
 - **Java/Kotlin**, **C#**, **Python**: Extracting a schema creates the output directory if it does not exist
 - **Rust**: `rustbridge keygen` creates secret keys that only you can read. Keys made before may be readable by other users: run `chmod 600 ~/.rustbridge/signing.key`

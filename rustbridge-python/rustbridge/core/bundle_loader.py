@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 import platform
+import shutil
 import stat
 import tempfile
 import zipfile
@@ -22,6 +24,13 @@ if TYPE_CHECKING:
 
 # Type alias for log callback
 LogCallbackFn = Callable[["LogLevel", str, str], None]
+
+
+def _make_temp_dir(prefix: str) -> str:
+    """Create a temporary directory that is deleted when the program exits."""
+    temp_dir = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(shutil.rmtree, temp_dir, ignore_errors=True)
+    return temp_dir
 
 
 class BundleLoader:
@@ -114,7 +123,7 @@ class BundleLoader:
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
         # Extract library to unique temp directory
-        temp_dir = tempfile.mkdtemp(prefix="rustbridge-", dir=tempfile.gettempdir())
+        temp_dir = _make_temp_dir("rustbridge-")
         try:
             lib_path = self._extract_library_internal(
                 bundle_path, Path(temp_dir), fail_if_exists=False
@@ -124,8 +133,6 @@ class BundleLoader:
             )
         except Exception:
             # Clean up temp directory on failure
-            import shutil
-
             shutil.rmtree(temp_dir, ignore_errors=True)
             raise
 
@@ -162,9 +169,7 @@ class BundleLoader:
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
         # Include variant in the temp directory name to prevent cache collisions
-        temp_dir = tempfile.mkdtemp(
-            prefix=f"rustbridge-{variant}-", dir=tempfile.gettempdir()
-        )
+        temp_dir = _make_temp_dir(f"rustbridge-{variant}-")
         try:
             lib_path = self._extract_library_internal(
                 bundle_path, Path(temp_dir), fail_if_exists=False, variant=variant
@@ -174,8 +179,6 @@ class BundleLoader:
             )
         except Exception:
             # Clean up temp directory on failure
-            import shutil
-
             shutil.rmtree(temp_dir, ignore_errors=True)
             raise
 
@@ -184,8 +187,8 @@ class BundleLoader:
         Extract and verify library from bundle to a unique temporary directory.
 
         The library is extracted to a unique subdirectory under the system temp
-        directory, ensuring no conflicts with other extractions. The caller is
-        responsible for cleaning up the temporary directory when done.
+        directory, ensuring no conflicts with other extractions. It is deleted when
+        the program exits, except on Windows if the library is still loaded.
 
         Args:
             bundle_path: Path to the .rbp bundle file.
@@ -201,7 +204,7 @@ class BundleLoader:
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
         # Create unique temp directory under system temp path
-        temp_dir = tempfile.mkdtemp(prefix="rustbridge-", dir=tempfile.gettempdir())
+        temp_dir = _make_temp_dir("rustbridge-")
         return self._extract_library_internal(
             bundle_path, Path(temp_dir), fail_if_exists=False
         )
@@ -443,8 +446,8 @@ class BundleLoader:
         Extract and verify JNI bridge library from bundle to a unique temp directory.
 
         The library is extracted to a unique subdirectory under the system temp
-        directory, ensuring no conflicts with other extractions. The caller is
-        responsible for cleaning up the temporary directory when done.
+        directory, ensuring no conflicts with other extractions. It is deleted when
+        the program exits, except on Windows if the library is still loaded.
 
         Args:
             bundle_path: Path to the .rbp bundle file.
@@ -460,7 +463,7 @@ class BundleLoader:
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
         # Create unique temp directory under system temp path
-        temp_dir = tempfile.mkdtemp(prefix="rustbridge-", dir=tempfile.gettempdir())
+        temp_dir = _make_temp_dir("rustbridge-")
         return self._extract_jni_bridge_internal(
             bundle_path, Path(temp_dir), fail_if_exists=False
         )

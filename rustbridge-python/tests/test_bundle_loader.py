@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import platform
+import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -522,6 +524,21 @@ class TestBundleLoaderSignatures:
         library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
 
         assert library.exists()
+
+    def test_extract_library_to_temp___program_exits___deletes_directory(self) -> None:
+        program = (
+            "from rustbridge import BundleLoader\n"
+            "loader = BundleLoader(verify_signatures=False)\n"
+            f"library = loader.extract_library_to_temp({str(SIGNED_BUNDLE)!r})\n"
+            "assert library.exists()\n"
+            "print(library)"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", program], capture_output=True, text=True, check=True
+        )
+
+        assert not Path(result.stdout.strip()).parent.exists()
 
     def test_get_manifest___other_trusted_key___raises_plugin_exception(self) -> None:
         loader = BundleLoader(trusted_public_key=OTHER_KEY)

@@ -28,6 +28,9 @@ Verify your installation:
 rustbridge --version  # Should show rustbridge 3.0.0 or later
 ```
 
+> **macOS**: To paste commands that have comments, run `setopt interactive_comments` first. Otherwise zsh treats `#` as
+> part of the command. Add it to your `~/.zshrc` to keep it.
+
 ---
 
 ## Step 1: Build a Plugin
@@ -250,14 +253,14 @@ calculator with multiple message types:
 
 The `rustbridge new` command generates projects from templates embedded in the CLI:
 
-```bash
-rustbridge new my-plugin                    # Rust plugin only
-rustbridge new my-plugin --kotlin           # Rust + Kotlin consumer
-rustbridge new my-plugin --java-ffm         # Rust + Java FFM consumer
-rustbridge new my-plugin --csharp           # Rust + C# consumer
-rustbridge new my-plugin --python           # Rust + Python consumer
-rustbridge new my-plugin --all              # Rust + all consumers
-```
+| Command                               | Creates                  |
+|---------------------------------------|--------------------------|
+| `rustbridge new my-plugin`            | Rust plugin only         |
+| `rustbridge new my-plugin --kotlin`   | Rust + Kotlin consumer   |
+| `rustbridge new my-plugin --java-ffm` | Rust + Java FFM consumer |
+| `rustbridge new my-plugin --csharp`   | Rust + C# consumer       |
+| `rustbridge new my-plugin --python`   | Rust + Python consumer   |
+| `rustbridge new my-plugin --all`      | Rust + all consumers     |
 
 > **Note**: For Rust consumers, create a separate standalone project using `cargo new` and add `rustbridge-consumer`
 > as a dependency. This avoids Cargo workspace conflicts. See the [tutorials](./tutorials/README.md) for examples.

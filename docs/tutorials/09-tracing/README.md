@@ -2,7 +2,7 @@
 
 In this chapter, you'll find out why some calls to a plugin are slow, while the application is running. You won't change or restart the application.
 
-You'll use [bpftrace](https://bpftrace.org/), so you need Linux and root access. You also need Python 3.11 or later.
+You'll use [bpftrace](https://bpftrace.org/) on Linux or `dtrace` on macOS, so you need root access. You also need Python 3.11 or later.
 
 ## Build a Plugin with Probes
 
@@ -68,13 +68,19 @@ Run it, and note the process number it prints:
 ```bash
 cd consumers/python
 cp ../../target/bundle/lookup-plugin-0.1.0.rbp .
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 python main.py
 ```
 
 ## Find the Slow Calls
 
-In another terminal, save this as `slow.bt`. It prints each call that takes 100 ms or longer, with its request:
+You'll attach a script that prints each call that takes 100 ms or longer, with its request.
+
+### Linux
+
+In another terminal, save this as `slow.bt`:
 
 ```
 usdt:*:rustbridge:call__start
@@ -110,11 +116,55 @@ Attaching 6 probes...
 200 ms  error=0  {"message": "report for May"}
 ```
 
+### macOS
+
+In another terminal, save this as `slow.d`:
+
+```
+#pragma D option quiet
+
+rustbridge$target:::call-start
+{
+    self->start = timestamp;
+    self->request = arg2;
+    self->length = arg3;
+}
+
+rustbridge$target:::call-done
+/self->start && timestamp - self->start >= 100000000/
+{
+    printf("%d ms  error=%d  %s\n", (timestamp - self->start) / 1000000, arg0,
+        copyinstr(self->request, self->length));
+}
+
+rustbridge$target:::call-done
+{
+    self->start = 0;
+}
+```
+
+Attach it to the application, with the process number from before:
+
+```bash
+sudo dtrace -p <process number> -s slow.d
+```
+
+```
+dtrace: system integrity protection is on, some features will not be available
+205 ms  error=0  {"message": "report for May"}
+205 ms  error=0  {"message": "report for May"}
+205 ms  error=0  {"message": "report for May"}
+```
+
+You can ignore the message about system integrity protection.
+
+### The Result
+
 Only the `report` requests are slow. Press Ctrl-C to stop tracing. The application keeps running.
 
 ## The Probes
 
-The provider is `rustbridge`. Text and data take two arguments: a pointer and a length.
+The provider is `rustbridge`. Text and data take two arguments: a pointer and a length. `dtrace` shows `__` in a probe name as `-`, so `call__start` is `call-start`.
 
 | Probe | When | Arguments |
 |-------|------|-----------|
@@ -130,4 +180,6 @@ A call starts and finishes on the same thread, so `tid` matches the two.
 - With no tracer attached, the probes have no measurable cost. While you trace, each probe takes about a microsecond.
 - `bpftrace` shows the first 64 bytes of a request or response. Set `BPFTRACE_MAX_STRLEN` to see more.
 - If the process has loaded several plugins with probes, use `bpftrace` 0.25 or later. Version 0.20 shows only one of them, and shows its calls twice.
-- The probes also work with `dtrace` on macOS and ETW on Windows. See [anyprobe](https://github.com/jrobhoward/anyprobe), which provides them. This tutorial has only been tried on Linux.
+- On macOS, `dtrace` cannot trace a program signed with the hardened runtime, or one that comes with macOS, such as `/usr/bin/python3`. Python from Homebrew works.
+- On macOS, read a request or response with `copyinstr` in the clause that prints it, as `slow.d` does. `dtrace` can damage text that it keeps in a variable.
+- The probes also work with ETW on Windows, but this tutorial has not been tried there. See [anyprobe](https://github.com/jrobhoward/anyprobe), which provides the probes.

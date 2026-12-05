@@ -44,7 +44,7 @@ data class MatchResponse(
 
 // Configuration type
 data class PluginConfig(
-    @JsonProperty("cache_size")
+    @param:JsonProperty("cache_size")
     val cacheSize: Int = 100
 )
 ```
@@ -159,7 +159,7 @@ data class MatchResponse(
 )
 
 data class PluginConfig(
-    @JsonProperty("cache_size")
+    @param:JsonProperty("cache_size")
     val cacheSize: Int = 100
 )
 

@@ -132,6 +132,33 @@ class BundleLoaderTest {
     }
 
     @Test
+    void extractLibrary___program_exits___deletes_directory() throws Exception {
+        Process process = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"),
+                ExtractLibrary.class.getName())
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+        String library = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+
+        assertEquals(0, process.waitFor());
+        assertFalse(library.isEmpty());
+        assertFalse(Files.exists(Path.of(library).getParent()));
+    }
+
+    /** A program that extracts the library, prints its path and exits. */
+    static class ExtractLibrary {
+        public static void main(String[] args) throws Exception {
+            try (BundleLoader loader = BundleLoader.builder()
+                    .bundlePath(SIGNED_BUNDLE)
+                    .verifySignatures(false)
+                    .build()) {
+                System.out.println(loader.extractLibrary());
+            }
+        }
+    }
+
+    @Test
     void getManifest___returns_parsed_manifest() throws IOException {
         Path bundlePath = createMinimalBundle();
 

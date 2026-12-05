@@ -82,6 +82,38 @@ fn extract_library_verified___signed_bundle_from_future_version___succeeds() {
     assert!(result.unwrap().exists());
 }
 
+// Windows does not let a file be replaced while it is open
+#[cfg(unix)]
+#[test]
+fn replace_file___old_file_in_use___leaves_old_contents_readable() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path().join("libtest.so");
+    fs::write(&path, b"old").unwrap();
+    let mut in_use = File::open(&path).unwrap();
+
+    replace_file(&path, b"new").unwrap();
+
+    let mut old = Vec::new();
+    in_use.read_to_end(&mut old).unwrap();
+    assert_eq!(old, b"old");
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(fs::read_dir(temp_dir.path()).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn replace_file___same_contents___keeps_the_file() {
+    use std::os::unix::fs::MetadataExt;
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path().join("libtest.so");
+    fs::write(&path, b"same").unwrap();
+    let inode = fs::metadata(&path).unwrap().ino();
+
+    replace_file(&path, b"same").unwrap();
+
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+}
+
 fn create_test_bundle(temp_dir: &TempDir) -> PathBuf {
     let bundle_path = temp_dir.path().join("test.rbp");
 
