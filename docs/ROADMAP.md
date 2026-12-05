@@ -8,7 +8,6 @@ Ideas for later, in no particular order. None of them is promised. If you need o
 
 ## Testing
 
-- **Test the concurrent code with [Loom](https://github.com/tokio-rs/loom).** Loom runs a test with every possible thread interleaving. The log callback and plugin shutdown would benefit most. The locks have to be replaceable in tests first.
 - **Move the C# tests to xunit v3.** xunit v2 is a legacy version. This does not affect users.
 
 ## Dependencies

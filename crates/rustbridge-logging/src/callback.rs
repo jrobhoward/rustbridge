@@ -2,7 +2,7 @@
 
 use parking_lot::RwLock;
 use rustbridge_core::LogLevel;
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 thread_local! {
-    /// How many log callbacks this thread is inside
-    static CALL_DEPTH: Cell<usize> = const { Cell::new(0) };
+    /// The log callbacks this thread is inside
+    static CALLS: RefCell<Vec<*const LogCallback>> = const { RefCell::new(Vec::new()) };
 }
 
 /// FFI callback function type for logging
@@ -82,7 +82,11 @@ impl LogCallbackManager {
         };
 
         // Calls on this thread can't finish until this returns
-        let references = 1 + CALL_DEPTH.get();
+        let id = Arc::as_ptr(&previous);
+        let own_calls = CALLS
+            .try_with(|calls| calls.borrow().iter().filter(|call| **call == id).count())
+            .unwrap_or(0);
+        let references = 1 + own_calls;
         let deadline = Instant::now() + CALL_TIMEOUT;
         while Arc::strong_count(&previous) > references && Instant::now() < deadline {
             thread::sleep(Duration::from_micros(100));
@@ -192,15 +196,15 @@ impl LogCallbackManager {
             Err(_) => return, // Invalid target string
         };
 
-        // Invoke callback
-        CALL_DEPTH.set(CALL_DEPTH.get() + 1);
+        // Invoke callback. `CALLS` is not available while the thread is exiting.
+        let _ = CALLS.try_with(|calls| calls.borrow_mut().push(Arc::as_ptr(&callback)));
         callback(
             level as u8,
             target_cstring.as_ptr(),
             message.as_ptr(),
             message.len(),
         );
-        CALL_DEPTH.set(CALL_DEPTH.get() - 1);
+        let _ = CALLS.try_with(|calls| calls.borrow_mut().pop());
     }
 }
 

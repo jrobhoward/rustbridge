@@ -23,7 +23,10 @@ impl PluginContext {
 
     /// Get current lifecycle state
     pub fn state(&self) -> LifecycleState {
-        let value = self.state.load(std::sync::atomic::Ordering::SeqCst);
+        Self::state_from(self.state.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    fn state_from(value: u8) -> LifecycleState {
         match value {
             0 => LifecycleState::Installed,
             1 => LifecycleState::Starting,
@@ -38,28 +41,45 @@ impl PluginContext {
     ///
     /// Use this for error recovery scenarios where normal transitions don't apply.
     pub fn set_state(&self, state: LifecycleState) {
-        let value = match state {
+        self.state.store(
+            Self::state_value(state),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    fn state_value(state: LifecycleState) -> u8 {
+        match state {
             LifecycleState::Installed => 0,
             LifecycleState::Starting => 1,
             LifecycleState::Active => 2,
             LifecycleState::Stopping => 3,
             LifecycleState::Stopped => 4,
             LifecycleState::Failed => 5,
-        };
-        self.state.store(value, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 
     /// Attempt to transition to a new state
     pub fn transition_to(&self, target: LifecycleState) -> PluginResult<()> {
-        let current = self.state();
-        if current.can_transition_to(target) {
-            self.set_state(target);
-            Ok(())
-        } else {
-            Err(PluginError::InvalidState {
-                expected: format!("state that can transition to {}", target),
-                actual: current.to_string(),
-            })
+        use std::sync::atomic::Ordering::SeqCst;
+
+        // Another thread can change the state at the same time, so check it again then
+        let mut value = self.state.load(SeqCst);
+        loop {
+            let current = Self::state_from(value);
+            if !current.can_transition_to(target) {
+                return Err(PluginError::InvalidState {
+                    expected: format!("state that can transition to {}", target),
+                    actual: current.to_string(),
+                });
+            }
+            let new_value = Self::state_value(target);
+            match self
+                .state
+                .compare_exchange(value, new_value, SeqCst, SeqCst)
+            {
+                Ok(_) => return Ok(()),
+                Err(changed) => value = changed,
+            }
         }
     }
 }

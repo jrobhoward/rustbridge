@@ -172,3 +172,40 @@ fn LogCallbackManager___unregister_from_inside_callback___does_not_wait_for_itse
     assert!(start.elapsed() < Duration::from_secs(1));
     assert!(manager.get_callback().is_none());
 }
+
+static REPLACED_MANAGER: OnceLock<LogCallbackManager> = OnceLock::new();
+static OTHER_CALL_STARTED: AtomicBool = AtomicBool::new(false);
+static OTHER_CALL_FINISHED: AtomicBool = AtomicBool::new(false);
+static FINISHED_BEFORE_UNREGISTER_RETURNED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn other_slow_callback(_: u8, _: *const std::ffi::c_char, _: *const u8, _: usize) {
+    OTHER_CALL_STARTED.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(100));
+    OTHER_CALL_FINISHED.store(true, Ordering::SeqCst);
+}
+
+extern "C" fn replacing_callback(_: u8, _: *const std::ffi::c_char, _: *const u8, _: usize) {
+    let Some(manager) = REPLACED_MANAGER.get() else {
+        return;
+    };
+    manager.set_callback(Some(other_slow_callback));
+    std::thread::scope(|scope| {
+        scope.spawn(|| manager.log(LogLevel::Error, "target", "message"));
+        while !OTHER_CALL_STARTED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        manager.unregister_plugin();
+        FINISHED_BEFORE_UNREGISTER_RETURNED
+            .store(OTHER_CALL_FINISHED.load(Ordering::SeqCst), Ordering::SeqCst);
+    });
+}
+
+#[test]
+fn LogCallbackManager___unregister_from_inside_replaced_callback___waits_for_current_one() {
+    let manager = REPLACED_MANAGER.get_or_init(LogCallbackManager::new);
+    manager.register_plugin(Some(replacing_callback));
+
+    manager.log(LogLevel::Error, "target", "message");
+
+    assert!(FINISHED_BEFORE_UNREGISTER_RETURNED.load(Ordering::SeqCst));
+}

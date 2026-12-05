@@ -54,6 +54,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: A plugin's state can no longer be overwritten when two threads change it at the same time, for example when a call panics during shutdown
 - **Rust**: `rustbridge promote`, `bundle slim` and `bundle combine` keep the schemas, license and notices in the manifest, so that applications can find them. `bundle combine` also keeps the SBOM files
 - **Rust**: `rustbridge bundle combine` fails if the bundles have different schemas, as documented. Use `--schema-mismatch warn` to combine them anyway
 - **Rust**: Generated JSON schemas are valid for `usize` fields and types from other files, and `#[serde(default)]` fields are not required
