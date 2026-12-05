@@ -257,10 +257,6 @@ class BundleLoader:
             # Load manifest
             manifest = self._load_manifest(zip_file)
 
-            # Verify manifest signature if enabled
-            if self._verify_signatures:
-                self._verify_manifest_signature(zip_file, manifest)
-
             # Detect platform
             current_platform = self.get_current_platform()
             platform_info = manifest.get_platform(current_platform)
@@ -522,10 +518,6 @@ class BundleLoader:
             if manifest.bridges is None or not manifest.bridges.jni:
                 raise PluginException("Bundle does not contain a JNI bridge library")
 
-            # Verify manifest signature if enabled
-            if self._verify_signatures:
-                self._verify_manifest_signature(zip_file, manifest)
-
             # Detect platform
             current_platform = self.get_current_platform()
             platform_info = manifest.bridges.jni.get(current_platform)
@@ -595,7 +587,7 @@ class BundleLoader:
             The parsed BundleManifest.
 
         Raises:
-            PluginException: If manifest cannot be read or parsed.
+            PluginException: If the manifest cannot be read, or its signature is not valid.
         """
         with zipfile.ZipFile(bundle_path, "r") as zip_file:
             return self._load_manifest(zip_file)
@@ -725,9 +717,12 @@ class BundleLoader:
         return f"{os_name}-{arch_name}"
 
     def _load_manifest(self, zip_file: zipfile.ZipFile) -> BundleManifest:
-        """Load and parse the manifest from a zip file."""
+        """Load the manifest from a zip file, and verify its signature if enabled."""
         manifest_data = self._read_zip_entry(zip_file, "manifest.json")
-        return BundleManifest.from_json(manifest_data.decode("utf-8"))
+        manifest = BundleManifest.from_json(manifest_data.decode("utf-8"))
+        if self._verify_signatures:
+            self._verify_manifest_signature(zip_file, manifest)
+        return manifest
 
     def _verification_key(self, manifest: BundleManifest) -> str:
         """Get the public key that signatures must match."""

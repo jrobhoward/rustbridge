@@ -37,7 +37,7 @@ The Java, Kotlin, C# and Python packages go from 1.x to 2.0.
 Other changes by language:
 
 - **Java, Kotlin**: Jackson 3 replaces Jackson 2. If your code uses Jackson 2 through rustbridge, add it as a dependency, or move to Jackson 3. The Kotlin extensions need Kotlin 2.3 or later.
-- **Python**: Python 3.11 or later is required.
-- **Go**: Go 1.26 or later is required, and the module is now `github.com/jrobhoward/rustbridge/rustbridge-go`.
+- **Python**: Python 3.11 or later is required. Reading a bundle's manifest or schemas also needs the key.
+- **Go**: Go 1.26 or later is required, and the module is now `github.com/jrobhoward/rustbridge/rustbridge-go`. Reading a bundle's manifest also needs the key.
 - **Erlang**: `start_link_bundle` always takes an options map.
 - **Rust**: the bundle loading functions of `rustbridge-consumer` take a `SignatureCheck`, and a `match` on `ConsumerError` needs a wildcard arm.

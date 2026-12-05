@@ -2,7 +2,11 @@
 
 use anyhow::{Context, Result};
 use minisign::KeyPair;
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 /// Generate a new minisign key pair.
 ///
@@ -62,7 +66,7 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
 
     // Save secret key
     let secret_key_box = sk.to_box(None).context("Failed to encode secret key")?;
-    std::fs::write(&secret_key_path, secret_key_box.to_string())
+    write_secret_key(&secret_key_path, &secret_key_box.to_string())
         .context("Failed to write secret key")?;
 
     // Save public key
@@ -83,3 +87,22 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
 
     Ok(())
 }
+
+/// Write a secret key to a file that only its owner can read
+fn write_secret_key(path: &Path, contents: &str) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path)?;
+
+    // The mode above has no effect on a file that already exists
+    #[cfg(unix)]
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+
+    file.write_all(contents.as_bytes())
+}
+
+#[cfg(all(test, unix))]
+#[path = "keygen/keygen_tests.rs"]
+mod keygen_tests;

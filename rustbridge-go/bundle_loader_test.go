@@ -412,6 +412,36 @@ func TestExtractLibrary___EmbeddedKeyIntegrityOnly___Succeeds(t *testing.T) {
 	}
 }
 
+func TestGetManifest___OtherTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherKey))
+
+	_, err := loader.GetManifest(signedBundle(t))
+
+	if err == nil {
+		t.Error("expected error for a bundle signed with another key")
+	}
+}
+
+func TestGetManifest___TrustedKey___Succeeds(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+	_, err := loader.GetManifest(signedBundle(t))
+
+	if err != nil {
+		t.Errorf("GetManifest error: %v", err)
+	}
+}
+
+func TestListVariants___OtherTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherKey))
+
+	_, err := loader.ListVariants(signedBundle(t), "linux-x86_64")
+
+	if err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Errorf("error = %v, want a signature error", err)
+	}
+}
+
 func TestLoadBundle___EmptyTrustedKey___ReturnsError(t *testing.T) {
 	_, err := LoadBundle(signedBundle(t), "")
 

@@ -31,6 +31,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
   To keep checking against the key inside the bundle, which detects corruption but not tampering, use the new `embeddedKeyIntegrityOnly` option (`WithEmbeddedKeyIntegrityOnly` in C# and Go, `embedded_key_integrity_only` in Python and Erlang)
 - **Go**: `LoadBundle` now verifies signatures, and takes the trusted public key as its second argument. To load a bundle without verifying it, replace `LoadBundle(path, opts...)` with `NewBundleLoader(WithVerifySignatures(false)).Load(path, opts...)`
 - **Erlang**: `start_link_bundle` now verifies signatures by default, and always takes an options map: use `start_link_bundle(Path, Config, Opts)` or `start_link_bundle(Name, Path, Config, Opts)`. To load a bundle without verifying it, pass `#{verify_signatures => false}`
+- **Python**, **Go**: Reading a bundle's manifest, variants or schemas now verifies the manifest's signature, so it needs a trusted public key too. Previously only loading or extracting the plugin did. To read them without verifying, turn verification off as shown above
 - **Java/Kotlin**, **C#**, **Python**, **Go**: Legacy minisign signatures (made without prehashing) are rejected, as the Rust loader already did. Bundles made with the rustbridge CLI are not affected
 - **Java/Kotlin**: `rustbridge-kotlin` needs Kotlin 2.3 or later (was 2.2)
 - **Java/Kotlin**: Uses Jackson 3 instead of Jackson 2, so `JsonMapper.getInstance()` returns a `tools.jackson.databind.ObjectMapper`, and code compiled against the Kotlin extensions must be recompiled. The JSON sent to plugins has not changed. If your code uses Jackson 2 through rustbridge, add it as a dependency or move to Jackson 3 (`com.fasterxml.jackson` becomes `tools.jackson`, except for the annotations)
@@ -53,6 +54,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: `rustbridge keygen` creates secret keys that only you can read. Keys made before may be readable by other users: run `chmod 600 ~/.rustbridge/signing.key`
 - **Rust**, **Java/Kotlin**, **C#**, **Python**: When a call fails, the error has the plugin's message. Previously the message was the plugin's whole JSON response
 - **Go**: When a plugin panics, the error has the panic message and its code. Previously it was a JSON parse error
 - **Rust**: Error messages from binary calls no longer end with a NUL character

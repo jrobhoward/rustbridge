@@ -521,3 +521,30 @@ class TestBundleLoaderSignatures:
         library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
 
         assert library.exists()
+
+    def test_get_manifest___other_trusted_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.get_manifest(SIGNED_BUNDLE)
+
+    def test_get_manifest___trusted_key___succeeds(self) -> None:
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        manifest = loader.get_manifest(SIGNED_BUNDLE)
+
+        assert manifest.platforms
+
+    def test_read_schema___other_trusted_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.read_schema(SIGNED_BUNDLE, "messages.json")
+
+    def test_extract_schema___other_trusted_key___raises_plugin_exception(
+        self, tmp_path: Path
+    ) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.extract_schema(SIGNED_BUNDLE, "messages.json", tmp_path)

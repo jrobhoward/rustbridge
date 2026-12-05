@@ -130,12 +130,28 @@ func (bl *BundleLoader) GetManifest(bundlePath string) (*BundleManifest, error) 
 	}
 	defer r.Close()
 
-	manifestData, err := readZipEntry(&r.Reader, "manifest.json")
+	return bl.readManifest(&r.Reader)
+}
+
+// readManifest reads the manifest, and verifies its signature if enabled.
+func (bl *BundleLoader) readManifest(z *zip.Reader) (*BundleManifest, error) {
+	manifestData, err := readZipEntry(z, "manifest.json")
 	if err != nil {
 		return nil, err
 	}
 
-	return ParseManifest(manifestData)
+	manifest, err := ParseManifest(manifestData)
+	if err != nil {
+		return nil, err
+	}
+
+	if bl.verifySignatures {
+		if err := bl.verifyManifestSignature(z, manifest, manifestData); err != nil {
+			return nil, err
+		}
+	}
+
+	return manifest, nil
 }
 
 // ListVariants lists available variants for a platform.
@@ -192,22 +208,9 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 	}
 	defer r.Close()
 
-	// Read and parse manifest
-	manifestData, err := readZipEntry(&r.Reader, "manifest.json")
+	manifest, err := bl.readManifest(&r.Reader)
 	if err != nil {
 		return "", err
-	}
-
-	manifest, err := ParseManifest(manifestData)
-	if err != nil {
-		return "", err
-	}
-
-	// Verify manifest signature if enabled
-	if bl.verifySignatures {
-		if err := bl.verifyManifestSignature(&r.Reader, manifest, manifestData); err != nil {
-			return "", err
-		}
 	}
 
 	// Detect platform
