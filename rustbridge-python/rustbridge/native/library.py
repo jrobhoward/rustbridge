@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_bool, c_char_p, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p, POINTER
+import sys
+from ctypes import c_bool, c_char_p, c_int, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p, POINTER
 from pathlib import Path
 
 from rustbridge.core.plugin_exception import PluginException
@@ -173,17 +174,22 @@ class NativeLibrary:
 
     def unload(self) -> None:
         """
-        Unload the library, so that its file can be deleted.
+        Unload the library, so that its file can be deleted. Does nothing except on Windows.
 
         Windows cannot delete a library that is loaded. Nothing in the library may run
         afterwards, so call this only after the plugin has shut down.
         """
-        import _ctypes
-
-        if hasattr(_ctypes, "FreeLibrary"):
-            _ctypes.FreeLibrary(self._lib._handle)
-        else:
-            _ctypes.dlclose(self._lib._handle)
+        if sys.platform != "win32":
+            return
+        # ctypes cannot unload a library itself. Use a kernel32 of our own, so that setting
+        # argtypes does not change ctypes.windll.kernel32 for the rest of the process
+        kernel32 = ctypes.WinDLL("kernel32")
+        # A 64-bit handle, which ctypes would otherwise pass as a 32-bit int
+        kernel32.FreeLibrary.argtypes = [c_void_p]
+        kernel32.FreeLibrary.restype = c_int
+        # If it fails, the library stays loaded and its file cannot be deleted. That is no
+        # reason to fail the call or close that unloads it
+        kernel32.FreeLibrary(self._lib._handle)
 
     def plugin_set_log_level(self, handle: c_void_p, level: int) -> None:
         """Set the log level for a plugin."""
