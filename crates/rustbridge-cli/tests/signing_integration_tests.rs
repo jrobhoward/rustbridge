@@ -145,3 +145,14 @@ fn keygen___no_password_and_no_terminal___fails_without_prompting() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("RUSTBRIDGE_SIGNING_KEY_PASSWORD"));
     assert!(!dir.path().join("signing.key").exists());
 }
+
+#[test]
+fn keygen___empty_password_in_environment___fails() {
+    let dir = TempDir::new().unwrap();
+
+    let output = keygen(dir.path(), Some(""));
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Password cannot be empty"));
+    assert!(!dir.path().join("signing.key").exists());
+}

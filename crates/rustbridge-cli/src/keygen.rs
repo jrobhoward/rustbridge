@@ -46,12 +46,10 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     println!();
 
     let password = match crate::password::from_environment() {
+        Some(password) if password.is_empty() => anyhow::bail!("Password cannot be empty"),
         Some(password) => password,
         None => ask_new_password()?,
     };
-    if password.is_empty() {
-        anyhow::bail!("Password cannot be empty");
-    }
 
     // Generate key pair
     let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password.clone()))
