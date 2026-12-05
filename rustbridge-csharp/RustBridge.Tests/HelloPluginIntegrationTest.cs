@@ -210,6 +210,7 @@ public class HelloPluginIntegrationTest : IDisposable
             _plugin!.Call("invalid.type.tag", """{"test": true}"""));
 
         Assert.Equal(6, ex.ErrorCode); // UnknownMessageType
+        Assert.Equal("unknown message type: invalid.type.tag", ex.Message);
     }
 
     [SkippableFact]

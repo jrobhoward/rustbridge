@@ -291,9 +291,10 @@ fn NativePlugin___call___unknown_type___returns_error() {
 
     let result = plugin.call("unknown.type", "{}");
 
-    assert!(result.is_err());
-    let err = result.err().unwrap();
-    assert!(matches!(err, ConsumerError::CallFailed(_)));
+    let Err(ConsumerError::CallFailed(err)) = result else {
+        panic!("expected CallFailed, got {result:?}");
+    };
+    assert_eq!(err.to_string(), "unknown message type: unknown.type");
 }
 
 #[test]

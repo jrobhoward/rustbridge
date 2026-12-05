@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use minisign::SecretKeyBox;
 use rustbridge_bundle::{BundleBuilder, BundleLoader, Manifest, Platform, SigningKey};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use yansi::{Condition, Paint, Style};
@@ -648,10 +648,10 @@ pub fn list(bundle_path: &str, show_build: bool, show_variants: bool) -> Result<
     }
 
     println!("\nPlatforms:");
-    for (platform, info) in &manifest.platforms {
+    for (platform, info) in BTreeMap::from_iter(&manifest.platforms) {
         println!("  {platform}:");
         if show_variants {
-            for (variant_name, variant_info) in &info.variants {
+            for (variant_name, variant_info) in BTreeMap::from_iter(&info.variants) {
                 println!("    Variant: {variant_name}");
                 println!("      Library: {}", variant_info.library);
                 println!("      Checksum: {}", variant_info.checksum);
@@ -682,7 +682,8 @@ pub fn list(bundle_path: &str, show_build: bool, show_variants: bool) -> Result<
             }
         } else {
             // Just show variant names
-            let variant_names: Vec<&str> = info.variants.keys().map(|s| s.as_str()).collect();
+            let mut variant_names: Vec<&str> = info.variants.keys().map(|s| s.as_str()).collect();
+            variant_names.sort_unstable();
             println!("    Variants: {}", variant_names.join(", "));
         }
     }

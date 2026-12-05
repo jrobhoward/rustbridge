@@ -38,7 +38,7 @@ rustbridge new <NAME> [OPTIONS]
 | `-p, --path <PATH>` | Project directory (default: `./<name>`) |
 | `--kotlin` | Also generate Kotlin consumer project (requires Java 21+) |
 | `--java-ffm` | Also generate Java FFM consumer project (requires Java 21+) |
-| `--csharp` | Also generate C# consumer project (requires .NET 8+) |
+| `--csharp` | Also generate C# consumer project (requires .NET 10+) |
 | `--python` | Also generate Python consumer project |
 | `--all` | Generate all consumer projects (Java, Kotlin, C#, Python) |
 

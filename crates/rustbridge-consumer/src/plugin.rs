@@ -218,10 +218,7 @@ impl NativePlugin {
                 let slice = unsafe { response.as_slice() };
                 String::from_utf8_lossy(slice).into_owned()
             };
-            Err(ConsumerError::CallFailed(PluginError::from_code(
-                response.error_code,
-                error_msg,
-            )))
+            Err(call_failed(response.error_code, &error_msg))
         } else {
             // SAFETY: success response data is valid for len bytes
             let data = unsafe { response.as_slice().to_vec() };
@@ -307,17 +304,16 @@ impl NativePlugin {
     /// Process a buffer response from the plugin.
     fn process_buffer(&self, buffer: &FfiBuffer) -> ConsumerResult<String> {
         if buffer.is_error() {
-            let error_msg = if buffer.is_empty() {
-                "Unknown error".to_string()
-            } else {
-                // SAFETY: the caller frees the buffer after this function returns
-                let slice = unsafe { buffer.as_slice() };
-                String::from_utf8_lossy(slice).into_owned()
-            };
-            return Err(ConsumerError::CallFailed(PluginError::from_code(
-                buffer.error_code,
-                error_msg,
-            )));
+            if buffer.is_empty() {
+                return Err(call_failed(buffer.error_code, "Unknown error"));
+            }
+            // SAFETY: the caller frees the buffer after this function returns
+            let data = unsafe { buffer.as_slice() };
+            // Errors from before the handler runs, and panics, are plain text
+            return Err(match parse_response(data) {
+                Err(e @ ConsumerError::CallFailed(_)) => e,
+                _ => call_failed(buffer.error_code, &String::from_utf8_lossy(data)),
+            });
         }
 
         // SAFETY: success buffer data is valid JSON
@@ -376,10 +372,19 @@ fn parse_response(data: &[u8]) -> ConsumerResult<String> {
     } else {
         let code = envelope.error_code.unwrap_or(11);
         let message = envelope.error_message.unwrap_or_default();
-        Err(ConsumerError::CallFailed(PluginError::from_code(
-            code, message,
-        )))
+        Err(call_failed(code, &message))
     }
+}
+
+/// Create the error for a failed call
+///
+/// Plugins send the whole text of a `PluginError`, which starts with a prefix
+/// for its type. The prefix is removed here, because displaying the new error
+/// adds it again.
+fn call_failed(code: u32, message: &str) -> ConsumerError {
+    let prefix = PluginError::from_code(code, String::new()).to_string();
+    let message = message.strip_prefix(&prefix).unwrap_or(message);
+    ConsumerError::CallFailed(PluginError::from_code(code, message.to_string()))
 }
 
 #[cfg(test)]

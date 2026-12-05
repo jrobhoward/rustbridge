@@ -45,6 +45,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Java/Kotlin**: Updated dependencies, including Jackson and Bouncy Castle, which fix published security advisories
 - **C#**: The packages now include builds for .NET 10 as well as .NET 8, and use newer versions of NSec
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
+- **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
 
 ### Added
 - **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
@@ -52,6 +53,10 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**, **Java/Kotlin**, **C#**, **Python**: When a call fails, the error has the plugin's message. Previously the message was the plugin's whole JSON response
+- **Go**: When a plugin panics, the error has the panic message and its code. Previously it was a JSON parse error
+- **Rust**: Error messages from binary calls no longer end with a NUL character
+- **Rust**: `rustbridge bundle list` shows platforms and variants in alphabetical order
 - **Rust**: Shutting down a plugin now waits up to 5 seconds for log callbacks that are still running. Previously a plugin could call the host's log callback after the host had freed it, if another thread was logging during shutdown
 - **Python**: Log callbacks no longer read past the end of the message in the plugin's memory. Messages containing a NUL character are no longer cut off
 - **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid

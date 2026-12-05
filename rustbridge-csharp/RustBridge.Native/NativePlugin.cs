@@ -274,6 +274,23 @@ public sealed class NativePlugin : IPlugin
         _library.Dispose();
     }
 
+    // Errors from before the handler runs, and panics, are plain text. Others are in an envelope.
+    private static string GetErrorMessage(string response)
+    {
+        if (response.StartsWith('{'))
+        {
+            try
+            {
+                return ResponseEnvelope.FromJson(response).ErrorMessage ?? response;
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or PluginException)
+            {
+                // Plain text that looks like JSON
+            }
+        }
+        return response;
+    }
+
     private string ParseResultBuffer(NativeBindings.FfiBuffer buffer)
     {
         try
@@ -283,7 +300,7 @@ public sealed class NativePlugin : IPlugin
                 var errorMessage = "Unknown error";
                 if (buffer.Data != IntPtr.Zero && buffer.Len > 0)
                 {
-                    errorMessage = Marshal.PtrToStringUTF8(buffer.Data, (int)buffer.Len) ?? errorMessage;
+                    errorMessage = GetErrorMessage(Marshal.PtrToStringUTF8(buffer.Data, (int)buffer.Len));
                 }
                 throw new PluginException((int)buffer.ErrorCode, errorMessage);
             }

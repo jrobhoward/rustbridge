@@ -323,7 +323,7 @@ class NativePlugin:
         if buffer.is_error():
             error_message = "Unknown error"
             if not buffer.is_empty():
-                error_message = buffer.get_string()
+                error_message = self._get_error_message(buffer.get_string())
             raise PluginException(error_message, buffer.error_code)
 
         if buffer.is_empty():
@@ -336,6 +336,17 @@ class NativePlugin:
             raise envelope.to_exception()
 
         return envelope.get_payload_json()
+
+    @staticmethod
+    def _get_error_message(response: str) -> str:
+        """Get the message of a failed call."""
+        # Errors from before the handler runs, and panics, are plain text
+        if not response.startswith("{"):
+            return response
+        try:
+            return ResponseEnvelope.from_json(response).error_message or response
+        except PluginException:
+            return response
 
     def _throw_if_disposed(self) -> None:
         """Raise an exception if the plugin has been disposed."""

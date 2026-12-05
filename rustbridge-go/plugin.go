@@ -38,6 +38,10 @@ func (p *Plugin) Call(typeTag string, request string) (string, error) {
 
 	env, err := parseResponseEnvelope(data)
 	if err != nil {
+		if errCode != 0 {
+			// Errors from before the handler runs, and panics, are plain text
+			return "", &PluginError{Code: ErrorCode(errCode), Message: string(data)}
+		}
 		return "", err
 	}
 

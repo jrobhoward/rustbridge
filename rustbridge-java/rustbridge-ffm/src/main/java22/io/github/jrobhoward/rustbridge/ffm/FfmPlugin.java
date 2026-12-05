@@ -281,11 +281,10 @@ public class FfmPlugin implements Plugin {
 
         try {
             if (errorCode != 0) {
-                // Error case - data contains error message
                 String errorMessage = "Unknown error";
                 if (!data.equals(MemorySegment.NULL) && len > 0) {
                     MemorySegment slice = data.reinterpret(len);
-                    errorMessage = new String(slice.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
+                    errorMessage = errorMessage(new String(slice.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8));
                 }
                 throw new PluginException(errorCode, errorMessage);
             }
@@ -309,6 +308,24 @@ public class FfmPlugin implements Plugin {
             // Free the buffer
             freeBuffer(bufferStruct);
         }
+    }
+
+    /**
+     * Get the message of a failed call.
+     * Errors from before the handler runs, and panics, are plain text. Others are in an envelope.
+     */
+    private static String errorMessage(String response) {
+        if (response.startsWith("{")) {
+            try {
+                String message = ResponseEnvelope.fromJson(response).getErrorMessage();
+                if (message != null) {
+                    return message;
+                }
+            } catch (RuntimeException e) {
+                log.debug("Error response is not an envelope: {}", e.getMessage());
+            }
+        }
+        return response;
     }
 
     /**

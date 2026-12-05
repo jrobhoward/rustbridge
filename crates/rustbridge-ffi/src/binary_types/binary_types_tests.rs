@@ -172,7 +172,8 @@ fn RbResponse___error___creates_error_response() {
 
     assert!(resp.is_error());
     assert_eq!(resp.error_code, 5);
-    assert!(!resp.data.is_null());
+    let message = unsafe { std::slice::from_raw_parts(resp.data as *const u8, resp.len as usize) };
+    assert_eq!(message, b"Something went wrong");
 
     let mut resp = resp;
     unsafe { resp.free() };
@@ -189,7 +190,7 @@ fn RbResponse___empty___creates_null_response() {
 
 #[test]
 fn RbResponse___read___returns_none_for_error() {
-    let mut resp = RbResponse::error(1, "1234567");
+    let mut resp = RbResponse::error(1, "12345678");
 
     let result = unsafe { resp.read::<TestStruct>() };
 

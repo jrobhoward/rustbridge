@@ -289,8 +289,8 @@ impl RbResponse {
         let mut msg = message.as_bytes().to_vec();
         msg.push(0); // Null terminate
 
-        let len = msg.len();
-        Self::from_buffer(code, msg, len).unwrap_or(Self {
+        // The terminator is not part of the message
+        Self::from_buffer(code, msg, message.len()).unwrap_or(Self {
             error_code: code,
             ..Self::empty()
         })

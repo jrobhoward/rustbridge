@@ -51,7 +51,7 @@ enum Commands {
         #[arg(long)]
         java_ffm: bool,
 
-        /// Also generate C# consumer project (requires .NET 8+)
+        /// Also generate C# consumer project (requires .NET 10+)
         #[arg(long)]
         csharp: bool,
 
