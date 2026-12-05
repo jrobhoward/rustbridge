@@ -7,6 +7,7 @@ Reference: Java ResourceLeakTest.java
 """
 
 import gc
+import shutil
 import threading
 import weakref
 from pathlib import Path
@@ -30,6 +31,19 @@ class TestResourceLeak:
             # Use the plugin
             response = plugin.call("echo", '{"message": "test"}')
             assert "test" in response
+
+    def test_library_file___after_close___can_be_deleted(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, tmp_path: Path
+    ) -> None:
+        """The library is unloaded on close, so Windows lets its file be deleted."""
+        library = tmp_path / hello_plugin_path.name
+        shutil.copyfile(hello_plugin_path, library)
+        with NativePluginLoader.load(str(library)) as plugin:
+            plugin.call("echo", '{"message": "test"}')
+
+        library.unlink()
+
+        assert not library.exists()
 
     def test_sequential_load_close___cycles_dont_leak_resources(
         self, hello_plugin_path: Path, skip_if_no_plugin: None

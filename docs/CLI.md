@@ -369,7 +369,7 @@ rustbridge keygen --output ./keys/my-signing.key
 
 The public key is written alongside the secret key with a `.pub` extension.
 
-Commands that sign ask for the key's password. To sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
+`keygen` and the commands that sign ask for the key's password. To make a key or sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead. Without the variable or a terminal, they stop with an error rather than wait for a password. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
 
 ---
 

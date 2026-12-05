@@ -500,6 +500,8 @@ rustbridge_entry!(ThumbnailPlugin::new);
 pub use rustbridge::ffi_exports::*;
 ```
 
+The plugin builds the `image` crate without WebP support, so it answers a WebP request with a JPEG and says so in the response's format field. The consumers' format comparisons later in this chapter show the same size for both.
+
 ## Add Dependencies
 
 Update `Cargo.toml` to add the `image` crate:
@@ -509,6 +511,8 @@ Update `Cargo.toml` to add the `image` crate:
 name = "thumbnail-plugin"
 version = "0.1.0"
 edition = "2024"
+
+[workspace]  # Standalone project (not part of a parent workspace)
 
 [lib]
 crate-type = ["cdylib"]
@@ -551,12 +555,13 @@ For testing, create a small test image. You can use any JPEG or PNG file, or cre
 
 ```bash
 # Option 1: Download a sample image
-curl -L -o consumers/test-image.jpg \
-  "https://picsum.photos/800/600.jpg"
+curl -L -o consumers/test-image.jpg "https://picsum.photos/800/600.jpg"
 
-# Option 2: Create a test image with ImageMagick (if installed)
-convert -size 800x600 gradient:blue-red consumers/test-image.jpg
+# Option 2: Create a test image with ImageMagick 7 (if installed)
+magick -size 800x600 gradient:blue-red consumers/test-image.jpg
 ```
+
+> **Windows**: In PowerShell, type `curl.exe`, because `curl` runs PowerShell's own `Invoke-WebRequest`, which takes different options. Don't use ImageMagick's older `convert` command: on Windows, `convert` runs the system tool that converts a disk to NTFS.
 
 Copy to all consumer directories:
 

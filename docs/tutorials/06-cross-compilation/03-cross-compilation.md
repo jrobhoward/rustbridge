@@ -153,6 +153,17 @@ tasks.shadowJar {
 }
 ```
 
+The Chapter 4 application always opens `json-plugin-0.1.0.rbp` and doesn't check signatures. In `Main.java`, make `main` take the bundle from its first argument, and verify the bundle with your public key, which is the second line of `~/.rustbridge/signing.pub`:
+
+```java
+String bundlePath = args.length > 0 ? args[0] : "json-plugin-0.1.0.rbp";
+
+var bundleLoader = BundleLoader.builder()
+    .bundlePath(bundlePath)
+    .trustedPublicKey("RWS...")  // your public key
+    .build();
+```
+
 Build the fat JAR:
 
 ```bash
@@ -174,7 +185,7 @@ java --enable-preview --enable-native-access=ALL-UNNAMED \
   json-plugin-0.1.0.rbp
 ```
 
-The `BundleLoader` automatically extracts the correct library for your platform.
+The `BundleLoader` checks the bundle's signatures against your public key, then extracts the correct library for your platform. A bundle signed with a different key fails to load.
 
 ## Step 7: Deploy to Raspberry Pi (ARM64)
 

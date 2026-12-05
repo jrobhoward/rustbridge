@@ -452,6 +452,8 @@ tasks.withType<JavaExec> {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 ```
 

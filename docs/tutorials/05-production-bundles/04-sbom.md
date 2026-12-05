@@ -46,6 +46,8 @@ cargo sbom --output-format cyclone_dx_json_1_6 > sbom.cdx.json
 
 > **Note**: Use `cargo sbom --help` to see all available formats. CycloneDX 1.6 is recommended.
 
+> **Windows**: In Windows PowerShell 5.1, `>` saves the SBOM as UTF-16, which other tools can't read from the bundle. Run the command through cmd instead, here and below: `cmd /c "cargo sbom --output-format cyclone_dx_json_1_6 > sbom.cdx.json"`. Git Bash and PowerShell 7 save it correctly.
+
 > **Note**: The SBOM can contain your name, as its author. Check it before you publish the bundle.
 
 ### Using cargo-sbom (SPDX)
@@ -70,6 +72,12 @@ Or on macOS:
 
 ```bash
 export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
+```
+
+Or on Windows, in PowerShell, then write `$env:PLUGIN_LIB` for `$PLUGIN_LIB` below:
+
+```powershell
+$env:PLUGIN_LIB = "windows-x86_64:target/release/json_plugin.dll"
 ```
 
 Use the `--sbom` flag:
@@ -246,7 +254,7 @@ Generate NOTICES.txt:
 
 ```bash
 cargo install cargo-about --features cli
-cargo about generate about.hbs > NOTICES.txt
+cargo about generate about.hbs -o NOTICES.txt
 ```
 
 Then add it to the bundle:

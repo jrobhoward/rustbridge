@@ -10,6 +10,7 @@ from ctypes import (
     c_uint32,
     c_uint64,
     c_void_p,
+    string_at,
 )
 
 
@@ -54,7 +55,7 @@ class FfiBuffer(Structure):
         if self.is_empty():
             return b""
         # Create bytes from the pointer and length
-        return bytes(self.data[: self.len])
+        return string_at(self.data, self.len)
 
     def get_string(self, encoding: str = "utf-8") -> str:
         """
@@ -109,7 +110,7 @@ class RbResponse(Structure):
         """Get the response data as bytes."""
         if not self.data or self.len == 0:
             return b""
-        return bytes(self.data[: self.len])
+        return string_at(self.data, self.len)
 
     def get_error_message(self) -> str:
         """Get error message if this is an error response."""

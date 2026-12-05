@@ -104,9 +104,11 @@ rustbridge bundle create \
 
 ### Windows x64
 
-Open PowerShell or Command Prompt:
+Open PowerShell:
 
 ```powershell
+cd $env:RUSTBRIDGE_WORKSPACE\json-plugin
+
 # Build
 cargo build --release
 
@@ -125,6 +127,8 @@ If you don't have Visual Studio, install the Build Tools:
 1. Download [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
 2. Install "Desktop development with C++"
 3. Restart your terminal
+
+To build for Windows ARM64 (`aarch64-pc-windows-msvc`) on an x64 machine, also install the "MSVC ARM64 build tools" component. Without it, the build fails at the link step.
 
 ## Combining Platform Bundles
 
@@ -234,10 +238,9 @@ param(
     [string]$Version = "0.1.0"
 )
 
-$ErrorActionPreference = "Stop"
-
 # Build
 cargo build --release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Create bundle
 rustbridge bundle create `
@@ -245,9 +248,12 @@ rustbridge bundle create `
     --version $Version `
     --lib "windows-x86_64:target\release\json_plugin.dll" `
     --output "json-plugin-windows-x86_64.rbp"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Created json-plugin-windows-x86_64.rbp"
 ```
+
+Run it with `powershell -ExecutionPolicy Bypass -File build.ps1`. By default, PowerShell refuses to run a script you saved yourself.
 
 ## Summary
 

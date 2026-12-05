@@ -151,7 +151,7 @@ async fn create___with_zero_cache_size___uses_default() {
 
 ## Complete lib.rs
 
-Here's the complete implementation:
+Here's the complete implementation, without the `tests` module. If you paste it over your `lib.rs`, keep your tests below it:
 
 ```rust
 //! regex-plugin - A rustbridge plugin demonstrating regex matching with LRU caching
@@ -258,24 +258,33 @@ impl Plugin for RegexPlugin {
                     "Processing match request"
                 );
 
-                let mut cache = self.cache.lock().expect("cache lock poisoned");
+                // The cache is locked only for this statement, so nothing is logged while it is locked
+                let hit = self
+                    .cache
+                    .lock()
+                    .expect("cache lock poisoned")
+                    .get(&req.pattern)
+                    .map(|regex| regex.is_match(&req.text));
 
-                let (regex, cached) = if let Some(regex) = cache.get(&req.pattern) {
-                    (regex, true)
-                } else {
-                    let regex = Regex::new(&req.pattern).map_err(|e| {
-                        tracing::warn!(
-                            pattern = %req.pattern,
-                            error = %e,
-                            "Invalid regex pattern"
-                        );
-                        PluginError::HandlerError(format!("Invalid regex pattern: {}", e))
-                    })?;
-                    cache.put(req.pattern.clone(), regex);
-                    (cache.get(&req.pattern).expect("just inserted"), false)
+                let (matches, cached) = match hit {
+                    Some(matches) => (matches, true),
+                    None => {
+                        let regex = Regex::new(&req.pattern).map_err(|e| {
+                            tracing::warn!(
+                                pattern = %req.pattern,
+                                error = %e,
+                                "Invalid regex pattern"
+                            );
+                            PluginError::HandlerError(format!("Invalid regex pattern: {}", e))
+                        })?;
+                        let matches = regex.is_match(&req.text);
+                        self.cache
+                            .lock()
+                            .expect("cache lock poisoned")
+                            .put(req.pattern.clone(), regex);
+                        (matches, false)
+                    }
                 };
-
-                let matches = regex.is_match(&req.text);
 
                 tracing::debug!(
                     pattern = %req.pattern,
@@ -292,8 +301,8 @@ impl Plugin for RegexPlugin {
     }
 
     async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
-        let cache = self.cache.lock().expect("cache lock poisoned");
-        tracing::info!(cached_patterns = cache.len(), "regex-plugin stopped");
+        let cached_patterns = self.cache.lock().expect("cache lock poisoned").len();
+        tracing::info!(cached_patterns, "regex-plugin stopped");
         Ok(())
     }
 

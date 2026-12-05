@@ -2,7 +2,7 @@
 
 In this chapter, you'll find out why some calls to a plugin are slow, while the application is running. You won't change or restart the application.
 
-You'll use [bpftrace](https://bpftrace.org/) on Linux or `dtrace` on macOS, so you need root access. You also need Python 3.11 or later.
+You'll use [bpftrace](https://bpftrace.org/) on Linux, `dtrace` on macOS or ETW on Windows, so you need root access. On Windows, use an elevated PowerShell window, or an account in the Performance Log Users group. You also need Python 3.11 or later.
 
 ## Build a Plugin with Probes
 
@@ -69,7 +69,8 @@ Run it, and note the process number it prints:
 cd consumers/python
 cp ../../target/bundle/lookup-plugin-0.1.0.rbp .
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Linux/macOS
+# .venv\Scripts\activate    # Windows
 pip install -r requirements.txt
 python main.py
 ```
@@ -158,9 +159,68 @@ dtrace: system integrity protection is on, some features will not be available
 
 You can ignore the message about system integrity protection.
 
+### Windows
+
+ETW writes events to a file rather than to a script, so on Windows you record for a few seconds and then read the recording. `logman` and `tracerpt`, which come with Windows, do the two steps.
+
+In another PowerShell window, save this as `slow.ps1`:
+
+```powershell
+param([Parameter(Mandatory)][int]$ProcessId, [int]$Seconds = 5)
+
+# Record the provider named rustbridge, by its GUID
+logman create trace rustbridge-slow -p "{d37e4478-f831-583a-f54a-7c8f2efab035}" 0xffffffffffffffff 0xff -o slow.etl -ets | Out-Null
+Start-Sleep -Seconds $Seconds
+logman stop rustbridge-slow -ets | Out-Null
+tracerpt slow.etl -o slow.xml -of XML -y | Out-Null
+
+$start = @{}
+$request = @{}
+foreach ($event in ([xml](Get-Content slow.xml -Raw)).Events.Event) {
+    if ($event.System.Execution.ProcessID -ne $ProcessId) { continue }
+    $thread = $event.System.Execution.ThreadID
+    # tracerpt shows nanoseconds, and .NET reads at most 7 digits of a fraction
+    $time = [DateTimeOffset]::Parse(($event.System.TimeCreated.SystemTime -replace '(\.\d{7})\d+', '$1'))
+    $data = @{}
+    foreach ($field in $event.EventData.Data) { $data[$field.Name] = "$($field.'#text')".Trim() }
+
+    switch ($event.RenderingInfo.Task) {
+        "call__start" {
+            $start[$thread] = $time
+            $request[$thread] = $data["request"]
+        }
+        "call__done" {
+            if ($start.ContainsKey($thread)) {
+                $ms = [int]($time - $start[$thread]).TotalMilliseconds
+                if ($ms -ge 100) {
+                    # tracerpt shows data as hex, such as 0x7B22
+                    $bytes = [byte[]] -split ($request[$thread] -replace '^0x', '' -replace '..', '0x$& ')
+                    "{0} ms  error={1}  {2}" -f $ms, $data["error_code"], [Text.Encoding]::UTF8.GetString($bytes)
+                }
+                $start.Remove($thread)
+            }
+        }
+    }
+}
+```
+
+Run it, with the process number from before:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File slow.ps1 -ProcessId <process number>
+```
+
+```
+200 ms  error=0  {"message": "report for May"}
+200 ms  error=0  {"message": "report for May"}
+200 ms  error=0  {"message": "report for May"}
+```
+
+`-ExecutionPolicy Bypass` lets PowerShell run a script you saved yourself, which it refuses by default.
+
 ### The Result
 
-Only the `report` requests are slow. Press Ctrl-C to stop tracing. The application keeps running.
+Only the `report` requests are slow. Press Ctrl-C to stop tracing (the Windows script stops by itself). The application keeps running.
 
 ## The Probes
 
@@ -174,6 +234,8 @@ The provider is `rustbridge`. Text and data take two arguments: a pointer and a 
 
 A call starts and finishes on the same thread, so `tid` matches the two.
 
+On Windows, the provider is an ETW provider named `rustbridge`, with the GUID `{d37e4478-f831-583a-f54a-7c8f2efab035}` that ETW derives from that name. Each probe is an event of the same name, and each argument is one field named after it: `type_tag`, `request`, `message_id`, `error_code` and `response`. Text and data take one field each, not two.
+
 ## Good to Know
 
 - **Requests and responses can contain sensitive data.** Anyone who can trace the process can read them. Be careful where you save the output.
@@ -182,4 +244,6 @@ A call starts and finishes on the same thread, so `tid` matches the two.
 - If the process has loaded several plugins with probes, use `bpftrace` 0.25 or later. Version 0.20 shows only one of them, and shows its calls twice.
 - On macOS, `dtrace` cannot trace a program signed with the hardened runtime, or one that comes with macOS, such as `/usr/bin/python3`. Python from Homebrew works.
 - On macOS, read a request or response with `copyinstr` in the clause that prints it, as `slow.d` does. `dtrace` can damage text that it keeps in a variable.
-- The probes also work with ETW on Windows, but this tutorial has not been tried there. See [anyprobe](https://github.com/jrobhoward/anyprobe), which provides the probes.
+- On Windows, ETW leaves out an event larger than 64 KB, so a call with a larger request or response is missing from the recording.
+- On Windows, PerfView and Windows Performance Analyzer can also record and show the probes. PerfView takes the provider as `*rustbridge`.
+- [anyprobe](https://github.com/jrobhoward/anyprobe) provides the probes. Its documentation covers other tracers.

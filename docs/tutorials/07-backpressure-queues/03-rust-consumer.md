@@ -373,7 +373,7 @@ cd $RUSTBRIDGE_WORKSPACE/sync-demo-rust-consumer
 cargo run --release
 ```
 
-Expected output:
+Expected output, from one run. The order of the calls and the queue counts change from run to run. On Windows, each sleep lasts until the next tick of the system timer, so the times are 10-20% longer:
 
 ```
 === Synchronized Plugin Demo (Rust) ===

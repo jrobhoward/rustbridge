@@ -30,11 +30,26 @@ Then reload your shell (`source ~/.bashrc` or open a new terminal).
 [Environment]::SetEnvironmentVariable("RUSTBRIDGE_WORKSPACE", "$HOME\rustbridge-workspace", "User")
 ```
 
+Then open a new terminal. The one you ran it in doesn't see the variable.
+
 > **macOS**: To paste commands that have comments, run `setopt interactive_comments` first, or add it to your `~/.zshrc`. Otherwise zsh treats `#` as part of the command.
 
-> **Note**: The sample output is from Linux. On macOS, you'll see `darwin-aarch64` instead of `linux-x86_64`, and libraries end in `.dylib` instead of `.so`.
+> **Note**: The sample output is from Linux. On macOS, you'll see `darwin-aarch64` instead of `linux-x86_64`, and libraries end in `.dylib` instead of `.so`. On Windows, you'll see `windows-x86_64`, and libraries end in `.dll` and have no `lib` prefix, such as `json_plugin.dll`.
 
-> **Note**: Windows users should translate bash commands (e.g., `cp` → `copy`, `./gradlew` → `gradlew.bat`). The tutorial uses bash syntax throughout.
+> **Windows**: The tutorial uses bash syntax throughout. Git Bash, which comes with Git for Windows, runs nearly all of it as written. There:
+> - Activate a Python virtual environment with `source .venv/Scripts/activate`.
+> - Use `python` instead of `python3` if `python3` opens the Microsoft Store.
+> - `jq` is not included. Install it, or read the JSON without it.
+>
+> In PowerShell:
+> - Write `$env:RUSTBRIDGE_WORKSPACE` instead of `$RUSTBRIDGE_WORKSPACE`, and `$env:NAME = "value"` instead of `export NAME=value`.
+> - Write `$HOME` instead of `~` in arguments, such as `--sign-key $HOME\.rustbridge\signing.key`.
+> - Activate a Python virtual environment with `.venv\Scripts\activate`.
+> - Put a command that the tutorial splits over several lines with `\` on one line, or end each line with a backtick instead.
+> - `cp`, `ls` and `./gradlew` work as written, but `ls -la` doesn't: use `ls`.
+> - To look inside a bundle, use `tar -tf` and `tar -xf` instead of `unzip`.
+>
+> In cmd, use `copy` with backslashes in paths, `%RUSTBRIDGE_WORKSPACE%`, and `gradlew.bat`.
 
 ### Workspace Structure
 
@@ -90,7 +105,7 @@ These tutorials progress from basic plugin development to advanced production to
 │  • Calling plugin methods              • Calling plugin methods             │
 │  • Logging callbacks                   • Error handling patterns            │
 │  • Type-safe wrappers                                                       │
-│  • JMH benchmarking                                                         │
+│  • Benchmarking                                                             │
 │                                                                             │
 │  PART 3: ADVANCED TOPICS                                                    │
 │  ───────────────────────                                                    │
@@ -110,7 +125,7 @@ These tutorials progress from basic plugin development to advanced production to
 │                                                                             │
 │  Tracing (Chapter 9)                                                        │
 │  ───────────────────                                                        │
-│  • Find slow calls with bpftrace or dtrace                                  │
+│  • Find slow calls with bpftrace, dtrace or ETW                             │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -153,7 +168,7 @@ Consume plugins from Kotlin using FFM (Foreign Function & Memory API).
 | [02-calling-plugin.md](./02-kotlin-consumer/02-calling-plugin.md) | Load and call plugin methods |
 | [03-logging-callbacks.md](./02-kotlin-consumer/03-logging-callbacks.md) | Handle log messages from Rust |
 | [04-type-safe-calls.md](./02-kotlin-consumer/04-type-safe-calls.md) | Create type-safe wrapper functions |
-| [05-benchmarking.md](./02-kotlin-consumer/05-benchmarking.md) | JMH benchmarking setup |
+| [05-benchmarking.md](./02-kotlin-consumer/05-benchmarking.md) | Measure debug and release builds, and the cache |
 
 #### [Chapter 4: Java Consumer](./04-java-consumer/README.md)
 
@@ -190,7 +205,7 @@ Build multi-platform bundles for Linux, macOS, and Windows.
 
 #### [Chapter 7: Backpressure Queues](./07-backpressure-queues/README.md)
 
-Implement bounded queues with backpressure for flow control in C# and Python.
+Implement bounded queues with backpressure for flow control in C#, Python and Rust.
 
 | Section | What You'll Learn |
 |---------|-------------------|

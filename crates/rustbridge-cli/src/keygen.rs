@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 /// Generate a new minisign key pair.
 ///
 /// Creates a secret key and public key pair for signing plugin bundles.
-/// The secret key is encrypted with a password provided by the user.
+/// The secret key is encrypted with the password in `RUSTBRIDGE_SIGNING_KEY_PASSWORD`,
+/// or else one the user types twice.
 ///
 /// # Arguments
 /// * `output` - Optional output path for the secret key. If None, uses ~/.rustbridge/signing.key
@@ -44,20 +45,12 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     println!("Generating new minisign key pair...");
     println!();
 
-    // Get password from user
-    println!("Enter password to encrypt secret key: ");
-    let password = rpassword::read_password().context("Failed to read password")?;
-
+    let password = match crate::password::from_environment() {
+        Some(password) => password,
+        None => ask_new_password()?,
+    };
     if password.is_empty() {
         anyhow::bail!("Password cannot be empty");
-    }
-
-    println!("Confirm password: ");
-    let password_confirm =
-        rpassword::read_password().context("Failed to read password confirmation")?;
-
-    if password != password_confirm {
-        anyhow::bail!("Passwords do not match");
     }
 
     // Generate key pair
@@ -86,6 +79,20 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     println!("Keep your secret key safe and never commit it to version control!");
 
     Ok(())
+}
+
+/// Ask for a new password twice on the terminal
+fn ask_new_password() -> Result<String> {
+    let password = crate::password::prompt("Enter password to encrypt secret key: ")?;
+    if password.is_empty() {
+        anyhow::bail!("Password cannot be empty");
+    }
+
+    let password_confirm = crate::password::prompt("Confirm password: ")?;
+    if password != password_confirm {
+        anyhow::bail!("Passwords do not match");
+    }
+    Ok(password)
 }
 
 /// Write a secret key to a file that only its owner can read

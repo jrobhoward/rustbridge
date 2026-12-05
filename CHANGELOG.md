@@ -50,13 +50,17 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
 
 ### Added
-- **Rust**: Commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so bundles can be signed in CI. Otherwise they prompt for it as before
+- **Rust**: `rustbridge keygen` and the commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so keys can be made and bundles signed in CI. Otherwise they prompt for it as before, and stop with an error if there is no terminal to prompt on. On Windows they used to wait for ever
 - **Rust**, **Python**: Bundles can contain plugins for FreeBSD on x86_64 (`freebsd-x86_64`), and Rust and Python applications can load them there. CI does not test this platform
 - **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: `rustbridge bundle create` accepts Windows paths with a drive letter, such as `--lib windows-x86_64:C:\build\plugin.dll`. The drive letter was read as a variant name. `--schema`, `--sbom`, `--generate-header` and `--generate-schema` had the same problem
+- **Python**: Closing a plugin unloads its library, so on Windows the temporary copy is deleted when the program exits. Previously it stayed in the temporary directory
+- **Python**: Requests, responses and configuration are copied in one step instead of byte by byte. A binary call with an 84 KB request took 13 ms longer
+- **Rust**: Java and Kotlin projects from `rustbridge new` print text such as `µs` correctly through `gradlew run` on Windows
 - **Rust**: `rustbridge pack` and `bundle create` record the build machine's target triple as `host` in the build info
 - **Rust**, **Erlang**: A bundle that also has a platform unknown to this version can be opened. Previously the whole bundle was rejected
 - **Rust**: A plugin's state can no longer be overwritten when two threads change it at the same time, for example when a call panics during shutdown

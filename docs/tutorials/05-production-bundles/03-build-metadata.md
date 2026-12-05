@@ -46,6 +46,7 @@ The build information is stored in `manifest.json`:
   "build_info": {
     "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
+    "host": "x86_64-unknown-linux-gnu",
     "compiler": "rustc 1.93.1",
     "rustbridge_version": "3.0.0",
     "git": {
@@ -71,6 +72,14 @@ Or on macOS:
 ```bash
 export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
 ```
+
+Or on Windows, in PowerShell:
+
+```powershell
+$env:PLUGIN_LIB = "windows-x86_64:target/release/json_plugin.dll"
+```
+
+In PowerShell, write `$env:PLUGIN_LIB` where the commands below have `$PLUGIN_LIB`.
 
 For reproducible builds or privacy, skip metadata collection:
 
@@ -118,6 +127,7 @@ If not in a git repository, the `git` section is omitted:
   "build_info": {
     "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
+    "host": "x86_64-unknown-linux-gnu",
     "compiler": "rustc 1.93.1",
     "rustbridge_version": "3.0.0"
   }
@@ -167,6 +177,7 @@ Custom metadata appears in `build_info.custom`:
 {
   "build_info": {
     "built_at": "2025-01-30T14:32:00Z",
+    "host": "x86_64-unknown-linux-gnu",
     "compiler": "rustc 1.93.1",
     "git": {
       "commit": "a1b2c3d4...",
@@ -191,6 +202,7 @@ rustbridge bundle list --show-build json-plugin-0.1.0.rbp
 Build Info:
   Built by: local
   Built at: 2025-01-30T14:32:00Z
+  Host: x86_64-unknown-linux-gnu
   Compiler: rustc 1.93.1
   Git commit: a1b2c3d4...
   Git branch: main
@@ -291,6 +303,7 @@ unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
 {
   "built_by": "local",
   "built_at": "2025-01-30T14:32:00Z",
+  "host": "x86_64-unknown-linux-gnu",
   "compiler": "rustc 1.93.1",
   "rustbridge_version": "3.0.0",
   "git": {

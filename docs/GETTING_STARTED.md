@@ -90,6 +90,8 @@ unzip -l target/bundle/my-plugin-0.1.0.rbp
 unzip -p target/bundle/my-plugin-0.1.0.rbp manifest.json
 ```
 
+> **Windows**: PowerShell has no `unzip`. Use `tar -tf target/bundle/my-plugin-0.1.0.rbp` to list the files instead.
+
 > **Tip**: For cross-compilation or CI pipelines where you need explicit control over platforms and flags, use `rustbridge bundle create` directly. See the [Packaging Guide](./packaging/README.md) for details.
 
 ---

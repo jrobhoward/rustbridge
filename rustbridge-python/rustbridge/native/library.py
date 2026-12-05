@@ -129,7 +129,7 @@ class NativeLibrary:
             Handle to the initialized plugin.
         """
         if config_bytes:
-            config_array = (c_uint8 * len(config_bytes))(*config_bytes)
+            config_array = (c_uint8 * len(config_bytes)).from_buffer_copy(config_bytes)
             config_ptr = ctypes.cast(config_array, POINTER(c_uint8))
             config_len = len(config_bytes)
         else:
@@ -156,7 +156,7 @@ class NativeLibrary:
             FfiBuffer containing the response.
         """
         type_tag_bytes = type_tag.encode("utf-8")
-        request_array = (c_uint8 * len(request))(*request)
+        request_array = (c_uint8 * len(request)).from_buffer_copy(request)
         request_ptr = ctypes.cast(request_array, POINTER(c_uint8))
 
         return self._lib.plugin_call(
@@ -170,6 +170,20 @@ class NativeLibrary:
     def plugin_shutdown(self, handle: c_void_p) -> bool:
         """Shutdown a plugin instance."""
         return self._lib.plugin_shutdown(handle)
+
+    def unload(self) -> None:
+        """
+        Unload the library, so that its file can be deleted.
+
+        Windows cannot delete a library that is loaded. Nothing in the library may run
+        afterwards, so call this only after the plugin has shut down.
+        """
+        import _ctypes
+
+        if hasattr(_ctypes, "FreeLibrary"):
+            _ctypes.FreeLibrary(self._lib._handle)
+        else:
+            _ctypes.dlclose(self._lib._handle)
 
     def plugin_set_log_level(self, handle: c_void_p, level: int) -> None:
         """Set the log level for a plugin."""

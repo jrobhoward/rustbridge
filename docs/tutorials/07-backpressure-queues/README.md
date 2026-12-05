@@ -241,6 +241,7 @@ Before starting this chapter:
 - **Language-specific setup**:
   - C#: .NET 10+
   - Python: Python 3.11+
+  - Rust: Rust 1.93.1+
 
 ## Key Concepts
 

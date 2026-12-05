@@ -117,8 +117,8 @@ Exception in thread "main" io.github.jrobhoward.rustbridge.PluginException: hand
     [invalid
     ^
 error: unclosed character class
-        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.parseResultBuffer(FfmPlugin.java:289)
-        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:112)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.parseResultBuffer(FfmPlugin.java:270)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:109)
         at com.example.MainKt.main(Main.kt:21)
 ```
 

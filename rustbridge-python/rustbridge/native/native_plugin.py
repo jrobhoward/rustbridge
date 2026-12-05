@@ -260,7 +260,7 @@ class NativePlugin:
             raise PluginException("Binary transport not supported by this library")
 
         # Create ctypes array from bytes
-        request_array = (ctypes.c_uint8 * len(request))(*request)
+        request_array = (ctypes.c_uint8 * len(request)).from_buffer_copy(request)
         request_ptr = c_void_p(ctypes.addressof(request_array))
         request_size = len(request)
 
@@ -312,7 +312,11 @@ class NativePlugin:
             return True
 
         self._disposed = True
-        return self._library.plugin_shutdown(self._handle)
+        stopped = self._library.plugin_shutdown(self._handle)
+        # A plugin that did not stop may still be running code in the library
+        if stopped:
+            self._library.unload()
+        return stopped
 
     def close(self) -> None:
         """Close the plugin (alias for context manager exit)."""

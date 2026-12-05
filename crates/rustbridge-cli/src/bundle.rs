@@ -63,13 +63,12 @@ pub fn create(
 
     // Generate and add C header if requested
     if let Some(header_spec) = generate_header {
-        let parts: Vec<&str> = header_spec.splitn(2, ':').collect();
-        if parts.len() != 2 {
-            anyhow::bail!(
-                "Invalid generate-header format: {header_spec}. Expected SOURCE:HEADER_NAME"
-            );
-        }
-        let (source_file, header_name) = (parts[0], parts[1]);
+        let (source_file, header_name) =
+            crate::spec::split_source(&header_spec).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Invalid generate-header format: {header_spec}. Expected SOURCE:HEADER_NAME"
+                )
+            })?;
 
         println!("  Generating C header: {source_file} -> schema/{header_name}");
 
@@ -91,13 +90,12 @@ pub fn create(
 
     // Generate and add JSON Schema if requested
     if let Some(schema_spec) = generate_schema {
-        let parts: Vec<&str> = schema_spec.splitn(2, ':').collect();
-        if parts.len() != 2 {
-            anyhow::bail!(
-                "Invalid generate-schema format: {schema_spec}. Expected SOURCE:SCHEMA_NAME"
-            );
-        }
-        let (source_file, schema_name) = (parts[0], parts[1]);
+        let (source_file, schema_name) =
+            crate::spec::split_source(&schema_spec).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Invalid generate-schema format: {schema_spec}. Expected SOURCE:SCHEMA_NAME"
+                )
+            })?;
 
         println!("  Generating JSON Schema: {source_file} -> schema/{schema_name}");
 
@@ -932,9 +930,6 @@ fn chrono_lite_now() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
 }
 
-/// The environment variable that holds the signing key's password, for signing without a terminal.
-const PASSWORD_VARIABLE: &str = "RUSTBRIDGE_SIGNING_KEY_PASSWORD";
-
 /// Load a signing key from a file.
 ///
 /// Takes the password to decrypt the key from `RUSTBRIDGE_SIGNING_KEY_PASSWORD`, or else prompts for it.
@@ -959,12 +954,12 @@ fn load_signing_key(key_path: &str) -> Result<SigningKey> {
         .trim()
         .to_string();
 
-    let password = match std::env::var(PASSWORD_VARIABLE) {
-        Ok(password) => password,
-        Err(_) => {
-            println!("Enter password for signing key (or set {PASSWORD_VARIABLE}): ");
-            rpassword::read_password().context("Failed to read password")?
-        }
+    let password = match crate::password::from_environment() {
+        Some(password) => password,
+        None => crate::password::prompt(&format!(
+            "Enter password for signing key (or set {}): ",
+            crate::password::PASSWORD_VARIABLE
+        ))?,
     };
 
     // Decrypt the key
