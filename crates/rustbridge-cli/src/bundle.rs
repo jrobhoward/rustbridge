@@ -788,22 +788,37 @@ fn collect_build_info() -> rustbridge_bundle::BuildInfo {
         Some("local".to_string())
     };
 
-    // Get rustc version if available
-    let compiler = std::process::Command::new("rustc")
-        .arg("--version")
+    let rustc_version = std::process::Command::new("rustc")
+        .arg("-vV")
         .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|v| v.trim().to_string());
+        .unwrap_or_default();
+    let (compiler, host) = parse_rustc_version(&rustc_version);
 
     let mut build_info = BuildInfo::default();
     build_info.built_at = Some(chrono_lite_now());
     build_info.built_by = built_by;
     build_info.compiler = compiler;
+    build_info.host = host;
     build_info.rustbridge_version = Some(env!("CARGO_PKG_VERSION").to_string());
     build_info.git = collect_git_info();
     build_info
+}
+
+/// Read the compiler version and host triple from the output of `rustc -vV`.
+fn parse_rustc_version(output: &str) -> (Option<String>, Option<String>) {
+    let mut lines = output.lines();
+    let compiler = lines
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(String::from);
+    let host = lines
+        .find_map(|line| line.strip_prefix("host:"))
+        .map(|host| host.trim().to_string());
+    (compiler, host)
 }
 
 /// Collect git information.
@@ -917,9 +932,12 @@ fn chrono_lite_now() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
 }
 
+/// The environment variable that holds the signing key's password, for signing without a terminal.
+const PASSWORD_VARIABLE: &str = "RUSTBRIDGE_SIGNING_KEY_PASSWORD";
+
 /// Load a signing key from a file.
 ///
-/// Prompts the user for the password to decrypt the key.
+/// Takes the password to decrypt the key from `RUSTBRIDGE_SIGNING_KEY_PASSWORD`, or else prompts for it.
 fn load_signing_key(key_path: &str) -> Result<SigningKey> {
     // Read the secret key file
     let key_str = fs::read_to_string(key_path).context("Failed to read key file")?;
@@ -941,9 +959,13 @@ fn load_signing_key(key_path: &str) -> Result<SigningKey> {
         .trim()
         .to_string();
 
-    // Prompt for password
-    println!("Enter password for signing key: ");
-    let password = rpassword::read_password().context("Failed to read password")?;
+    let password = match std::env::var(PASSWORD_VARIABLE) {
+        Ok(password) => password,
+        Err(_) => {
+            println!("Enter password for signing key (or set {PASSWORD_VARIABLE}): ");
+            rpassword::read_password().context("Failed to read password")?
+        }
+    };
 
     // Decrypt the key
     SigningKey::from_minisign(&key_str, Some(password), public_key)

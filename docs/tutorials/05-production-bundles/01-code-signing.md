@@ -48,7 +48,8 @@ rustbridge pack --sign-key ~/.rustbridge/signing.key
 
 > **Note**: If your signing key is at `~/.rustbridge/signing.key` (the default location from `rustbridge keygen`), `rustbridge pack` uses it automatically — no `--sign-key` flag needed.
 
-You'll be prompted for the key password.
+You'll be prompted for the key password. In CI, where there is no terminal, put it in the
+`RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead.
 
 ## What Gets Signed?
 

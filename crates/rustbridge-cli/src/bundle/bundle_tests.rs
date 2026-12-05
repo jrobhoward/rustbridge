@@ -131,3 +131,35 @@ fn combine___schemas_differ_in_line_endings___succeeds() {
 
     assert!(result.is_ok());
 }
+
+#[test]
+fn parse_rustc_version___verbose_output___returns_compiler_and_host() {
+    let output = "rustc 1.93.1 (01f6ddf75 2026-02-11)\n\
+                  binary: rustc\n\
+                  commit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\n\
+                  host: aarch64-apple-darwin\n\
+                  release: 1.93.1\n";
+
+    let (compiler, host) = parse_rustc_version(output);
+
+    assert_eq!(
+        compiler.as_deref(),
+        Some("rustc 1.93.1 (01f6ddf75 2026-02-11)")
+    );
+    assert_eq!(host.as_deref(), Some("aarch64-apple-darwin"));
+}
+
+#[test]
+fn parse_rustc_version___no_host_line___returns_no_host() {
+    let (compiler, host) = parse_rustc_version("rustc 1.93.1\n");
+
+    assert_eq!(compiler.as_deref(), Some("rustc 1.93.1"));
+    assert_eq!(host, None);
+}
+
+#[test]
+fn collect_build_info___rustc_installed___records_host() {
+    let build_info = collect_build_info();
+
+    assert!(build_info.host.is_some());
+}

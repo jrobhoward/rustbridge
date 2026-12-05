@@ -50,12 +50,14 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
 
 ### Added
+- **Rust**: Commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so bundles can be signed in CI. Otherwise they prompt for it as before
 - **Rust**, **Python**: Bundles can contain plugins for FreeBSD on x86_64 (`freebsd-x86_64`), and Rust and Python applications can load them there. CI does not test this platform
 - **Rust**: The opt-in `probes` feature of `rustbridge` adds probes where calls enter and leave a plugin, so `bpftrace`, `dtrace` or ETW can show them in a running application. See the [tutorial](./docs/tutorials/09-tracing/README.md)
 - **Rust**: `PluginConfig` setters (`with_data`, `with_init_params`, `with_worker_threads`, `with_log_level`, `with_max_concurrent_ops`, `with_shutdown_timeout_ms`), `VariantInfo::new`, `GitInfo::new`, `SchemaInfo::new`, and `Default` for `PlatformInfo` and `Sbom`
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Rust**: `rustbridge pack` and `bundle create` record the build machine's target triple as `host` in the build info
 - **Rust**, **Erlang**: A bundle that also has a platform unknown to this version can be opened. Previously the whole bundle was rejected
 - **Rust**: A plugin's state can no longer be overwritten when two threads change it at the same time, for example when a call panics during shutdown
 - **Rust**: `rustbridge promote`, `bundle slim` and `bundle combine` keep the schemas, license and notices in the manifest, so that applications can find them. `bundle combine` also keeps the SBOM files

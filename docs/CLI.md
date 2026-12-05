@@ -367,7 +367,9 @@ rustbridge keygen
 rustbridge keygen --output ./keys/my-signing.key
 ```
 
-The public key is written alongside the secret key with a `.pub` extension. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
+The public key is written alongside the secret key with a `.pub` extension.
+
+Commands that sign ask for the key's password. To sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
 
 ---
 
@@ -422,10 +424,11 @@ rustbridge promote target/bundle/my-plugin-0.1.0-dev.rbp   # Signed release
 cargo build --release
 rustbridge pack --no-sign
 
-# After all platforms complete:
+# After all platforms complete. Signing reads the key's password from
+# RUSTBRIDGE_SIGNING_KEY_PASSWORD (for example, a CI secret) instead of prompting.
 rustbridge bundle combine \
   --output my-plugin-1.0.0.rbp \
-  --sign-key ~/.rustbridge/signing.key \
+  --sign-key "$SIGNING_KEY_PATH" \
   linux-build/my-plugin-*.rbp \
   macos-build/my-plugin-*.rbp \
   windows-build/my-plugin-*.rbp
