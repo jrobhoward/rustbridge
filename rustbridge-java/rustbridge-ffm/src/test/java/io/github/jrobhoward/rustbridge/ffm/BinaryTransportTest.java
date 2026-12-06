@@ -60,6 +60,26 @@ class BinaryTransportTest {
     }
 
     @Test
+    @Order(90)
+    @DisplayName("callRawBytes___byteSizeLargerThanMemory___throws_without_calling_plugin")
+    void callRawBytes___byteSizeLargerThanMemory___throws_without_calling_plugin() throws PluginException {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment memory = arena.allocate(8);
+            BinaryStruct oversized = new BinaryStruct(memory) {
+                @Override
+                public long byteSize() {
+                    return 16;
+                }
+            };
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> plugin.callRawBytes(MSG_BENCH_SMALL, oversized));
+
+            assertEquals(LifecycleState.ACTIVE, plugin.getState());
+        }
+    }
+
+    @Test
     @Order(2)
     @DisplayName("callRawBytes___SmallBenchmark___ReturnsValidResponse")
     void callRawBytes___SmallBenchmark___ReturnsValidResponse() throws PluginException {

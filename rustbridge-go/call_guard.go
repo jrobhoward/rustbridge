@@ -12,9 +12,12 @@ var closeTimeout = 5 * time.Second
 // callGuard counts a plugin's calls in progress, so that Close can wait for
 // them before it unloads the library.
 //
-// A call increments active and then reads closed; Close sets closed and then
-// reads active. Go's atomics are sequentially consistent, so either the call
-// sees that the plugin is closed, or Close sees the call.
+// A call reads closed, then increments active and reads closed again; Close
+// sets closed and then reads active. Go's atomics are sequentially
+// consistent, so either the call sees that the plugin is closed, or Close sees
+// the call. The first read of closed lets a call on a closed plugin return
+// without touching active, so callers polling a closed plugin cannot keep
+// awaitIdle from seeing zero.
 //
 // Unlike a read lock held across the call, it does not block a call made
 // while Close is waiting (for example from a log handler during another call,
@@ -29,6 +32,9 @@ type callGuard struct {
 // enter starts a call. It returns false, and the call must not go on, if the
 // plugin is closed.
 func (g *callGuard) enter() bool {
+	if g.closed.Load() {
+		return false
+	}
 	g.active.Add(1)
 	if g.closed.Load() {
 		g.active.Add(-1)

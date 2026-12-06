@@ -125,8 +125,10 @@ impl AsyncRuntime {
         F: std::future::Future,
     {
         if crate::caller::on_runtime_thread() {
-            // Keeps Tokio's behaviour there: it panics rather than block a worker
-            return self.runtime.block_on(future);
+            // Tokio's `block_on` panics on a runtime's own thread. `block_in_place`
+            // moves the thread's other tasks elsewhere while this one waits. The
+            // runtime is multi-threaded, so it does not panic either.
+            return tokio::task::block_in_place(|| self.runtime.block_on(future));
         }
         crate::caller::run(self.runtime.handle(), future)
     }

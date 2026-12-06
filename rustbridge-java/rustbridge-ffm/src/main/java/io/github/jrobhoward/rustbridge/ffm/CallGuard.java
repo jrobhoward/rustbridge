@@ -43,6 +43,9 @@ final class CallGuard {
      * @return the index to pass to {@link #exit}, or -1 if the plugin is closed
      */
     int enter() {
+        if (closed.get()) {
+            return -1;
+        }
         int index = SLOT.get() * STRIDE;
         active.getAndIncrement(index);
         if (closed.get()) {
@@ -70,26 +73,40 @@ final class CallGuard {
         return closed.compareAndSet(false, true);
     }
 
+    /** Whether {@link #close} has been called */
+    boolean isClosed() {
+        return closed.get();
+    }
+
     /**
      * Wait for calls in progress to end, after {@link #close}.
+     * <p>
+     * An interrupt does not end the wait early: the wait runs to the deadline, and the
+     * interrupt status is restored before returning.
      *
      * @param timeout how long to wait
-     * @return true if no call is in progress, false if the wait timed out or was interrupted
+     * @return true if no call is in progress, false if the wait timed out
      */
     boolean awaitIdle(Duration timeout) {
         long deadline = System.nanoTime() + timeout.toNanos();
-        while (inProgress() != 0) {
-            if (System.nanoTime() - deadline > 0) {
-                return false;
+        boolean interrupted = false;
+        try {
+            while (inProgress() != 0) {
+                if (System.nanoTime() - deadline > 0) {
+                    return false;
+                }
+                try {
+                    Thread.sleep(0, 100_000);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
             }
-            try {
-                Thread.sleep(0, 100_000);
-            } catch (InterruptedException e) {
+            return true;
+        } finally {
+            if (interrupted) {
                 Thread.currentThread().interrupt();
-                return false;
             }
         }
-        return true;
     }
 
     /** Calls in progress, including any that will see the plugin closed and leave */

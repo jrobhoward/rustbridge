@@ -2,6 +2,7 @@ package rustbridge
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -202,19 +203,113 @@ func TestClose___AfterShutdown___StateIsStopped(t *testing.T) {
 	}
 }
 
+// echoLogMessage is logged by the hello-plugin at debug level for every echo call.
+const echoLogMessage = "Handling echo request"
+
 func TestLoad___WithLogHandler___ReceivesLogMessages(t *testing.T) {
-	var received atomic.Int64
+	var mu sync.Mutex
+	var messages []string
 	handler := func(level LogLevel, target string, message string) {
-		received.Add(1)
+		mu.Lock()
+		defer mu.Unlock()
+		messages = append(messages, message)
+	}
+	plugin := loadTestPlugin(t, WithLogLevel(LogLevelDebug), WithLogHandler(handler))
+
+	if _, err := plugin.Call("echo", `{"message": "trigger log"}`); err != nil {
+		t.Fatalf("Call error: %v", err)
 	}
 
-	plugin := loadTestPlugin(t, WithLogLevel(LogLevelTrace), WithLogHandler(handler))
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.ContainsFunc(messages, func(m string) bool { return strings.Contains(m, echoLogMessage) }) {
+		t.Fatalf("handler received %q, want a message containing %q", messages, echoLogMessage)
+	}
+}
 
-	// Make a call to trigger logging
-	plugin.Call("echo", `{"message": "trigger log"}`)
+func TestLoad___LogHandlerPanics___CallSucceedsAndLaterMessagesArrive(t *testing.T) {
+	var panicked atomic.Bool
+	var later atomic.Int64
+	handler := func(level LogLevel, target string, message string) {
+		if !panicked.Swap(true) {
+			panic("log handler failure")
+		}
+		if strings.Contains(message, echoLogMessage) {
+			later.Add(1)
+		}
+	}
+	plugin := loadTestPlugin(t, WithLogLevel(LogLevelDebug), WithLogHandler(handler))
 
-	// Log messages are best-effort; we verify the callback mechanism doesn't crash
-	_ = received.Load()
+	if _, err := plugin.Call("echo", `{"message": "first"}`); err != nil {
+		t.Fatalf("Call after the handler panicked: %v", err)
+	}
+	if _, err := plugin.Call("echo", `{"message": "second"}`); err != nil {
+		t.Fatalf("second Call error: %v", err)
+	}
+
+	if later.Load() == 0 {
+		t.Fatal("no message arrived after the handler panicked")
+	}
+}
+
+func TestLoad___LoadCloseLoopWithLogHandler___EachCycleReceivesMessages(t *testing.T) {
+	for cycle := 0; cycle < 5; cycle++ {
+		var received atomic.Int64
+		handler := func(level LogLevel, target string, message string) {
+			if strings.Contains(message, echoLogMessage) {
+				received.Add(1)
+			}
+		}
+		plugin := loadWithoutCleanup(t, WithLogLevel(LogLevelDebug), WithLogHandler(handler))
+
+		if _, err := plugin.Call("echo", `{"message": "cycle"}`); err != nil {
+			t.Fatalf("cycle %d: Call error: %v", cycle, err)
+		}
+		if err := plugin.Close(); err != nil {
+			t.Fatalf("cycle %d: Close error: %v", cycle, err)
+		}
+
+		if received.Load() == 0 {
+			t.Fatalf("cycle %d: handler received no messages", cycle)
+		}
+	}
+}
+
+// growStack recurses with a large frame, so that the goroutine running it
+// must grow its stack and copy every frame below it.
+//
+//go:noinline
+func growStack(depth int) byte {
+	var pad [1024]byte
+	pad[depth%len(pad)] = byte(depth)
+	if depth == 0 {
+		return pad[0]
+	}
+	return growStack(depth-1) + pad[depth%len(pad)]
+}
+
+// The plugin handle was once an unsafe.Pointer holding a small integer. When
+// a log handler grows the calling goroutine's stack during a call, the runtime
+// copies the call's frames and can stop with "invalid pointer found on stack".
+func TestCall___LogHandlerGrowsStack___DoesNotCrash(t *testing.T) {
+	var grown atomic.Int64
+	handler := func(level LogLevel, target string, message string) {
+		if strings.Contains(message, echoLogMessage) {
+			growStack(512)
+			grown.Add(1)
+		}
+	}
+	plugin := loadTestPlugin(t, WithLogLevel(LogLevelDebug), WithLogHandler(handler))
+
+	for i := 0; i < 3; i++ {
+		if _, err := plugin.Call("echo", `{"message": "grow"}`); err != nil {
+			t.Fatalf("Call error: %v", err)
+		}
+	}
+
+	if grown.Load() == 0 {
+		t.Fatal("log handler did not run")
+	}
 }
 
 func TestCallTyped___EchoMessage___UnmarshalsResponse(t *testing.T) {
@@ -325,5 +420,56 @@ func TestClose___CalledTwice___ReturnsNilSecondTime(t *testing.T) {
 	}
 	if err2 != nil {
 		t.Errorf("second Close() returned error: %v", err2)
+	}
+}
+
+func TestLoad___UnserializableConfig___ReturnsErrorAndKeepsLogHandler(t *testing.T) {
+	var original, replacement atomic.Int64
+	plugin := loadTestPlugin(t, WithLogLevel(LogLevelDebug), WithLogHandler(func(level LogLevel, target string, message string) {
+		if strings.Contains(message, echoLogMessage) {
+			original.Add(1)
+		}
+	}))
+
+	_, err := Load(findHelloPlugin(t),
+		WithLogHandler(func(level LogLevel, target string, message string) { replacement.Add(1) }),
+		WithData("unserializable", func() {}))
+
+	if err == nil {
+		t.Fatal("Load with a config that cannot be serialised succeeded")
+	}
+	if _, err := plugin.Call("echo", `{"message": "after failed load"}`); err != nil {
+		t.Fatalf("Call error: %v", err)
+	}
+	if replacement.Load() != 0 {
+		t.Errorf("failed Load replaced the log handler: replacement received %d messages", replacement.Load())
+	}
+	if original.Load() == 0 {
+		t.Error("the existing log handler received no messages after the failed Load")
+	}
+}
+
+func TestLoad___InitFails___KeepsExistingLogHandler(t *testing.T) {
+	var original, replacement atomic.Int64
+	plugin := loadTestPlugin(t, WithLogLevel(LogLevelDebug), WithLogHandler(func(level LogLevel, target string, message string) {
+		if strings.Contains(message, echoLogMessage) {
+			original.Add(1)
+		}
+	}))
+
+	_, err := Load(findHelloPlugin(t), WithWorkerThreads(-1),
+		WithLogHandler(func(level LogLevel, target string, message string) { replacement.Add(1) }))
+
+	if err == nil {
+		t.Fatal("Load with a config the plugin rejects succeeded")
+	}
+	if _, err := plugin.Call("echo", `{"message": "after failed load"}`); err != nil {
+		t.Fatalf("Call error: %v", err)
+	}
+	if replacement.Load() != 0 {
+		t.Errorf("failed Load replaced the log handler: replacement received %d messages", replacement.Load())
+	}
+	if original.Load() == 0 {
+		t.Error("the existing log handler received no messages after the failed Load")
 	}
 }

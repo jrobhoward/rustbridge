@@ -9,7 +9,7 @@ use crate::panic_guard::{catch_panic, catch_panic_or};
 use crate::probes::Call;
 use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
-use rustbridge_logging::{LogCallback, LogCallbackManager};
+use rustbridge_logging::{CallbackRegistration, LogCallback, LogCallbackManager};
 use rustbridge_transport::{ResponseEnvelope, ResponseStatus};
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -99,7 +99,7 @@ unsafe fn plugin_init_impl(
     };
 
     // Register plugin with callback manager, until init fails or the plugin shuts down
-    let log_registration = LogRegistration::new(log_callback);
+    let mut log_registration = LogRegistration::new(log_callback);
 
     // Set the log level from config BEFORE initializing logging
     rustbridge_logging::set_log_level(config.log_level);
@@ -135,6 +135,9 @@ unsafe fn plugin_init_impl(
         return ptr::null_mut();
     }
 
+    // The handle keeps the log registration until shutdown
+    log_registration.keep_until_shutdown(&handle);
+
     // Register and return handle
     let id = PluginHandleManager::global().register(handle);
 
@@ -143,38 +146,43 @@ unsafe fn plugin_init_impl(
         h.set_id(id);
     }
 
-    log_registration.keep_until_shutdown();
-
     id as FfiPluginHandle
 }
 
 /// A plugin instance's registration with the log callback manager
 ///
-/// Dropping it removes the host's log callback. The host may free the callback
-/// as soon as a failed `plugin_init` or any `plugin_shutdown` returns, so this
-/// must also happen when they return early or panic.
-struct LogRegistration(());
+/// Dropping it removes the instance's registration, and with it the host's log
+/// callback if the instance owns it. The host may free the callback as soon as
+/// a failed `plugin_init` or any `plugin_shutdown` returns, so this must also
+/// happen when they return early or panic. Once the plugin is started, the
+/// handle keeps the registration until `plugin_shutdown` takes it back.
+struct LogRegistration(Option<CallbackRegistration>);
 
 impl LogRegistration {
     fn new(log_callback: Option<LogCallback>) -> Self {
-        LogCallbackManager::global().register_plugin(log_callback);
-        Self(())
+        Self(Some(
+            LogCallbackManager::global().register_plugin(log_callback),
+        ))
     }
 
-    /// Leave the plugin registered; `plugin_shutdown` calls `resume` to end it
-    fn keep_until_shutdown(self) {
-        std::mem::forget(self);
+    /// Hand the registration to the handle, which keeps it until shutdown
+    fn keep_until_shutdown(&mut self, handle: &PluginHandle) {
+        if let Some(registration) = self.0.take() {
+            handle.set_log_registration(registration);
+        }
     }
 
     /// Take back the registration of a plugin that is shutting down
-    fn resume() -> Self {
-        Self(())
+    fn resume(registration: Option<CallbackRegistration>) -> Self {
+        Self(registration)
     }
 }
 
 impl Drop for LogRegistration {
     fn drop(&mut self) {
-        LogCallbackManager::global().unregister_plugin();
+        if let Some(registration) = self.0.take() {
+            LogCallbackManager::global().unregister_plugin(registration);
+        }
     }
 }
 
@@ -354,7 +362,7 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
     };
 
     // Unregister from the callback manager on return, even if on_stop panics
-    let _log_registration = LogRegistration::resume();
+    let _log_registration = LogRegistration::resume(plugin_handle.take_log_registration());
 
     let timeout_ms = plugin_handle.shutdown_timeout_ms();
     let stopped = match plugin_handle.shutdown(timeout_ms) {

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import atexit
+import contextlib
 import ctypes
 import json
 import sys
 import threading
+import weakref
 from ctypes import Structure, addressof, c_void_p, memmove, sizeof
 from typing import Any, Callable, TypeVar
 
@@ -29,6 +32,26 @@ LogCallbackFn = Callable[[LogLevel, str, str], None]
 # Rust library loaded anyway. Counting the calls in the library, so that it is not
 # unloaded under one, adds about 1 us to each call, so it is done only where needed
 _UNLOADS_LIBRARY = sys.platform == "win32"
+
+# Plugins that have not been shut down. Their threads may call the log callback at any time, so
+# they are closed at exit, while the interpreter can still run Python code
+_open_plugins: weakref.WeakSet[NativePlugin] = weakref.WeakSet()
+# Callbacks and libraries of plugins whose shutdown was refused. The plugin keeps running and
+# keeps calling its callback, so they must outlive the plugin object
+_refused_plugins: list[tuple[object, NativeLibrary]] = []
+_registry_lock = threading.RLock()
+
+
+def close_open_plugins() -> None:
+    """Shut down every plugin that is still open. Runs at interpreter exit."""
+    with _registry_lock:
+        plugins = list(_open_plugins)
+    for plugin in plugins:
+        with contextlib.suppress(Exception):
+            plugin.shutdown()
+
+
+atexit.register(close_open_plugins)
 
 
 class NativePlugin:
@@ -77,6 +100,8 @@ class NativePlugin:
         self._lock = threading.Lock()
         self._active_calls = 0
         self._unload_pending = False
+        with _registry_lock:
+            _open_plugins.add(self)
 
     @property
     def state(self) -> LifecycleState:
@@ -346,16 +371,22 @@ class NativePlugin:
             if self._disposed:
                 return True
             self._disposed = True
+        with _registry_lock:
+            _open_plugins.discard(self)
 
         stopped = self._library.plugin_shutdown(self._handle)
-        # A plugin that did not stop may still be running code in the library
-        if stopped and self._unloads_library:
+        if not stopped:
+            # The plugin is still running, and calls its log callback from its own threads
+            with _registry_lock:
+                _refused_plugins.append((self._callback_ref, self._library))
+            return False
+        if self._unloads_library:
             with self._lock:
                 self._unload_pending = True
                 unload = self._claim_unload()
             if unload:
                 self._library.unload()
-        return stopped
+        return True
 
     def close(self) -> None:
         """Close the plugin (alias for context manager exit)."""

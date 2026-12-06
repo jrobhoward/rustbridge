@@ -63,7 +63,7 @@ pub(crate) fn on_runtime_thread() -> bool {
 /// Run `future` to completion on this thread, inside `handle`'s context
 ///
 /// Not for a runtime's own threads: parking a worker could stall the futures
-/// it should run. Callers use Tokio's `block_on` there, which refuses.
+/// it should run. Callers there use `block_in_place` around Tokio's `block_on`.
 ///
 /// Tokio's `Runtime::block_on` does the same, but on a multi-thread runtime
 /// it also takes a mutex for a new random seed and sets the current runtime
@@ -74,24 +74,33 @@ pub(crate) fn run<F: Future>(handle: &tokio::runtime::Handle, future: F) -> F::O
     let mut future = pin!(future);
     CALLER.with(|caller| {
         caller.depth.set(caller.depth.get() + 1);
+        // Restores the depth even if the future panics
+        let _depth = DepthGuard(caller);
         let mut cx = Context::from_waker(&caller.waker);
-        let output = loop {
+        loop {
             if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
                 break output;
             }
             while !caller.notify.notified.swap(false, Ordering::Acquire) {
                 std::thread::park();
             }
-        };
-        let depth = caller.depth.get() - 1;
-        caller.depth.set(depth);
+        }
+    })
+}
+
+/// Leaves one level of [`run`] when dropped
+struct DepthGuard<'a>(&'a Caller);
+
+impl Drop for DepthGuard<'_> {
+    fn drop(&mut self) {
+        let depth = self.0.depth.get() - 1;
+        self.0.depth.set(depth);
         if depth > 0 {
             // A run nested in another future's poll shares this thread's
             // waker, and may have taken a wake meant for the outer future
-            caller.notify.notified.store(true, Ordering::Release);
+            self.0.notify.notified.store(true, Ordering::Release);
         }
-        output
-    })
+    }
 }
 
 #[cfg(test)]

@@ -83,31 +83,28 @@ class NativePluginLoader:
         Raises:
             PluginException: If loading fails.
         """
+        # Serialise first: plugin_init takes ownership of the plugin object, even on failure
+        config_bytes = config.to_json_bytes()
         library = NativeLibrary(library_path)
 
+        callback_ref = None
+        if log_callback:
+            callback_ref = NativePluginLoader._create_log_callback(log_callback)
+
         try:
-            # Create the plugin instance
             plugin_ptr = library.plugin_create()
             if not plugin_ptr:
                 raise PluginException("plugin_create returned null")
 
-            # Prepare config
-            config_bytes = config.to_json_bytes()
-
-            # Prepare log callback
-            callback_ref = None
-            if log_callback:
-                callback_ref = NativePluginLoader._create_log_callback(log_callback)
-
-            # Initialize the plugin
             handle = library.plugin_init(plugin_ptr, config_bytes, callback_ref)
             if not handle:
                 raise PluginException("plugin_init returned null handle")
-
-            return NativePlugin(library, handle, log_callback, callback_ref)
-
-        except Exception:
+        except BaseException:
+            # Nothing in the library runs any more, so Windows can delete its temporary copy
+            library.unload()
             raise
+
+        return NativePlugin(library, handle, log_callback, callback_ref)
 
     @staticmethod
     def load_by_name(library_name: str) -> NativePlugin:
@@ -193,8 +190,8 @@ class NativePluginLoader:
                 target_str = target.decode("utf-8") if target else ""
                 message_str = string_at(message, message_len).decode("utf-8") if message else ""
                 callback(log_level, target_str, message_str)
-            except Exception as e:
-                # Don't let exceptions propagate back to native code
-                print(f"Error in log callback: {e}", file=sys.stderr)
+            except BaseException as e:
+                # Don't let exceptions, SystemExit included, propagate back to native code
+                print(f"Error in log callback: {e!r}", file=sys.stderr)
 
         return LogCallbackFnType(wrapper)

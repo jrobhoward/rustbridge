@@ -28,6 +28,13 @@ func Load(libraryPath string, opts ...Option) (*Plugin, error) {
 		opt(cfg)
 	}
 
+	// Serialise the config before any plugin object exists, so that a config
+	// that cannot be serialised does not leak one
+	configJSON, err := cfg.toJSON()
+	if err != nil {
+		return nil, fmt.Errorf("failed to serialize config: %w", err)
+	}
+
 	lib, err := openLibrary(libraryPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load library: %w", err)
@@ -39,22 +46,21 @@ func Load(libraryPath string, opts ...Option) (*Plugin, error) {
 		return nil, &PluginError{Code: ErrorCodeInitializationFailed, Message: "plugin_create returned null"}
 	}
 
-	configJSON, err := cfg.toJSON()
-	if err != nil {
-		lib.close()
-		return nil, fmt.Errorf("failed to serialize config: %w", err)
-	}
-
 	var logCallbackPtr unsafe.Pointer
 	if cfg.logHandler != nil {
-		setGlobalLogHandler(cfg.logHandler)
 		logCallbackPtr = ffiLogCallbackPtr()
 	}
 
 	handle := ffiInit(lib.fnInit, pluginPtr, configJSON, logCallbackPtr)
-	if handle == nil {
+	if handle == 0 {
 		lib.close()
 		return nil, &PluginError{Code: ErrorCodeInitializationFailed, Message: "plugin_init returned null"}
+	}
+
+	// The handler replaces the process-wide one only once this plugin has
+	// initialised: a failed Load must not change where another plugin's messages go
+	if cfg.logHandler != nil {
+		setGlobalLogHandler(cfg.logHandler)
 	}
 
 	return &Plugin{

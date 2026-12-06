@@ -80,6 +80,10 @@ public class FfmPlugin implements Plugin {
             byte stateCode = (byte) bindings.pluginGetState().invokeExact(handle);
             int stateCodeInt = Byte.toUnsignedInt(stateCode);
             if (stateCodeInt == 255) {
+                // The plugin was shut down by a close that raced this call; close sets the flag before it shuts down
+                if (calls.isClosed()) {
+                    return LifecycleState.STOPPED;
+                }
                 throw new IllegalStateException("Invalid plugin handle");
             }
             return LifecycleState.fromCode(stateCodeInt);
@@ -159,13 +163,20 @@ public class FfmPlugin implements Plugin {
             throw new PluginException(1, "Binary transport not supported by this plugin");
         }
 
+        // The plugin reads this many bytes from the request, so it must not exceed the memory behind it
+        long requestSize = request.byteSize();
+        if (requestSize < 0 || requestSize > request.segment().byteSize()) {
+            throw new IllegalArgumentException("Request struct reports " + requestSize
+                    + " bytes but its memory is " + request.segment().byteSize() + " bytes");
+        }
+
         try (Arena ffiArena = Arena.ofConfined()) {
             MemorySegment resultBuffer = (MemorySegment) bindings.pluginCallRaw().invoke(
                     ffiArena,
                     handle,
                     messageId,
                     request.segment(),
-                    request.byteSize()
+                    requestSize
             );
 
             return parseRawResultBufferToBytes(resultBuffer);

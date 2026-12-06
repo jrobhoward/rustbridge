@@ -15,6 +15,6 @@ mod callback;
 mod layer;
 mod reload;
 
-pub use callback::{LogCallback, LogCallbackManager};
+pub use callback::{CallbackRegistration, LogCallback, LogCallbackManager};
 pub use layer::init_logging;
 pub use reload::set_log_level;

@@ -29,8 +29,20 @@ LogCallbackFn = Callable[["LogLevel", str, str], None]
 def _make_temp_dir(prefix: str) -> str:
     """Create a temporary directory that is deleted when the program exits."""
     temp_dir = tempfile.mkdtemp(prefix=prefix)
-    atexit.register(shutil.rmtree, temp_dir, ignore_errors=True)
+    atexit.register(_remove_temp_dir, temp_dir)
     return temp_dir
+
+
+def _remove_temp_dir(temp_dir: str) -> None:
+    """Delete a temporary directory at exit, after closing the plugins that may use it.
+
+    atexit runs the last registered function first, so the plugins are closed here rather
+    than relying on the order of registration. Windows cannot delete a loaded library.
+    """
+    from rustbridge.native.native_plugin import close_open_plugins
+
+    close_open_plugins()
+    shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 class BundleLoader:

@@ -42,6 +42,13 @@ internal sealed class CallGuard
     /// <returns>The index to pass to <see cref="Exit"/>, or -1 if the plugin is closed</returns>
     public int Enter()
     {
+        // A closed plugin takes no new calls, so do not count one that will leave at once:
+        // threads polling a closed plugin would otherwise keep AwaitIdle from reaching zero
+        if (Volatile.Read(ref _closed) != 0)
+        {
+            return -1;
+        }
+
         var slot = t_slot;
         if (slot == 0)
         {

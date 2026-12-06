@@ -12,16 +12,80 @@ import shutil
 import threading
 import time
 import weakref
+from collections.abc import Callable
+from ctypes import Structure, c_uint8
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from rustbridge import LifecycleState, NativePluginLoader, PluginConfig, PluginException
+from rustbridge import LifecycleState, NativePluginLoader, PluginException
 from rustbridge.native import native_plugin
+from rustbridge.native.native_plugin import NativePlugin
+
+CLOSED_FROM_WORKER_CALLBACK_SCRIPT = """
+import sys
+import threading
+
+from rustbridge import NativePluginLoader, PluginConfig
+from rustbridge.native import native_plugin
+
+native_plugin._UNLOADS_LIBRARY = True
+stopped = []
+closed = threading.Event()
+holder = []
+
+
+def on_log(level, target, message):
+    if "Logged later from a worker thread" in message and not closed.is_set():
+        stopped.append(holder[0].shutdown())
+        closed.set()
+
+
+plugin = NativePluginLoader.load_with_config(
+    sys.argv[1], PluginConfig.defaults(), log_callback=on_log
+)
+holder.append(plugin)
+unloads = []
+unload = plugin._library.unload
+plugin._library.unload = lambda: (unloads.append(None), unload())
+
+plugin.call("test.log_later", '{"duration_ms": 20}')
+
+assert closed.wait(10), "the log callback did not run"
+assert stopped == [False], stopped
+assert unloads == [], unloads
+"""
+
+
+class _Probe(Structure):
+    _fields_ = [("value", c_uint8 * 8)]
+
+
+FAILING_CALLS: dict[str, Callable[[NativePlugin], object]] = {
+    "call": lambda plugin: plugin.call("nonexistent_type", "{}"),
+    "call_raw": lambda plugin: plugin.call_raw(999, _Probe(), _Probe),
+    "call_raw_bytes": lambda plugin: plugin.call_raw_bytes(999, bytes(8)),
+}
 
 
 class TestResourceLeak:
     """Test for resource leak detection in plugin lifecycle."""
+
+    @pytest.mark.parametrize("kind", list(FAILING_CALLS))
+    def test_failed_call___active_calls_back_to_zero(
+        self,
+        hello_plugin_path: Path,
+        skip_if_no_plugin: None,
+        monkeypatch: pytest.MonkeyPatch,
+        kind: str,
+    ) -> None:
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", True)
+        with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
+            with pytest.raises(PluginException):
+                FAILING_CALLS[kind](plugin)
+
+            assert plugin._active_calls == 0
 
     def test_plugin_resources___released_on_close(
         self, hello_plugin_path: Path, skip_if_no_plugin: None
@@ -88,32 +152,12 @@ class TestResourceLeak:
         assert unloads == []
 
     def test_library___closed_from_log_callback_on_plugin_thread___stays_loaded(
-        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, run_child: Callable[..., Any]
     ) -> None:
-        """The plugin refuses to stop on its own thread, and may still be running code."""
-        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", True)
-        stopped: list[bool] = []
-        closed = threading.Event()
-        holder: list[native_plugin.NativePlugin] = []
+        """The plugin refuses to stop on its own thread and keeps running, so use a child."""
+        result = run_child(CLOSED_FROM_WORKER_CALLBACK_SCRIPT, str(hello_plugin_path))
 
-        def on_log(level: object, target: str, message: str) -> None:
-            if "Logged later from a worker thread" in message and not closed.is_set():
-                stopped.append(holder[0].shutdown())
-                closed.set()
-
-        plugin = NativePluginLoader.load_with_config(
-            str(hello_plugin_path), PluginConfig.defaults(), log_callback=on_log
-        )
-        holder.append(plugin)
-        unloads: list[None] = []
-        unload = plugin._library.unload
-        plugin._library.unload = lambda: (unloads.append(None), unload())
-
-        plugin.call("test.log_later", '{"duration_ms": 20}')
-
-        assert closed.wait(10), "the log callback did not run"
-        assert stopped == [False]
-        assert unloads == []
+        assert result.returncode == 0, result.stderr
 
     def test_sequential_load_close___cycles_dont_leak_resources(
         self, hello_plugin_path: Path, skip_if_no_plugin: None
@@ -129,27 +173,17 @@ class TestResourceLeak:
     def test_plugin_objects___gc_eligible_after_close(
         self, hello_plugin_path: Path, skip_if_no_plugin: None
     ) -> None:
-        """Plugin objects are GC-eligible after close."""
-        plugin_ref: weakref.ref[object] | None = None
+        """Plugin objects are collected after close, once nothing refers to them."""
 
-        # Load plugin in a local scope
-        def create_and_use_plugin() -> weakref.ref[object]:
+        def create_and_use_plugin() -> weakref.ref[NativePlugin]:
             with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
-                ref = weakref.ref(plugin)
-                assert plugin.state == LifecycleState.ACTIVE
-
-                # Use the plugin
                 plugin.call("echo", '{"message": "test"}')
-                # Plugin closed at end of with block
-                return ref
+                return weakref.ref(plugin)
 
         plugin_ref = create_and_use_plugin()
-
-        # Try to GC (not guaranteed, but helps)
         gc.collect()
 
-        # WeakReference may be None if GC collected it
-        # This is not guaranteed but indicates good cleanup
+        assert plugin_ref() is None
 
     def test_multiple_plugins___close_cleanly(
         self, hello_plugin_path: Path, skip_if_no_plugin: None

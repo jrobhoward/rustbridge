@@ -132,11 +132,8 @@ class TestHelloPluginIntegration:
         with NativePluginLoader.load_with_config(
             str(hello_plugin_path), config, log_callback=on_log
         ) as plugin:
-            # Make a call to generate some log output
             plugin.call("echo", '{"message": "test"}')
 
-        # Log callback should have been invoked at least once
-        # (depending on the plugin's logging configuration)
-        # Note: This test may not capture logs if the plugin doesn't log at TRACE level
-        # The test verifies that the callback mechanism works without errors
-        assert isinstance(log_messages, list)
+        messages = [message for _, _, message in log_messages]
+        assert "HelloPlugin started successfully" in messages
+        assert any("Handling echo request" in message for message in messages)

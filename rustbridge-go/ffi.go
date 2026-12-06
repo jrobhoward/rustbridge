@@ -42,44 +42,47 @@ typedef RbResponse (*plugin_call_raw_fn)(void *handle, uint32_t message_id,
 typedef void (*rb_response_free_fn)(RbResponse *response);
 
 // C trampoline functions — CGo cannot call function pointers directly.
+// The plugin handle is passed as uintptr_t, not void *: it is a small integer
+// (1, 2, ...), and a Go pointer slot holding such a value can make the Go
+// runtime stop the process while it copies a stack.
 
 static inline void* tramp_create(void *fn) {
 	return ((plugin_create_fn)fn)();
 }
 
-static inline void* tramp_init(void *fn, void *pp, const uint8_t *cfg,
-                                size_t cfg_len, void *cb) {
-	return ((plugin_init_fn)fn)(pp, cfg, cfg_len, cb);
+static inline uintptr_t tramp_init(void *fn, void *pp, const uint8_t *cfg,
+                                    size_t cfg_len, void *cb) {
+	return (uintptr_t)((plugin_init_fn)fn)(pp, cfg, cfg_len, cb);
 }
 
-static inline FfiBuffer tramp_call(void *fn, void *h, const char *tt,
+static inline FfiBuffer tramp_call(void *fn, uintptr_t h, const char *tt,
                                     const uint8_t *req, size_t req_len) {
-	return ((plugin_call_fn)fn)(h, tt, req, req_len);
+	return ((plugin_call_fn)fn)((void *)h, tt, req, req_len);
 }
 
 static inline void tramp_free_buffer(void *fn, FfiBuffer *buf) {
 	((plugin_free_buffer_fn)fn)(buf);
 }
 
-static inline bool tramp_shutdown(void *fn, void *h) {
-	return ((plugin_shutdown_fn)fn)(h);
+static inline bool tramp_shutdown(void *fn, uintptr_t h) {
+	return ((plugin_shutdown_fn)fn)((void *)h);
 }
 
-static inline void tramp_set_log_level(void *fn, void *h, uint8_t level) {
-	((plugin_set_log_level_fn)fn)(h, level);
+static inline void tramp_set_log_level(void *fn, uintptr_t h, uint8_t level) {
+	((plugin_set_log_level_fn)fn)((void *)h, level);
 }
 
-static inline uint8_t tramp_get_state(void *fn, void *h) {
-	return ((plugin_get_state_fn)fn)(h);
+static inline uint8_t tramp_get_state(void *fn, uintptr_t h) {
+	return ((plugin_get_state_fn)fn)((void *)h);
 }
 
-static inline uint64_t tramp_get_rejected_count(void *fn, void *h) {
-	return ((plugin_get_rejected_count_fn)fn)(h);
+static inline uint64_t tramp_get_rejected_count(void *fn, uintptr_t h) {
+	return ((plugin_get_rejected_count_fn)fn)((void *)h);
 }
 
-static inline RbResponse tramp_call_raw(void *fn, void *h, uint32_t mid,
+static inline RbResponse tramp_call_raw(void *fn, uintptr_t h, uint32_t mid,
                                          const void *req, size_t req_sz) {
-	return ((plugin_call_raw_fn)fn)(h, mid, req, req_sz);
+	return ((plugin_call_raw_fn)fn)((void *)h, mid, req, req_sz);
 }
 
 static inline void tramp_response_free(void *fn, RbResponse *resp) {
@@ -93,6 +96,7 @@ import "C"
 
 import (
 	"fmt"
+	"math"
 	"unsafe"
 )
 
@@ -183,17 +187,34 @@ func ffiCreate(fn unsafe.Pointer) unsafe.Pointer {
 	return C.tramp_create(fn)
 }
 
-func ffiInit(fn unsafe.Pointer, pluginPtr unsafe.Pointer, configJSON []byte, logCallback unsafe.Pointer) unsafe.Pointer {
+// maxGoBytesLen is the longest response that C.GoBytes can copy, which takes a C.int.
+const maxGoBytesLen = math.MaxInt32
+
+// checkedGoBytesLen returns n as an int that C.GoBytes accepts. A longer
+// response is an error: converting it would wrap, and copy the wrong bytes.
+func checkedGoBytesLen(n uint64) (int, error) {
+	if n > maxGoBytesLen {
+		return 0, &PluginError{
+			Code:    ErrorCodeFfiError,
+			Message: fmt.Sprintf("response of %d bytes is too large to copy (limit %d)", n, maxGoBytesLen),
+		}
+	}
+	return int(n), nil
+}
+
+// ffiInit returns the plugin handle, or 0 if plugin_init failed.
+func ffiInit(fn unsafe.Pointer, pluginPtr unsafe.Pointer, configJSON []byte, logCallback unsafe.Pointer) uintptr {
 	var cfgPtr *C.uint8_t
 	cfgLen := C.size_t(len(configJSON))
 	if len(configJSON) > 0 {
 		cfgPtr = (*C.uint8_t)(unsafe.Pointer(&configJSON[0]))
 	}
-	return C.tramp_init(fn, pluginPtr, cfgPtr, cfgLen, logCallback)
+	return uintptr(C.tramp_init(fn, pluginPtr, cfgPtr, cfgLen, logCallback))
 }
 
-// ffiCall performs a JSON call and returns data copied to the Go heap.
-func ffiCall(fnCall, fnFree unsafe.Pointer, handle unsafe.Pointer, typeTag, request string) ([]byte, uint32) {
+// ffiCall performs a JSON call and returns data copied to the Go heap. The
+// plugin's buffer is freed in every case.
+func ffiCall(fnCall, fnFree unsafe.Pointer, handle uintptr, typeTag, request string) ([]byte, uint32, error) {
 	cTag := C.CString(typeTag)
 	defer C.free(unsafe.Pointer(cTag))
 
@@ -203,50 +224,57 @@ func ffiCall(fnCall, fnFree unsafe.Pointer, handle unsafe.Pointer, typeTag, requ
 		reqPtr = (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(request)))
 	}
 
-	buf := C.tramp_call(fnCall, handle, cTag, reqPtr, reqLen)
+	buf := C.tramp_call(fnCall, C.uintptr_t(handle), cTag, reqPtr, reqLen)
+	defer C.tramp_free_buffer(fnFree, &buf)
+
+	n, err := checkedGoBytesLen(uint64(buf.len))
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var data []byte
-	if buf.data != nil && buf.len > 0 {
-		data = C.GoBytes(unsafe.Pointer(buf.data), C.int(buf.len))
+	if buf.data != nil && n > 0 {
+		data = C.GoBytes(unsafe.Pointer(buf.data), C.int(n))
 	}
-	errCode := uint32(buf.error_code)
 
-	C.tramp_free_buffer(fnFree, &buf)
-
-	return data, errCode
+	return data, uint32(buf.error_code), nil
 }
 
-func ffiShutdown(fn unsafe.Pointer, handle unsafe.Pointer) bool {
-	return bool(C.tramp_shutdown(fn, handle))
+func ffiShutdown(fn unsafe.Pointer, handle uintptr) bool {
+	return bool(C.tramp_shutdown(fn, C.uintptr_t(handle)))
 }
 
-func ffiGetState(fn unsafe.Pointer, handle unsafe.Pointer) uint8 {
-	return uint8(C.tramp_get_state(fn, handle))
+func ffiGetState(fn unsafe.Pointer, handle uintptr) uint8 {
+	return uint8(C.tramp_get_state(fn, C.uintptr_t(handle)))
 }
 
-func ffiSetLogLevel(fn unsafe.Pointer, handle unsafe.Pointer, level uint8) {
-	C.tramp_set_log_level(fn, handle, C.uint8_t(level))
+func ffiSetLogLevel(fn unsafe.Pointer, handle uintptr, level uint8) {
+	C.tramp_set_log_level(fn, C.uintptr_t(handle), C.uint8_t(level))
 }
 
-func ffiGetRejectedCount(fn unsafe.Pointer, handle unsafe.Pointer) uint64 {
-	return uint64(C.tramp_get_rejected_count(fn, handle))
+func ffiGetRejectedCount(fn unsafe.Pointer, handle uintptr) uint64 {
+	return uint64(C.tramp_get_rejected_count(fn, C.uintptr_t(handle)))
 }
 
 // ffiCallRaw performs a binary call and returns data copied to the Go heap.
-func ffiCallRaw(fnRaw, fnFree unsafe.Pointer, handle unsafe.Pointer,
-	messageID uint32, request unsafe.Pointer, requestSize int) ([]byte, uint32) {
-	resp := C.tramp_call_raw(fnRaw, handle, C.uint32_t(messageID),
+// The caller checks requestSize. The plugin's response is freed in every case.
+func ffiCallRaw(fnRaw, fnFree unsafe.Pointer, handle uintptr,
+	messageID uint32, request unsafe.Pointer, requestSize int) ([]byte, uint32, error) {
+	resp := C.tramp_call_raw(fnRaw, C.uintptr_t(handle), C.uint32_t(messageID),
 		request, C.size_t(requestSize))
+	defer C.tramp_response_free(fnFree, &resp)
 
-	errCode := uint32(resp.error_code)
-	var data []byte
-	if resp.data != nil && resp.len > 0 {
-		data = C.GoBytes(resp.data, C.int(resp.len))
+	n, err := checkedGoBytesLen(uint64(resp.len))
+	if err != nil {
+		return nil, 0, err
 	}
 
-	C.tramp_response_free(fnFree, &resp)
+	var data []byte
+	if resp.data != nil && n > 0 {
+		data = C.GoBytes(resp.data, C.int(n))
+	}
 
-	return data, errCode
+	return data, uint32(resp.error_code), nil
 }
 
 func ffiLogCallbackPtr() unsafe.Pointer {

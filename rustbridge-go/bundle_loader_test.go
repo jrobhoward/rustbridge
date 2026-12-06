@@ -449,3 +449,36 @@ func TestLoadBundle___EmptyTrustedKey___ReturnsError(t *testing.T) {
 		t.Errorf("error = %v, want one that mentions WithTrustedPublicKey", err)
 	}
 }
+
+func TestBundleLoaderLoad___ValidBundle___RemovesTempDirOnClose(t *testing.T) {
+	libContent, err := os.ReadFile(findHelloPlugin(t))
+	if err != nil {
+		t.Fatalf("ReadFile error: %v", err)
+	}
+	bundlePath := createTestBundle(t, libContent, CurrentPlatform())
+	loader := NewBundleLoader(WithVerifySignatures(false))
+
+	plugin, err := loader.Load(bundlePath)
+
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	cleanupDir := plugin.cleanupDir
+	if cleanupDir == "" {
+		t.Fatal("bundle plugin has no temp dir to clean up")
+	}
+	if _, err := os.Stat(cleanupDir); err != nil {
+		t.Fatalf("temp dir missing before Close: %v", err)
+	}
+	if state := plugin.State(); state != StateActive {
+		t.Fatalf("State() = %s, want Active", state)
+	}
+
+	if err := plugin.Close(); err != nil {
+		t.Fatalf("Close error: %v", err)
+	}
+
+	if _, err := os.Stat(cleanupDir); !os.IsNotExist(err) {
+		t.Fatalf("temp dir %s still exists after Close (stat error: %v)", cleanupDir, err)
+	}
+}

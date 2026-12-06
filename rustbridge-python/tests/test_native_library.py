@@ -1,12 +1,14 @@
 """Tests for NativeLibrary."""
 
 import ctypes
+import ctypes.util
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from rustbridge.core.plugin_exception import PluginException
 from rustbridge.native.library import NativeLibrary
 
 
@@ -60,3 +62,12 @@ class TestNativeLibrary:
 
         monkeypatch.undo()
         assert kernel32_names == []
+
+
+def test_init___library_without_plugin_symbols___raises_plugin_exception() -> None:
+    library = ctypes.util.find_library("c")
+    if library is None:
+        pytest.skip("no C library to load")
+
+    with pytest.raises(PluginException, match="Not a rustbridge plugin library"):
+        NativeLibrary(library)

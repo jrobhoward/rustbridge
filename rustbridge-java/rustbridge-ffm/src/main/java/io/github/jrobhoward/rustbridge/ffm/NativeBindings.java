@@ -8,7 +8,7 @@ import java.lang.invoke.MethodHandle;
  * <p>
  * This class holds the method handles for calling native plugin functions.
  */
-public class NativeBindings {
+class NativeBindings {
     /**
      * Memory layout for RbResponse struct (binary transport response).
      * <pre>
@@ -49,7 +49,7 @@ public class NativeBindings {
      * @param lookup the symbol lookup for the native library
      * @param linker the native linker
      */
-    public NativeBindings(SymbolLookup lookup, Linker linker) {
+    NativeBindings(SymbolLookup lookup, Linker linker) {
         // FfiBuffer layout (for return type)
         // struct FfiBuffer { data: *mut u8, len: usize, capacity: usize, error_code: u32 }
         StructLayout ffiBufferLayout = MemoryLayout.structLayout(

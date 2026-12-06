@@ -34,7 +34,10 @@ class NativeLibrary:
         except OSError as e:
             raise PluginException(f"Failed to load library {library_path}: {e}") from e
 
-        self._setup_functions()
+        try:
+            self._setup_functions()
+        except AttributeError as e:
+            raise PluginException(f"Not a rustbridge plugin library: {e}") from e
 
     def _setup_functions(self) -> None:
         """Set up function signatures for type safety."""

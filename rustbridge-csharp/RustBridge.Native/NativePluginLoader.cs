@@ -51,6 +51,8 @@ public static class NativePluginLoader
     /// <exception cref="PluginException">If loading fails.</exception>
     public static IPlugin Load(string libraryPath, PluginConfig config, LogCallback? logCallback)
     {
+        // Serialise first: a config that cannot be serialised must not leave a plugin object behind
+        var configBytes = config.ToJsonBytes();
         var library = NativeLibraryHandle.Load(libraryPath);
         GCHandle? callbackHandle = null;
 
@@ -62,9 +64,6 @@ public static class NativePluginLoader
             {
                 throw new PluginException("plugin_create returned null");
             }
-
-            // Prepare config
-            var configBytes = config.ToJsonBytes();
 
             // Prepare log callback
             IntPtr logCallbackPtr = IntPtr.Zero;

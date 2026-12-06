@@ -254,3 +254,113 @@ func TestClose___FromLogHandlerOnPluginThread___LeavesLibraryLoaded(t *testing.T
 		t.Fatal("call succeeded after Close")
 	}
 }
+
+func TestClose___FromManyGoroutines___AllReturnNilAndLibraryUnloads(t *testing.T) {
+	plugin := loadWithoutCleanup(t)
+	var stop atomic.Bool
+	var pollers sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		pollers.Add(1)
+		go func() {
+			defer pollers.Done()
+			for !stop.Load() {
+				plugin.State()
+			}
+		}()
+	}
+	start := make(chan struct{})
+	errs := make(chan error, 8)
+	var closers sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		closers.Add(1)
+		go func() {
+			defer closers.Done()
+			<-start
+			errs <- plugin.Close()
+		}()
+	}
+
+	within(t, 10*time.Second, "Close from many goroutines", func() {
+		close(start)
+		closers.Wait()
+	})
+	stop.Store(true)
+	pollers.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Errorf("Close returned %v", err)
+		}
+	}
+	if plugin.lib.handle != nil {
+		t.Fatal("library still loaded after Close")
+	}
+}
+
+func TestClose___WhileLongCallInProgress___WaitsForCallThenUnloads(t *testing.T) {
+	plugin := loadWithoutCleanup(t)
+	callDone := make(chan error, 1)
+	go func() {
+		_, err := plugin.Call("test.sleep", `{"duration_ms": 500}`)
+		callDone <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for plugin.calls.inProgress() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the long call did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	var closeErr error
+	within(t, 10*time.Second, "Close during a long call", func() {
+		closeErr = plugin.Close()
+	})
+
+	if closeErr != nil {
+		t.Fatalf("Close returned %v", closeErr)
+	}
+	if plugin.lib.handle != nil {
+		t.Fatal("library still loaded after Close returned")
+	}
+	select {
+	case err := <-callDone:
+		if err != nil {
+			t.Fatalf("long call failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the long call did not return")
+	}
+}
+
+func TestClose___FromGoroutineStartedByLogHandler___UnloadsLibrary(t *testing.T) {
+	var plugin atomic.Pointer[Plugin]
+	closeErr := make(chan error, 1)
+	var once sync.Once
+	handler := func(level LogLevel, target, message string) {
+		if strings.Contains(message, echoLogMessage) {
+			once.Do(func() {
+				go func() { closeErr <- plugin.Load().Close() }()
+			})
+		}
+	}
+	plugin.Store(loadWithoutCleanup(t, WithLogLevel(LogLevelDebug), WithLogHandler(handler)))
+
+	if _, err := plugin.Load().Call("echo", `{"message": "close from another goroutine"}`); err != nil {
+		t.Fatalf("call failed: %v", err)
+	}
+	var err error
+	select {
+	case err = <-closeErr:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close from a goroutine started by the log handler did not return")
+	}
+
+	if err != nil {
+		t.Fatalf("Close returned %v", err)
+	}
+	if plugin.Load().lib.handle != nil {
+		t.Fatal("library still loaded after Close")
+	}
+}

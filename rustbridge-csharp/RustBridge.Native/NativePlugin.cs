@@ -62,6 +62,11 @@ public sealed class NativePlugin : IPlugin
             }
             if (stateCode == 255)
             {
+                // Dispose shut the plugin down while this query was running
+                if (_calls.IsClosed)
+                {
+                    return LifecycleState.Stopped;
+                }
                 throw new InvalidOperationException("Invalid plugin handle");
             }
             return LifecycleStateExtensions.FromCode(stateCode);

@@ -184,8 +184,8 @@ One difference from before: a removed handle used to be freed when the last call
 - `AsyncBridge::call_sync` enters the runtime's context with `Handle::enter`, then polls the handler on the calling thread. When the handler is waiting, the thread parks; its waker, one per thread, unparks it.
 - Inside the context, `tokio::spawn`, timers and I/O work as before. Spawned tasks run on the runtime's workers, as before. Timers and I/O are driven by the workers, as they were for an external thread calling `block_on`.
 - A call nested inside another call's poll (a handler calling another plugin) shares the thread's waker. It may take a wake meant for the outer call, so it re-arms the waker as it returns, costing the outer call at most one extra poll.
-- The runtime marks its own worker and blocking threads (`on_thread_start`). Calls on those threads still use `block_on`: a call from a worker is refused with a panic, which `catch_panic` turns into an error, rather than blocking the worker. A call from a `spawn_blocking` thread works, as before.
-- One difference from before: a handler may now call `Handle::block_on` itself. Inside `Runtime::block_on`, Tokio refused that with a panic.
+- The runtime marks its own worker and blocking threads (`on_thread_start`). A call on one of those threads runs under `tokio::task::block_in_place` around Tokio's `block_on`, so the worker's other tasks move to another thread while it waits. A call from a log callback on a worker therefore works and does not stop the plugin. A call from a `spawn_blocking` thread works, as before.
+- One difference from before: a handler may now call `Handle::block_on` itself. Inside `Runtime::block_on`, Tokio refused that with a panic. Calls from a worker thread used to panic, which marked the plugin Failed; they now succeed.
 - `AsyncRuntime::block_on` is unchanged, and the new method is `pub(crate)`.
 
 ## Alternatives considered

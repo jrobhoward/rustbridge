@@ -3,10 +3,11 @@
 use crate::exports::BinaryHandlerClaim;
 use crate::limiter::RequestLimiter;
 use crate::registry::{Ref, Registry};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use rustbridge_core::{
     LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
 };
+use rustbridge_logging::CallbackRegistration;
 use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -92,6 +93,8 @@ pub struct PluginHandle {
     rejected_requests: AtomicU64,
     /// Keeps the shared binary handlers registered while this instance exists
     _binary_handlers: BinaryHandlerClaim,
+    /// This instance's log callback registration, until shutdown takes it
+    log_registration: Mutex<Option<CallbackRegistration>>,
 }
 
 impl std::fmt::Debug for PluginHandle {
@@ -135,6 +138,7 @@ impl PluginHandle {
             request_limiter,
             rejected_requests: AtomicU64::new(0),
             _binary_handlers: BinaryHandlerClaim::new(),
+            log_registration: Mutex::new(None),
         })
     }
 
@@ -146,6 +150,16 @@ impl PluginHandle {
     /// Set the handle ID (called after registration)
     pub(crate) fn set_id(&self, id: u64) {
         *self.id.write() = Some(id);
+    }
+
+    /// Keep the log callback registration until shutdown
+    pub(crate) fn set_log_registration(&self, registration: CallbackRegistration) {
+        *self.log_registration.lock() = Some(registration);
+    }
+
+    /// Take the log callback registration back, to remove it at shutdown
+    pub(crate) fn take_log_registration(&self) -> Option<CallbackRegistration> {
+        self.log_registration.lock().take()
     }
 
     /// Get the current lifecycle state

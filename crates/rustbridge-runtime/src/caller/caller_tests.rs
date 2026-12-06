@@ -102,3 +102,17 @@ fn run___nested_run_takes_outer_wake___outer_still_completes() {
 
     assert_eq!(output, 9);
 }
+
+#[test]
+fn run___future_panics___next_run_is_not_nested() {
+    let rt = runtime();
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(rt.handle(), async { panic!("future panic") })
+    }))
+    .is_err();
+    let depth = CALLER.with(|caller| caller.depth.get());
+
+    assert!(panicked);
+    assert_eq!(depth, 0);
+}

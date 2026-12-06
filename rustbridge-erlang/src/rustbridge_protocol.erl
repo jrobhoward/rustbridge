@@ -53,23 +53,23 @@ encode_load_bundle(Id, Path, ConfigMap, Opts) ->
         end,
     iolist_to_binary(json:encode(Cmd3)).
 
--spec encode_call(non_neg_integer(), type_tag(), binary()) -> binary().
+-spec encode_call(non_neg_integer(), type_tag(), iodata()) -> binary().
 encode_call(Id, TypeTag, Payload) ->
     Cmd = #{
         <<"type">> => <<"call">>,
         <<"id">> => Id,
         <<"type_tag">> => to_binary(TypeTag),
-        <<"payload">> => Payload
+        <<"payload">> => iolist_to_binary(Payload)
     },
     iolist_to_binary(json:encode(Cmd)).
 
--spec encode_call_raw(non_neg_integer(), non_neg_integer(), binary()) -> binary().
+-spec encode_call_raw(non_neg_integer(), non_neg_integer(), iodata()) -> binary().
 encode_call_raw(Id, MessageId, Data) ->
     Cmd = #{
         <<"type">> => <<"call_raw">>,
         <<"id">> => Id,
         <<"message_id">> => MessageId,
-        <<"data">> => base64:encode(Data)
+        <<"data">> => base64:encode(iolist_to_binary(Data))
     },
     iolist_to_binary(json:encode(Cmd)).
 

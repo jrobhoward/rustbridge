@@ -19,9 +19,14 @@
     call___user_create___returns_user_id/1,
     call___math_add___returns_sum/1,
     call___unknown_type___returns_error_code_6/1,
+    call___iodata_request___returns_response/1,
+    call___invalid_utf8_request___returns_error_and_server_survives/1,
+    call___unparseable_command___returns_protocol_error/1,
+    call___times_out___next_caller_gets_own_reply/1,
+    call_raw___small_request___returns_response_bytes/1,
     get_state___after_load___returns_active/1,
     get_rejected_count___default_config___returns_zero/1,
-    shutdown___explicit___state_becomes_stopped/1,
+    shutdown___explicit___later_queries_return_not_loaded/1,
     set_log_level___changes_level___returns_ok/1,
     concurrent_calls___multiple_processes___all_succeed/1,
     log_callback___receives_log_messages/1,
@@ -42,9 +47,14 @@ all() ->
         call___user_create___returns_user_id,
         call___math_add___returns_sum,
         call___unknown_type___returns_error_code_6,
+        call___iodata_request___returns_response,
+        call___invalid_utf8_request___returns_error_and_server_survives,
+        call___unparseable_command___returns_protocol_error,
+        call___times_out___next_caller_gets_own_reply,
+        call_raw___small_request___returns_response_bytes,
         get_state___after_load___returns_active,
         get_rejected_count___default_config___returns_zero,
-        shutdown___explicit___state_becomes_stopped,
+        shutdown___explicit___later_queries_return_not_loaded,
         set_log_level___changes_level___returns_ok,
         concurrent_calls___multiple_processes___all_succeed,
         log_callback___receives_log_messages,
@@ -206,6 +216,53 @@ call___unknown_type___returns_error_code_6(Config) ->
 
     {error, {6, _Message}} = rustbridge_plugin:call(Plugin, <<"nonexistent">>, <<"{}">>, 10000).
 
+call___iodata_request___returns_response(Config) ->
+    Plugin = ?config(plugin, Config),
+    Request = json:encode(#{<<"message">> => <<"from iodata">>}),
+
+    {ok, Response} = rustbridge_plugin:call(Plugin, <<"echo">>, Request, 10000),
+
+    Map = json:decode(Response),
+    <<"from iodata">> = maps:get(<<"message">>, Map).
+
+call___invalid_utf8_request___returns_error_and_server_survives(Config) ->
+    Plugin = ?config(plugin, Config),
+    Request = <<"{\"message\": \"", 255, "\"}">>,
+
+    {error, {200, _Message}} = rustbridge_plugin:call(Plugin, <<"echo">>, Request, 10000),
+
+    {ok, active} = rustbridge_plugin:get_state(Plugin).
+
+call___unparseable_command___returns_protocol_error(Config) ->
+    Plugin = ?config(plugin, Config),
+
+    {error, {200, _Message}} = rustbridge_plugin:call_raw(Plugin, 16#1_0000_0000, <<>>, 10000).
+
+call___times_out___next_caller_gets_own_reply(Config) ->
+    Plugin = ?config(plugin, Config),
+
+    {'EXIT', {timeout, _}} =
+        (catch rustbridge_plugin:call(Plugin, <<"test.sleep">>, <<"{\"duration_ms\": 300}">>, 50)),
+
+    {ok, Response} = rustbridge_plugin:call(
+        Plugin, <<"echo">>, <<"{\"message\": \"second\"}">>, 10000
+    ),
+
+    Map = json:decode(Response),
+    <<"second">> = maps:get(<<"message">>, Map).
+
+call_raw___small_request___returns_response_bytes(Config) ->
+    Plugin = ?config(plugin, Config),
+    Key = <<"bench_key">>,
+    Request =
+        <<1:8, 0:24, Key/binary, 0:((64 - byte_size(Key)) * 8), (byte_size(Key)):32/native,
+            1:32/native>>,
+
+    {ok, Response} = rustbridge_plugin:call_raw(Plugin, 1, Request, 10000),
+
+    <<1:8, _:24, Value:64/binary, ValueLen:32/native, 3600:32/native, 1:8, _/binary>> = Response,
+    <<"value_for_bench_key">> = binary:part(Value, 0, ValueLen).
+
 get_state___after_load___returns_active(Config) ->
     Plugin = ?config(plugin, Config),
 
@@ -218,13 +275,14 @@ get_rejected_count___default_config___returns_zero(Config) ->
 
     0 = Count.
 
-shutdown___explicit___state_becomes_stopped(Config) ->
+shutdown___explicit___later_queries_return_not_loaded(Config) ->
     Plugin = ?config(plugin, Config),
+
+    {ok, active} = rustbridge_plugin:get_state(Plugin),
 
     ok = rustbridge_plugin:shutdown(Plugin),
 
-    %% After shutdown, stop the gen_server
-    rustbridge_plugin:stop(Plugin).
+    {error, {201, _Message}} = rustbridge_plugin:get_state(Plugin).
 
 set_log_level___changes_level___returns_ok(Config) ->
     Plugin = ?config(plugin, Config),
@@ -267,21 +325,14 @@ concurrent_calls___multiple_processes___all_succeed(Config) ->
 log_callback___receives_log_messages(Config) ->
     Plugin = ?config(plugin, Config),
 
-    %% Make a call that triggers logging
     {ok, _} = rustbridge_plugin:call(
         Plugin, <<"echo">>, <<"{\"message\": \"trigger log\"}">>, 10000
     ),
 
-    %% Give a moment for log messages to arrive
-    timer:sleep(100),
-
-    %% Check that we received at least one log message
     receive
-        {log, _Level, _Target, _Msg} -> ok
-    after 0 ->
-        %% Log messages are best-effort; the plugin may not emit any for echo.
-        %% This test verifies the callback mechanism works without crashing.
-        ok
+        {log, debug, _Target, <<"Handling echo request", _/binary>>} -> ok
+    after 5000 ->
+        ct:fail(no_echo_log_message_received)
     end.
 
 load_bundle___hello_plugin___is_active(Config) ->

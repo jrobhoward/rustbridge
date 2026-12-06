@@ -114,7 +114,7 @@ fn AsyncRuntime___run_on_caller___runs_future_with_runtime_context() {
 }
 
 #[test]
-fn AsyncRuntime___run_on_caller_from_worker___panics_as_block_on_does() {
+fn AsyncRuntime___run_on_caller_from_worker___completes_without_panic() {
     let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
     let inner = runtime.clone();
 
@@ -123,11 +123,24 @@ fn AsyncRuntime___run_on_caller_from_worker___panics_as_block_on_does() {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 inner.run_on_caller(async { 1 })
             }))
-            .is_err()
         }))
         .unwrap();
 
-    assert!(result);
+    assert_eq!(result.ok(), Some(1));
+}
+
+#[test]
+fn AsyncRuntime___run_on_caller_from_worker___spawned_task_runs_while_waiting() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
+
+    let result = runtime
+        .block_on(runtime.spawn(async move {
+            inner.run_on_caller(async { tokio::spawn(async { 5 }).await.unwrap() })
+        }))
+        .unwrap();
+
+    assert_eq!(result, 5);
 }
 
 #[test]

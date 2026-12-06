@@ -400,7 +400,7 @@ impl AsyncBridge {
 }
 ```
 
-A JSON call's handler runs on the host thread that made the call, inside the runtime's context, so `tokio::spawn`, timers and I/O work in it. Tasks it spawns run on the runtime's workers. On the runtime's own threads, calls use Tokio's `block_on` instead, which refuses to block a worker.
+A JSON call's handler runs on the host thread that made the call, inside the runtime's context, so `tokio::spawn`, timers and I/O work in it. Tasks it spawns run on the runtime's workers. On the runtime's own threads, calls use `block_in_place` around Tokio's `block_on`. A worker's other tasks run on another thread meanwhile, so a host's log callback that runs on a worker can call the plugin again.
 
 ### Design Decision: Calls on Many Threads
 
@@ -997,7 +997,7 @@ While the framework can technically load multiple plugin instances, they share g
 **Impact:**
 - Multiple plugins will use the same log callback
 - Log level changes in one plugin affect all plugins
-- The last plugin to shut down clears the callback for all plugins
+- The callback in use is the one of the most recently started instance that has one. When that instance shuts down, the previous instance's callback takes over; closing an instance does not remove a callback another instance still uses
 
 **Recommended Usage:**
 ```java

@@ -5,14 +5,15 @@ import (
 	"errors"
 	"log"
 	"os"
-	"unsafe"
 )
 
 // Plugin represents a loaded and initialized rustbridge plugin.
 // All methods are safe for concurrent use from multiple goroutines.
 type Plugin struct {
-	lib        *nativeLibrary
-	handle     unsafe.Pointer
+	lib *nativeLibrary
+	// handle is the plugin's small-integer handle. It is not a pointer, so it
+	// is not an unsafe.Pointer: see the note on the trampolines in ffi.go.
+	handle     uintptr
 	calls      callGuard
 	cleanupDir string
 }
@@ -24,7 +25,10 @@ func (p *Plugin) Call(typeTag string, request string) (string, error) {
 	}
 	defer p.calls.exit()
 
-	data, errCode := ffiCall(p.lib.fnCall, p.lib.fnFreeBuffer, p.handle, typeTag, request)
+	data, errCode, err := ffiCall(p.lib.fnCall, p.lib.fnFreeBuffer, p.handle, typeTag, request)
+	if err != nil {
+		return "", err
+	}
 
 	if len(data) == 0 {
 		if errCode != 0 {
