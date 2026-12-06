@@ -421,16 +421,16 @@ fn NativePlugin___state___polled_while_another_thread_shuts_down___is_never_fail
             .collect()
     });
 
-    assert!(
-        states
-            .iter()
-            .all(|state| matches!(state, LifecycleState::Active | LifecycleState::Stopped)),
-        "unexpected states: {:?}",
-        states
-            .iter()
-            .filter(|state| !matches!(state, LifecycleState::Active | LifecycleState::Stopped))
-            .collect::<Vec<_>>()
-    );
+    // Stopping is seen when a query starts just before the shutdown does and
+    // reaches the plugin while it is stopping
+    let expected = |state: &&LifecycleState| {
+        matches!(
+            state,
+            LifecycleState::Active | LifecycleState::Stopping | LifecycleState::Stopped
+        )
+    };
+    let unexpected: Vec<_> = states.iter().filter(|s| !expected(s)).collect();
+    assert!(unexpected.is_empty(), "unexpected states: {unexpected:?}");
 }
 
 #[test]
