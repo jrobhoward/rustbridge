@@ -16,7 +16,9 @@ use serde_json::value::RawValue;
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::time::{Duration, Instant};
 
 /// Opaque handle type for FFI
 pub type FfiPluginHandle = *mut c_void;
@@ -342,13 +344,46 @@ fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
     // Unregister from the callback manager on return, even if on_stop panics
     let _log_registration = LogRegistration::resume();
 
-    match plugin_handle.shutdown(plugin_handle.shutdown_timeout_ms()) {
+    let timeout_ms = plugin_handle.shutdown_timeout_ms();
+    let stopped = match plugin_handle.shutdown(timeout_ms) {
         Ok(()) => true,
         Err(e) => {
             tracing::error!("Shutdown error: {}", e);
             false
         }
+    };
+    drop_when_unused(plugin_handle, Duration::from_millis(timeout_ms));
+    stopped
+}
+
+/// Drop a removed plugin instance on this thread, which joins its runtime's
+/// threads and runs the plugin's `Drop`
+///
+/// The registry keeps a removed handle until no lookup that began before the
+/// removal is in progress, on any instance. Without the wait, whichever of
+/// those calls ended last would drop the instance after `plugin_shutdown` had
+/// returned, perhaps a call on another instance. Waits at most `timeout`, and
+/// not at all on a thread inside a call, which would wait for itself; the
+/// instance is then dropped when the last such call ends, as before.
+fn drop_when_unused(mut handle: Arc<PluginHandle>, timeout: Duration) {
+    if !crate::registry::in_lookup_on_this_thread() {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match Arc::try_unwrap(handle) {
+                Ok(only) => {
+                    drop(only);
+                    return;
+                }
+                Err(shared) => handle = shared,
+            }
+            if Instant::now() >= deadline {
+                tracing::warn!("Calls still in progress; the plugin is freed when they end");
+                break;
+            }
+            std::thread::sleep(Duration::from_micros(100));
+        }
     }
+    drop(handle);
 }
 
 /// Set the log level for a plugin

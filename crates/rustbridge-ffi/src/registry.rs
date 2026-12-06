@@ -40,6 +40,19 @@ pub(crate) fn reader_shard_index() -> usize {
     })
 }
 
+thread_local! {
+    /// Lookups in progress on this thread, in any registry
+    static LOOKUPS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Whether this thread is inside a lookup, in any registry
+///
+/// Its shard is then not idle until the lookup ends, so a wait on this thread
+/// for replaced tables to be freed would wait for itself.
+pub(crate) fn in_lookup_on_this_thread() -> bool {
+    LOOKUPS.try_with(Cell::get).unwrap_or(0) > 0
+}
+
 /// Values sorted by ID. Never changed once published.
 ///
 /// Every call reads the table, so it and its entries are kept on cache lines
@@ -235,6 +248,8 @@ impl<T> Registry<T> {
     /// [`Self::lookup`], counted in a given shard
     pub(crate) fn lookup_on(&self, shard: usize, id: u64) -> Option<Ref<'_, T>> {
         let shard = &self.readers[shard];
+        // `exit` runs on this thread too: `Ref` is neither Send nor Sync
+        let _ = LOOKUPS.try_with(|n| n.set(n.get() + 1));
         // Acquire: a reader that left this shard idle may have seen a newer
         // generation (see `exit`), and this lookup must see that table or a later one
         shard.active.fetch_add(1, Ordering::AcqRel);
@@ -261,6 +276,7 @@ impl<T> Registry<T> {
 
     /// End a lookup, and free replaced tables if this was the last reader they waited for
     fn exit(&self, shard: &ReaderShard) {
+        let _ = LOOKUPS.try_with(|n| n.set(n.get().saturating_sub(1)));
         // Read before leaving: if this leaves the shard idle, it is idle after
         // every table replaced up to this generation
         let generation = self.generation.load(Ordering::Acquire);
