@@ -61,12 +61,10 @@ func (r *SmallResponseRaw) ValueString() string {
 // CallRaw sends a binary request to the plugin and returns the raw response bytes.
 // The caller is responsible for interpreting the response bytes as the correct struct type.
 func (p *Plugin) CallRaw(messageID uint32, request unsafe.Pointer, requestSize int) ([]byte, error) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return nil, errors.New("plugin is closed")
 	}
+	defer p.calls.exit()
 
 	if !p.lib.hasBinaryTransport() {
 		return nil, &PluginError{Code: ErrorCodeFfiError, Message: "binary transport not supported"}

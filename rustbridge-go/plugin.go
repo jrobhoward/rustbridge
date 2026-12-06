@@ -3,8 +3,8 @@ package rustbridge
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
-	"sync"
 	"unsafe"
 )
 
@@ -13,19 +13,16 @@ import (
 type Plugin struct {
 	lib        *nativeLibrary
 	handle     unsafe.Pointer
-	closed     bool
-	mu         sync.RWMutex
+	calls      callGuard
 	cleanupDir string
 }
 
 // Call sends a JSON request to the plugin and returns the response payload as a JSON string.
 func (p *Plugin) Call(typeTag string, request string) (string, error) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return "", errors.New("plugin is closed")
 	}
+	defer p.calls.exit()
 
 	data, errCode := ffiCall(p.lib.fnCall, p.lib.fnFreeBuffer, p.handle, typeTag, request)
 
@@ -73,46 +70,37 @@ func (p *Plugin) CallTyped(typeTag string, request any, response any) error {
 
 // State returns the current lifecycle state of the plugin.
 func (p *Plugin) State() LifecycleState {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return StateStopped
 	}
+	defer p.calls.exit()
 
 	return LifecycleState(ffiGetState(p.lib.fnGetState, p.handle))
 }
 
 // SetLogLevel changes the plugin's log level.
 func (p *Plugin) SetLogLevel(level LogLevel) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return
 	}
+	defer p.calls.exit()
 
 	ffiSetLogLevel(p.lib.fnSetLogLevel, p.handle, uint8(level))
 }
 
 // RejectedRequestCount returns the number of requests rejected due to concurrency limits.
 func (p *Plugin) RejectedRequestCount() uint64 {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return 0
 	}
+	defer p.calls.exit()
 
 	return ffiGetRejectedCount(p.lib.fnGetRejectedCount, p.handle)
 }
 
 // HasBinaryTransport returns true if the plugin supports binary transport.
 func (p *Plugin) HasBinaryTransport() bool {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if p.calls.isClosed() {
 		return false
 	}
 
@@ -120,18 +108,25 @@ func (p *Plugin) HasBinaryTransport() bool {
 }
 
 // Close shuts down the plugin and releases all resources.
-// It is safe to call Close multiple times; subsequent calls are no-ops.
+// It is safe to call Close multiple times, and from several goroutines; only
+// the first call does anything. Calls in progress on other goroutines may
+// finish, and Close waits for them to return before it unloads the library,
+// for up to 5 seconds. After that, for example when Close is called from a
+// log handler during a call, it leaves the library loaded and logs a warning.
 // Close implements io.Closer.
 func (p *Plugin) Close() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.closed {
+	if !p.calls.close() {
 		return nil
 	}
-	p.closed = true
 
 	ffiShutdown(p.lib.fnShutdown, p.handle)
+
+	// Calls in progress may still be running library code: unload it only once they have returned
+	if !p.calls.awaitIdle(closeTimeout) {
+		log.Printf("rustbridge: %d call(s) still in progress %v after Close; leaving the plugin's library loaded",
+			p.calls.inProgress(), closeTimeout)
+		return nil
+	}
 	p.lib.close()
 
 	if p.cleanupDir != "" {

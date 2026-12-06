@@ -59,6 +59,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: `Debug` for `PluginContext`, `NativePlugin` and other public types that were missing it
 
 ### Fixed
+- **Go**: `Close` called from a log handler no longer deadlocks, and neither does `State` called from a log handler while `Close` is waiting. Calls no longer hold a lock while they run: `Close` waits for calls in progress to return before it unloads the library, for up to 5 seconds, and after that leaves the library loaded and logs a warning
 - **C#**: `Dispose` waits for calls in progress on other threads to return before it unloads the library and frees the log callback (for up to 5 seconds; after that it leaves the library loaded and writes a warning). Previously a call on another thread could run code from a library that had been unloaded. Calling `Dispose` from several threads at once also no longer frees the log callback's handle more than once
 - **Rust**: `rustbridge bundle create` accepts Windows paths with a drive letter, such as `--lib windows-x86_64:C:\build\plugin.dll`. The drive letter was read as a variant name. `--schema`, `--sbom`, `--generate-header` and `--generate-schema` had the same problem
 - **Python**: On Windows, closing a plugin unloads its library once calls on other threads have returned, so the temporary copy is deleted when the program exits. Previously it stayed in the temporary directory. Counting those calls adds about 1 μs to each call on Windows
