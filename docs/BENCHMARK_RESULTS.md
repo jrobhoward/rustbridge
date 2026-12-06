@@ -3,9 +3,7 @@
 **Version:** 3.0.0
 **Updated:** 2026-12-06
 
-All results were measured again for 3.0.0: Linux and Windows on the same x86-64 machine, and macOS on an Apple M1. The runtimes are not all the same on every platform; see [Test Environments](#test-environments).
-
-Linux was measured last, on 2026-12-06, after the changes in [Call Scaling](./CALL_SCALING.md) and the fixes that followed them. The Windows and macOS figures are from 2026-12-05, before those changes, except where [Concurrent Scaling](#concurrent-scaling) says otherwise. On Linux, single-thread calls changed little; calls on several threads changed a lot.
+All results are for rustbridge 3.0.0: Linux and Windows on the same x86-64 machine, and macOS on an Apple M1. The runtimes are not all the same on every platform; see [Test Environments](#test-environments). For how the results changed since 1.0.0, and why, see [Changes Since 1.0.0](#changes-since-100).
 
 ## Executive Summary
 
@@ -37,17 +35,18 @@ RustBridge supports five host languages (C#, Java, Go, Python, Erlang) with two 
 | **macOS M1** | Java FFM (JDK 22) | 372 ns | 1.05 μs | 2.8x |
 | **macOS M1** | Go (CGo) | 211 ns | 905 ns | 4.3x |
 | **macOS M1** | Python | 2.96 μs | 6.78 μs | 2.3x |
-| **Windows x86** | C# | 285 ns | 1.77 μs | 6.2x |
-| **Windows x86** | Java FFM (JDK 25) | 556 ns | 2.27 μs | 4.1x |
-| **Windows x86** | Python | 6.8 μs | 22.0 μs | 3.2x |
+| **Windows x86** | C# | 249 ns | 1.60 μs | 6.4x |
+| **Windows x86** | Java FFM (JDK 25) | 525 ns | 2.19 μs | 4.2x |
+| **Windows x86** | Python | 7.0 μs | 21.6 μs | 3.1x |
 
 ### Key Observations
 
 1. **Apple Silicon is fast** - M1 has the lowest latencies for C#, Go and Python. Java binary calls on the M1 (JDK 22) take as long as on Linux (JDK 25)
-2. **Linux outperforms Windows** on the same x86 machine: calls take 11-35% less time, depending on language and transport
+2. **Linux outperforms Windows** on the same x86 machine: calls take up to 32% less time, depending on language and transport. C# JSON calls take about as long on both
 3. **Binary is 2-7x faster** than JSON for in-process FFI, but this rarely matters in practice
 4. **C# achieves lowest latency**, Java FFM and Go come next (Go is ahead of Java on macOS, behind it on Linux), Python is adequate for most uses
 5. **Erlang uses Port IPC** (separate process) — higher per-call latency but excellent concurrent throughput via BEAM scheduling
+6. **Calls on many threads scale** in 3.0: with 16 threads on Linux, Java makes 13x as many binary calls per second as with one. In 1.0.0, calls from several threads contended with each other ([Concurrent Scaling](#concurrent-scaling))
 
 ---
 
@@ -99,20 +98,20 @@ Comparing Linux and Windows on identical hardware (AMD Ryzen Threadripper 1950X)
 
 | Language | Transport | Linux | Windows | Linux Advantage |
 |----------|-----------|-------|---------|-----------------|
-| C# | Binary | 224 ns | 285 ns | **21% faster** |
-| C# | JSON | 1.58 μs | 1.77 μs | **11% faster** |
-| Java FFM | Binary | 359 ns | 556 ns | **35% faster** |
-| Java FFM | JSON | 1.75 μs | 2.27 μs | **23% faster** |
+| C# | Binary | 224 ns | 249 ns | **10% faster** |
+| C# | JSON | 1.58 μs | 1.60 μs | ~equal |
+| Java FFM | Binary | 359 ns | 525 ns | **32% faster** |
+| Java FFM | JSON | 1.75 μs | 2.19 μs | **20% faster** |
 | Go (CGo) | Binary | 729 ns | — | Linux only* |
 | Go (CGo) | JSON | 3.25 μs | — | Linux only* |
-| Python | Binary | 5.1 μs | 6.8 μs | **25% faster** |
-| Python | JSON | 18.5 μs | 22.0 μs | **16% faster** |
+| Python | Binary | 5.1 μs | 7.0 μs | **27% faster** |
+| Python | JSON | 18.5 μs | 21.6 μs | **14% faster** |
 
-\* Go has not been measured on Windows, and Erlang has only been measured on Linux. The Windows figures predate the Linux ones by a day and the call-path changes; see the top of this page.
+\* Go has not been measured on Windows, and Erlang has only been measured on Linux.
 
 **Analysis:**
-- Linux consistently outperforms Windows across all languages
-- Java FFM binary calls show the largest Linux advantage (35%)
+- Linux outperforms Windows in every language; only C# JSON calls take about as long on both
+- Java FFM binary calls show the largest Linux advantage (32%)
 - About 1 μs of each Python call on Windows is spent counting calls, so that closing a plugin can unload its library safely. Python on Linux does not count them (see [Python](#python-311))
 - For latency-sensitive deployments, prefer Linux
 
@@ -148,14 +147,14 @@ C# consistently achieves the lowest latencies via P/Invoke's optimized struct ma
 |----------|--------|------|-----------------|
 | Linux x86 | 224 ns | 1.58 μs | 40 B |
 | macOS M1 | 129 ns | 755 ns | 40 B |
-| Windows x86 | 285 ns | 1.77 μs | 40 B |
+| Windows x86 | 249 ns | 1.60 μs | 40 B |
 
 **Throughput (ops/s):**
 | Platform | Binary | JSON |
 |----------|--------|------|
 | Linux x86 | 4.49M | 646K |
 | macOS M1 | 7.77M | 1.31M |
-| Windows x86 | 3.51M | 559K |
+| Windows x86 | 4.02M | 600K |
 
 ### Java FFM (Java 21+)
 
@@ -165,17 +164,17 @@ Java FFM provides excellent performance without JNI complexity. JDK version sign
 |----------|-----|--------|------|
 | Linux x86 | 25 | 359 ns | 1.75 μs |
 | macOS M1 | 22 | 372 ns | 1.05 μs |
-| Windows x86 | 25 | 556 ns | 2.27 μs |
+| Windows x86 | 25 | 525 ns | 2.19 μs |
 
 **JDK Version Impact:**
 | Platform | JDK | Binary | JSON | Notes |
 |----------|-----|--------|------|-------|
 | Linux x86 | 21 (preview) | 513 ns | 2.04 μs | Requires `--enable-preview` |
 | Linux x86 | 25 | 359 ns | 1.75 μs | Best performance |
-| Windows x86 | 21 (preview) | 734 ns | 2.53 μs | Requires `--enable-preview` |
-| Windows x86 | 25 | 556 ns | 2.27 μs | Best performance |
+| Windows x86 | 21 (preview) | 708 ns | 2.56 μs | Requires `--enable-preview` |
+| Windows x86 | 25 | 525 ns | 2.19 μs | Best performance |
 
-**Recommendation:** Use JDK 25, the current LTS, where you can. Binary calls are 24-30% faster than on JDK 21, and JSON calls 10-14% faster.
+**Recommendation:** Use JDK 25, the current LTS, where you can. Binary calls are 26-30% faster than on JDK 21, and JSON calls 14% faster.
 
 ### Go (1.26+)
 
@@ -208,14 +207,14 @@ Python has the highest latency due to interpreter overhead, but remains practica
 |----------|--------|------|
 | Linux x86 | 5.1 μs | 18.5 μs |
 | macOS M1 | 2.96 μs | 6.78 μs |
-| Windows x86 | 6.8 μs | 22.0 μs |
+| Windows x86 | 7.0 μs | 21.6 μs |
 
 **Throughput (ops/s):**
 | Platform | Binary | JSON |
 |----------|--------|------|
 | Linux x86 | 196K | 54K |
 | macOS M1 | 338K | 147K |
-| Windows x86 | 147K | 46K |
+| Windows x86 | 143K | 46K |
 
 **Note:** Python performance varies significantly by platform. Calls on the M1 take 42-63% less time than on the Threadripper under Linux. The macOS figures are medians of five runs: single runs of the JSON benchmark sometimes include outliers.
 
@@ -263,13 +262,13 @@ This is a deliberate trade-off: the Port approach gives crash isolation (a plugi
 
 | Language | Linux x86 | macOS M1 | Windows x86 |
 |----------|-----------|----------|-------------|
-| C# | 7.1x | 5.8x | 6.2x |
-| Java FFM | 4.9x | 2.8x | 4.1x |
+| C# | 7.1x | 5.8x | 6.4x |
+| Java FFM | 4.9x | 2.8x | 4.2x |
 | Go (CGo) | 4.5x | 4.3x | — |
-| Python | 3.6x | 2.3x | 3.2x |
+| Python | 3.6x | 2.3x | 3.1x |
 | Erlang (Port) | 1.1x | — | — |
 
-The speedups are smaller than in 1.0.0 because JSON calls got faster, while binary calls changed little (Python binary calls on macOS got slower; see [Changes in v3.0.0](#changes-in-v300)).
+The speedups are smaller than in 1.0.0 because JSON calls got faster, while binary calls changed little (Python binary calls on macOS got slower; see [Changes Since 1.0.0](#changes-since-100)).
 
 ### Memory Allocation
 
@@ -294,7 +293,7 @@ Lower allocations reduce GC pressure, which matters for latency-sensitive applic
 
 ## Concurrent Scaling
 
-Calls on several threads to one plugin no longer contend with each other in 3.0: see [Call Scaling](./CALL_SCALING.md) for what changed, and for a Rust host on each machine. The Linux figures below were measured on 2026-12-06. The Windows and macOS figures come from Call Scaling: they were measured after the call-path changes, but before the fixes made on 2026-12-06, which did not change the call path's speed on Linux.
+Calls on several threads to one plugin no longer contend with each other in 3.0. For the figures from 1.0.0, see [Changes Since 1.0.0](#changes-since-100); for what changed in the call path, and results from a Rust host on each machine, see [Call Scaling](./CALL_SCALING.md).
 
 ### Java FFM (Linux x86, JDK 25)
 
@@ -309,10 +308,10 @@ Calls on several threads to one plugin no longer contend with each other in 3.0:
 
 | Threads | Binary (ops/s) | JSON (ops/s) |
 |---------|----------------|--------------|
-| 1 | 1.96M | 460K |
-| 4 | 7.42M | 1.53M |
-| 8 | 13.3M | 2.65M |
-| 16 | 24.2M | 4.50M |
+| 1 | 1.95M | 465K |
+| 4 | 7.34M | 1.49M |
+| 8 | 14.6M | 2.65M |
+| 16 | 26.1M | 4.65M |
 
 ### Java FFM (macOS M1, JDK 22)
 
@@ -341,7 +340,55 @@ Concurrent calls give 9.4x the sequential throughput on Linux and 3.2x on the M1
 |----------|--------|------|------------------|
 | Linux x86 | 54.9 μs | 67.0 μs | 18% faster |
 | macOS M1 | 31.4 μs | 48.4 μs | 35% faster |
-| Windows x86 | 64.4 μs | 99.3 μs | 35% faster |
+| Windows x86 | 63.0 μs | 100.2 μs | 37% faster |
+
+---
+
+## Changes Since 1.0.0
+
+Both versions were measured on the same machines, but 3.0.0 mostly on newer runtimes. The Runtime column gives the version for 1.0.0 → 3.0.0, or one version where both used the same.
+
+### Single Calls
+
+Time per call, 1.0.0 → 3.0.0:
+
+| Platform | Language | Binary | JSON | Runtime |
+|----------|----------|--------|------|---------|
+| Linux x86 | C# | 259 → 224 ns | 2.38 → 1.58 μs | .NET 8 → 10 |
+| Linux x86 | Java FFM | 366 → 359 ns | 2.20 → 1.75 μs | JDK 25 |
+| Linux x86 | Go (CGo) | 862 → 729 ns | 5.68 → 3.25 μs | Go 1.25 → 1.27 |
+| Linux x86 | Python | 4.83 → 5.1 μs | 24.8 → 18.5 μs | Python 3.12 |
+| Linux x86 | Erlang (Port) | 25.6 → 34 μs | 36.7 → 36 μs | OTP 27 → 28 |
+| macOS M1 | C# | 136 → 129 ns | 1.08 μs → 755 ns | .NET 8 → 10 |
+| macOS M1 | Java FFM | 384 → 372 ns | 1.28 → 1.05 μs | JDK 22 |
+| macOS M1 | Python | 1.94 → 2.96 μs | 8.7 → 6.78 μs | Python 3.10 → 3.14 |
+| Windows x86 | C# | 305 → 249 ns | 2.52 → 1.60 μs | .NET 8 → 10 |
+| Windows x86 | Java FFM | 667 → 708 ns | 3.26 → 2.56 μs | JDK 21 |
+| Windows x86 | Python | 5.66 → 7.0 μs | 27 → 21.6 μs | Python 3.13 |
+
+Go was measured on macOS for the first time in 3.0.0. Windows Java on JDK 25 takes 525 ns per binary call and 2.19 μs per JSON call.
+
+### Calls on Several Threads
+
+| Platform | Benchmark | 1.0.0 | 3.0.0 |
+|----------|-----------|-------|-------|
+| Linux x86 | Java FFM binary, 8 threads (JDK 25) | 3.00M ops/s | 21.7M ops/s |
+| Linux x86 | Java FFM JSON, 8 threads (JDK 25) | 1.67M ops/s | 3.18M ops/s |
+| Linux x86 | Go concurrent JSON (GOMAXPROCS=16) | 939K ops/s | 2.90M ops/s |
+| Linux x86 | C# 100 tasks, binary / JSON | ~70 / ~125 μs | 54.9 / 67.0 μs |
+| macOS M1 | C# 100 tasks, binary / JSON | 37.8 / 141.2 μs | 31.4 / 48.4 μs |
+| Windows x86 | C# 100 tasks, binary / JSON | 71.3 / 128.1 μs | 63.0 / 100.2 μs |
+| Linux x86 | Erlang, 10 BEAM processes, JSON | 96K ops/s | 96K ops/s |
+
+In 1.0.0, Java calls with 8 threads made about as many binary calls per second as with one (3.00M against 2.74M).
+
+### Why
+
+- **JSON calls are faster on every platform**, partly because a plugin's JSON response is now passed to the host without being parsed and written again.
+- **Calls on several threads no longer contend.** In 1.0.0, every call wrote to a few cache lines shared by all threads, and the Java package acquired a shared arena's session on every downcall. On a CPU with several L3 caches, such as the Threadripper, calls got slower as threads were added. [Call Scaling](./CALL_SCALING.md) has the details. These changes made little difference to calls on a single thread.
+- **Binary calls changed little, except in Python.** On macOS, part of the slowdown is the newer Python: on Python 3.10, which 1.0.0 was measured on, 3.0.0 takes 2.36 μs per binary call. On Windows, closing a plugin now unloads its library once calls on other threads have returned. Counting those calls costs about 1 μs each; without it, a binary call takes 5.3 μs.
+- **Newer runtimes account for part of the change.** For example, the 1.0.0 plugin takes 3.6 μs per Go JSON call with Go 1.27, against 5.68 μs measured with Go 1.25; the 3.0.0 plugin takes 3.1-3.4 μs. Compare versions on the same runtime before you credit a change to rustbridge.
+- **Erlang binary calls are slower, but not because of rustbridge.** On OTP 28, the whole 1.0.0 stack (Erlang code, port driver and plugin) takes as long per binary call as 3.0.0 (31-35 μs from run to run), against 25.6 μs measured on OTP 27. With the same setup, 3.0.0 JSON calls are 10-20% faster than 1.0.0.
 
 ---
 
@@ -364,7 +411,7 @@ Concurrent calls give 9.4x the sequential throughput on Linux and 3.2x on the M1
 |----------|----------------|
 | Lowest latency | macOS ARM64 (M1/M2/M3) |
 | Best x86 performance | Linux |
-| Windows required | Expect calls to take 10-55% longer than on Linux |
+| Windows required | Expect calls to take up to 46% longer than on Linux |
 
 ### Transport Selection
 
@@ -451,11 +498,13 @@ Results are printed in the Common Test log output. The port driver and hello-plu
 - **Runtimes:** .NET 10.0.15, JDK 21.0.13.1 and 25.0.5.1 (Eclipse Temurin), Go 1.27.4, Python 3.12.3, Erlang/OTP 28
 
 ### Windows (x86-64), rustbridge 3.0.0
+- **Measured:** 2026-12-06, at commit `277eaa5`
 - **OS:** Windows 11 Home 24H2 (10.0.26100.9711)
 - **CPU:** AMD Ryzen Threadripper 1950X (16 cores), the same machine as Linux
 - **Runtimes:** .NET 10.0.15, JDK 21.0.9 and 25.0.5.1 (Eclipse Temurin), Python 3.13.14
 
 ### macOS (ARM64), rustbridge 3.0.0
+- **Measured:** 2026-12-05. Calls on several threads were measured after the call-path changes in [Call Scaling](./CALL_SCALING.md), single calls before them; on Linux and Windows those changes made little difference to single calls
 - **OS:** macOS 27.2.1, on AC power
 - **CPU:** Apple M1 (8 cores: 4P + 4E)
 - **Runtimes:** .NET 10.0.15, JDK 22.0.2 (Azul Zulu), Go 1.27.4, Python 3.14.10
@@ -465,13 +514,7 @@ Results are printed in the Common Test log output. The port driver and hello-plu
 ## Historical Notes
 
 ### Changes in v3.0.0
-- **Linux and Windows measured again** on the same machine as 1.0.0, and **macOS** on an M1, as for 1.0.0. JSON calls are faster in C#, Java, Go and Python, partly because a plugin's JSON response is now passed to the host without being parsed and written again
-- **macOS now runs C# on .NET 10**, as the other platforms do; 1.0.0 measured .NET 8. Go was measured on macOS for the first time. Java still runs on JDK 22, as in 1.0.0: binary calls take 372 ns, against 384 ns, and JSON calls 1.05 μs, against 1.28 μs
-- **Python binary calls on macOS are slower than in 1.0.0** (2.96 μs, against 1.94 μs). Part of that is the newer Python: on Python 3.10, which 1.0.0 was measured on, 3.0.0 takes 2.36 μs per binary call. JSON calls are faster (6.78 μs, against 8.7 μs)
-- **Windows now runs C# on .NET 10 and Java on JDK 25**, as Linux does; 1.0.0 measured .NET 8 and JDK 21. On JDK 21, Windows JSON calls took 2.53 μs, against 3.26 μs in 1.0.0, and binary calls 734 ns, against 667 ns
-- **Python binary calls on Windows are slower than in 1.0.0** (6.8 μs, against 5.66 μs), because closing a plugin now unloads its library once calls on other threads have returned. Counting those calls costs about 1 μs each; without it, a binary call takes 5.3 μs
-- **Newer runtimes account for part of the change.** For example, the 1.0.0 plugin takes 3.6 μs per Go JSON call with Go 1.27, against 5.68 μs measured with Go 1.25; the 3.0.0 plugin takes 3.1-3.4 μs. Compare versions on the same runtime before you credit a change to rustbridge
-- **Erlang binary calls are slower than the 1.0.0 figure, but not because of rustbridge.** On OTP 28, the whole 1.0.0 stack (Erlang code, port driver and plugin) takes as long per binary call as 3.0.0 (31-35 μs from run to run), against 25.6 μs measured on OTP 27. With the same setup, 3.0.0 JSON calls are 10-20% faster than 1.0.0
+- **Results compared with 1.0.0:** see [Changes Since 1.0.0](#changes-since-100)
 - **Java on JDK 21 and 25:** the benchmarks now build for either, with `-PbenchmarkJava`
 
 ### Changes in v1.0.0

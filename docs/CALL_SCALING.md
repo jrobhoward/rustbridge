@@ -1,6 +1,6 @@
 # Call Scaling: Calls on Many Threads
 
-How rustbridge 3.0 keeps calls on many host threads from contending with each other: what was measured, what was changed, what else was considered, and why. Written in December 2026 from a spike on the `experiment/call-contention` branch.
+How rustbridge 3.0 keeps calls on many host threads from contending with each other: what was measured, what was changed, what else was considered, and why. Written in December 2026. "Before" in the tables below is the 3.0 code before these changes; for 3.0.0 against 1.0.0, see [Benchmark Results](./BENCHMARK_RESULTS.md#changes-since-100).
 
 ## Summary
 
@@ -41,17 +41,7 @@ On an Apple M1 (4 performance and 4 efficiency cores, macOS 27.2.1), measured ba
 
 Before, throughput fell once calls spread over both core clusters (past 4 threads). Now binary calls keep scaling on the efficiency cores, and JSON calls hold at about 7.6M.
 
-The other hosts' benchmarks, on the same machine:
-
-| Host | Benchmark | Before | After |
-|------|-----------|--------|-------|
-| Go | Concurrent JSON (GOMAXPROCS=8) | 795 ns/op | 280 ns/op |
-| Go | Sequential JSON / binary | 896 / 209 ns/op | 865 / 193 ns/op |
-| C# | 100 concurrent tasks, JSON / binary | 111.6 / 34.5 μs | 48.4 / 31.4 μs |
-| Java (JDK 22) | JSON, 4 / 8 threads | 2.68M / 1.22M ops/s | 3.23M / 2.15M ops/s |
-| Java (JDK 22) | Binary, 4 / 8 threads | 6.27M / 1.48M ops/s | 5.83M / 1.38M ops/s |
-
-Concurrent Go calls now give 3.1x the sequential throughput, against 1.1x before. Java binary calls did not change here: what limited them was in the Java package, which was fixed afterwards ([Java host](#java-host)).
+From the other hosts on the same machine, concurrent Go calls now give 3.1x the sequential throughput, against 1.1x before, and C# JSON calls from 100 concurrent tasks take 48.4 μs, against 111.6 μs. Java binary calls did not change with these changes alone: what limited them was in the Java package, which was fixed afterwards ([Java host](#java-host)). [Benchmark Results](./BENCHMARK_RESULTS.md#concurrent-scaling) has every host's figures.
 
 ### Java host
 
@@ -59,27 +49,9 @@ The Java/Kotlin package looked up the plugin's functions in a shared arena (`Are
 
 The downcall handles now target the functions' addresses without the arena's scope, so calls no longer acquire it. Instead, each call counts itself in a slot of its own thread (`CallGuard`, as `rustbridge-ffi` counts readers of its handle table). `close()` refuses new calls, shuts the plugin down, waits for calls in progress to return and only then closes the arena, unloading the library. Unloading stays in `close()`: an automatic arena (`Arena.ofAuto()`) gave the same throughput, but would unload the library only at some later garbage collection. A library still loaded at exit could not be deleted on Windows, where bundles extract it to a temporary file.
 
-JMH `ConcurrentBenchmark` on the Threadripper, JDK 25, hello-plugin, operations per second:
+With JMH's `ConcurrentBenchmark` on the Threadripper (Linux, JDK 25), binary calls with 16 threads went from 4.15M to 38.2M per second, and JSON calls from 3.34M to 4.97M; with one thread, binary calls were unchanged at 2.89M. Binary calls now scale 13x with 16 threads. JSON calls scale 8.6x, about as well as from a Rust host. At 16 threads a stack profile shows no shared write left in a JSON call: about a quarter of the time is the native call, and most of the rest is Jackson, which parses the response, writes it out and parses it again (see the [roadmap](./ROADMAP.md)).
 
-| Threads | Binary before | Binary after | JSON before | JSON after |
-|---------|---------------|--------------|-------------|------------|
-| 1 | 2.89M | 2.89M | 542K | 577K |
-| 4 | 2.38M | 10.9M | 1.35M | 1.61M |
-| 16 | 4.15M | 38.2M | 3.34M | 4.97M |
-
-Binary calls now scale 13x with 16 threads. JSON calls scale 8.6x, about as well as from a Rust host. At 16 threads a stack profile shows no shared write left in a JSON call: about a quarter of the time is the native call, and most of the rest is Jackson, which parses the response, writes it out and parses it again (see the [roadmap](./ROADMAP.md)).
-
-On the [Apple M1](#apple-m1), JDK 22, operations per second, before any of the changes in this document and after all of them:
-
-| Threads | Binary before | Binary after | JSON before | JSON after |
-|---------|---------------|--------------|-------------|------------|
-| 1 | 2.70M | 2.85M | 943K | 1.01M |
-| 2 | 4.31M | 5.38M | 1.53M | 1.86M |
-| 4 | 6.27M | 10.5M | 2.68M | 3.55M |
-| 5 | 3.31M | 11.3M | 2.35M | 3.49M |
-| 8 | 1.48M | 14.3M | 1.22M | 3.85M |
-
-Before, throughput fell once calls spread over both core clusters (past 4 threads). Now binary calls scale 3.7x to 4 threads and keep rising on the efficiency cores, and JSON calls hold at about 3.5-3.9M. The 7- and 8-thread binary runs varied more than the others (99.9% confidence interval ±6.1M with 8 threads).
+On the [Apple M1](#apple-m1) (JDK 22), before any of the changes in this document and after all of them, binary calls with 8 threads went from 1.48M to 14.3M per second, and JSON calls from 1.22M to 3.85M. Before, throughput fell once calls spread over both core clusters (past 4 threads); now binary calls keep rising on the efficiency cores.
 
 ### Windows
 
@@ -97,15 +69,7 @@ As on Linux, calls before the changes got slower with more threads, and JSON cal
 
 The single-thread binary figures do not show a slowdown. One thread's binary calls run at one of two speeds, depending only on the process's memory layout: changing the sweep's command-line arguments moves them from one to the other. After the changes they run at 2.1M or 4.3M, before at 1.8M or 3.2M; the table has the sweep's default arguments, which happen to give the slow speed after and the fast one before. No other thread uses the CPU during the slow runs and the calling thread spends no time in the kernel, so it is not contention. The cause was not found ([roadmap](./ROADMAP.md)).
 
-The other hosts, on the same machine:
-
-| Host | Benchmark | Before | After |
-|------|-----------|--------|-------|
-| Java (JDK 25) | Binary, 1 / 4 / 8 / 16 threads | 1.81M / 2.65M / 2.95M / 3.79M ops/s | 1.96M / 7.42M / 13.3M / 24.2M ops/s |
-| Java (JDK 25) | JSON, 1 / 4 / 8 / 16 threads | 432K / 1.33M / 1.91M / 2.07M ops/s | 460K / 1.53M / 2.65M / 4.50M ops/s |
-| C# | 100 concurrent tasks, JSON / binary | 113.5 / 68.3 μs | 99.3 / 64.4 μs |
-
-Java binary calls scale 12x with 16 threads (13x on Linux) and JSON calls 9.8x. C# gains much less than on the [Apple M1](#apple-m1), where JSON went from 111.6 to 48.4 μs; that was not looked into.
+From the other hosts on the same machine, Java (JDK 25) binary calls with 16 threads went from 3.79M to 24.2M per second, and JSON calls from 2.07M to 4.50M: 12x and 9.8x the single-thread figures. C# JSON calls from 100 concurrent tasks went from 113.5 to 99.3 μs, much less of a gain than on the [Apple M1](#apple-m1); that was not looked into.
 
 ## How it was measured
 
@@ -273,7 +237,7 @@ Three readers with two lookups each and three publishes did not finish in 20 min
 
 ### Results
 
-All of the following pass on the branch:
+All of the following passed with these changes:
 
 | Machine | Tests | Soak (300s) | loom, Miri, TLA+ |
 |---------|-------|-------------|------------------|
@@ -295,4 +259,4 @@ Windows hosts unload the plugin's library when it is closed, so on Windows a res
 - **More than 64 calling threads** share slots, and with them cache lines. Throughput then degrades gradually; nothing breaks.
 - **`PluginHandle` is not padded.** Its memory can share a cache line with a heap neighbour written on every call. Padding it means adding `repr(align)` to a public type.
 - **Binary calls ignore `max_concurrent_ops`.** This was already so before.
-- **Not re-measured from the Python and Erlang hosts.** Their test suites pass.
+- **Python was not measured with calls on several threads.** Its test suites pass. Erlang's benchmarks gave the same figures before and after these changes ([Benchmark Results](./BENCHMARK_RESULTS.md#erlangotp-27)).
