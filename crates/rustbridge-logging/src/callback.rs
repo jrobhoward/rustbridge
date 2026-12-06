@@ -48,10 +48,15 @@ static CALLBACK_MANAGER: OnceLock<LogCallbackManager> = OnceLock::new();
 pub struct CallbackRegistration(u64);
 
 /// One live registration: a plugin instance and the callback it gave, if any
+///
+/// The callback is one `Arc` for the registration's whole life, used each time
+/// it becomes the callback in use. Log calls hold clones of it, so the
+/// registration can wait for every call to its callback, whichever
+/// registration replaced it.
 #[derive(Debug)]
 struct Entry {
     id: u64,
-    callback: Option<LogCallback>,
+    callback: Option<Arc<LogCallback>>,
 }
 
 /// The live registrations, and which of them owns the callback in use
@@ -101,17 +106,17 @@ impl LogCallbackManager {
 
     /// Register a plugin instance, with its log callback if it has one
     ///
-    /// If the instance has a callback, it becomes the callback in use. Returns
-    /// once calls to a callback it replaced have finished, because the host may
-    /// free that callback as soon as its plugin shuts down.
+    /// If the instance has a callback, it becomes the callback in use. A
+    /// callback it replaces belongs to an instance that is still registered,
+    /// whose own [`Self::unregister_plugin`] waits for calls to it.
     pub fn register_plugin(&self, callback: Option<LogCallback>) -> CallbackRegistration {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let replaced = {
-            let mut registrations = self.registrations.lock();
-            registrations.entries.push(Entry { id, callback });
-            self.settle(&mut registrations)
-        };
-        Self::wait_for_calls(replaced);
+        let mut registrations = self.registrations.lock();
+        registrations.entries.push(Entry {
+            id,
+            callback: callback.map(Arc::new),
+        });
+        self.settle(&mut registrations);
         CallbackRegistration(id)
     }
 
@@ -119,22 +124,27 @@ impl LogCallbackManager {
     ///
     /// Removes only this instance's registration. If it owned the callback in
     /// use, the callback of the previous instance that has one takes over, or
-    /// none does. Waits for calls to a callback that is removed to finish, so the
-    /// host may free it once this returns. A call on this thread to that
-    /// callback does not wait for itself.
+    /// none does. Waits for calls to this instance's callback to finish, even if
+    /// another instance's registration replaced it earlier, so the host may free
+    /// it once this returns. A call on this thread to that callback does not
+    /// wait for itself.
     ///
     /// This should be called during plugin shutdown, after the plugin's threads
     /// have stopped.
     pub fn unregister_plugin(&self, registration: CallbackRegistration) {
-        let (replaced, remaining) = {
+        let (own, remaining) = {
             let mut registrations = self.registrations.lock();
-            registrations
+            let own = registrations
                 .entries
-                .retain(|entry| entry.id != registration.0);
-            let replaced = self.settle(&mut registrations);
-            (replaced, registrations.entries.len())
+                .iter()
+                .position(|entry| entry.id == registration.0)
+                .and_then(|index| registrations.entries.remove(index).callback);
+            // If the callback in use changes, the one it replaces is `own`,
+            // whose reference from the callback in use is dropped here
+            self.settle(&mut registrations);
+            (own, registrations.entries.len())
         };
-        Self::wait_for_calls(replaced);
+        Self::wait_for_calls(own);
         tracing::debug!(
             "Plugin unregistered from log callbacks, {} remaining",
             remaining
@@ -168,10 +178,8 @@ impl LogCallbackManager {
 
     /// Make the callback in use match the registrations
     ///
-    /// Must be called with the registrations lock held. Returns the callback it
-    /// replaced, if the callback in use changed; the caller waits for it with
-    /// [`Self::wait_for_calls`] after releasing the lock.
-    fn settle(&self, registrations: &mut Registrations) -> Option<Arc<LogCallback>> {
+    /// Must be called with the registrations lock held.
+    fn settle(&self, registrations: &mut Registrations) {
         let owner = registrations
             .entries
             .iter()
@@ -179,19 +187,21 @@ impl LogCallbackManager {
             .find(|entry| entry.callback.is_some());
         let owner_id = owner.map(|entry| entry.id);
         if owner_id == registrations.owner {
-            return None;
+            return;
         }
-        let next = owner.and_then(|entry| entry.callback).map(Arc::new);
+        let next = owner.and_then(|entry| entry.callback.clone());
         registrations.owner = owner_id;
-        std::mem::replace(&mut *self.callback.write(), next)
+        *self.callback.write() = next;
     }
 
-    /// Wait for calls to a callback that is no longer in use to finish
+    /// Wait for calls to a removed registration's callback to finish
     ///
-    /// Gives up after [`CALL_TIMEOUT`], because a call may be waiting for the
-    /// thread that is waiting here. Must be called without any lock held.
-    fn wait_for_calls(replaced: Option<Arc<LogCallback>>) {
-        let Some(previous) = replaced else {
+    /// The registration and the callback in use no longer refer to it, so the
+    /// only other references are calls in progress. Gives up after
+    /// [`CALL_TIMEOUT`], because a call may be waiting for the thread that is
+    /// waiting here. Must be called without any lock held.
+    fn wait_for_calls(removed: Option<Arc<LogCallback>>) {
+        let Some(previous) = removed else {
             return;
         };
 

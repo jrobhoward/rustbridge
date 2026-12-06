@@ -580,8 +580,10 @@ cargo +nightly miri test -p rustbridge-ffi --lib -- \
   buffer binary_types registry::registry_tests limiter::limiter_tests
 
 # TLA+: the handle registry's reclamation protocol and the caller's wake protocol, with more
-# threads than loom can check. Run each .cfg next to its model (TLC works as well as kripke)
+# threads than loom can check, and the log callback shared by a library's instances.
+# Run each .cfg next to its model (TLC works as well as kripke)
 cd docs/models && kripke -workers auto -config HandleRegistry.cfg HandleRegistry.tla
+kripke -workers auto -config LogCallback.cfg LogCallback.tla
 
 # Soak: the whole call path on real threads while plugin instances come and go
 RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture

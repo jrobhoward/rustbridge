@@ -62,6 +62,7 @@ impl Plugin for TestPlugin {
                         .unwrap();
                 return Ok(stopped.to_string().into_bytes());
             }
+            "fast" => {}
             _ => tokio::time::sleep(Duration::from_millis(300)).await,
         }
         Ok(payload.to_vec())
@@ -79,6 +80,10 @@ struct Instance {
 }
 
 fn init() -> Instance {
+    init_with(r#"{"worker_threads": 1}"#)
+}
+
+fn init_with(config: &str) -> Instance {
     let dropped = Arc::new(Dropped::default());
     let target = Arc::new(AtomicUsize::new(0));
     let plugin: Box<dyn Plugin> = Box::new(TestPlugin {
@@ -86,7 +91,6 @@ fn init() -> Instance {
         target: target.clone(),
     });
     let raw = Box::into_raw(Box::new(plugin)) as *mut c_void;
-    let config = r#"{"worker_threads": 1}"#;
     let handle = unsafe { plugin_init(raw, config.as_ptr(), config.len(), None) };
     assert!(!handle.is_null(), "plugin_init failed");
     Instance {
@@ -177,4 +181,67 @@ fn plugin_shutdown___on_a_plugin_runtime_thread___refuses_and_leaves_plugin_runn
     assert!(!target.dropped.done.load(Ordering::SeqCst));
     assert!(unsafe { plugin_shutdown(target.handle as *mut c_void) });
     assert!(unsafe { plugin_shutdown(outer.handle as *mut c_void) });
+}
+
+/// Threads in each of two batches: more than the registry's 64 reader shards,
+/// so that each batch has a thread on every shard
+const CALLERS_PER_BATCH: usize = 64 + 4;
+
+/// Start a batch of threads that call `handle` until `stop`, each call
+/// taking 300 ms
+fn start_callers(handle: usize, stop: &Arc<AtomicBool>) -> Vec<std::thread::JoinHandle<()>> {
+    (0..CALLERS_PER_BATCH)
+        .map(|_| {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    call(handle, "sleep");
+                }
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn plugin_shutdown___calls_on_another_instance_never_idle___returns_after_timeout_and_frees_later()
+{
+    let _serial = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let busy = init();
+    let stopping = init_with(r#"{"worker_threads": 1, "shutdown_timeout_ms": 300}"#);
+    let stop = Arc::new(AtomicBool::new(false));
+    // The second batch's calls start halfway through the first's, so every
+    // shard always has a call in progress and is never idle
+    let mut callers = start_callers(busy.handle, &stop);
+    std::thread::sleep(Duration::from_millis(150));
+    callers.extend(start_callers(busy.handle, &stop));
+    std::thread::sleep(Duration::from_millis(200));
+    let start = Instant::now();
+
+    let stopped = unsafe { plugin_shutdown(stopping.handle as *mut c_void) };
+    let elapsed = start.elapsed();
+    let dropped_on_return = stopping.dropped.done.load(Ordering::SeqCst);
+    stop.store(true, Ordering::Relaxed);
+    for caller in callers {
+        caller.join().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !stopping.dropped.done.load(Ordering::SeqCst) && Instant::now() < deadline {
+        call(busy.handle, "fast");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    assert!(stopped);
+    assert!(
+        elapsed >= Duration::from_millis(250) && elapsed < Duration::from_secs(3),
+        "plugin_shutdown took {elapsed:?} with a 300 ms timeout"
+    );
+    assert!(
+        !dropped_on_return,
+        "instance freed although no shard was idle"
+    );
+    assert!(
+        stopping.dropped.done.load(Ordering::SeqCst),
+        "instance not freed once the calls stopped"
+    );
+    assert!(unsafe { plugin_shutdown(busy.handle as *mut c_void) });
 }

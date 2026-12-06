@@ -233,6 +233,18 @@ The TLA+ models are in `docs/models/`: `HandleRegistry.tla` (the reclamation pro
 | `HandleRegistry_OldGating.cfg`: the free condition before the fix | fails `NoLeakAtEnd` | <1s |
 | `CallerWaker.cfg` / `CallerWaker_NoFix.cfg` | 329 / deadlocks | <1s |
 
+`LogCallback.tla` is not about calls on many threads but is kept with them: it models the log callback shared by the instances of one library (`rustbridge-logging`'s `LogCallbackManager`), with instances registering and shutting down while threads log. It checks that no callback is entered after its instance's `plugin_shutdown` returned, and that one instance's shutdown never takes the callback from another.
+
+| Configuration | Distinct states | Time |
+|---------------|-----------------|------|
+| `LogCallback.cfg`: 3 instances with callbacks, 2 threads logging | 25K | <1s |
+| `LogCallback_ThreeLoggers.cfg`: 3 threads logging | 219K | 2s |
+| `LogCallback_AlwaysClear.cfg`: any shutdown removes the callback in use (before the 3.0 fix) | fails `CallbackIsNewest` | <1s |
+| `LogCallback_WaitReplaced.cfg`: shutdown waits only for a callback it replaces | fails `NoCallAfterShutdown` | <1s |
+| `LogCallback_NoWait.cfg`: no wait for log calls | fails `NoCallAfterShutdown` | <1s |
+
+The model found that `WaitReplaced` was what the code did: an instance's shutdown waited for calls to its callback only if that changed the callback in use. If a newer instance had already replaced it, a call still running the older callback was not waited for, and the host could free the callback during that call. Each registration now keeps one reference-counted callback for its whole life, and shutdown waits until no call holds it.
+
 Three readers with two lookups each and three publishes did not finish in 20 minutes (15 GB of memory and growing), so it is not kept.
 
 ### Results

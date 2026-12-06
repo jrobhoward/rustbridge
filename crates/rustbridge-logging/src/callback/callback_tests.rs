@@ -301,3 +301,42 @@ fn LogCallbackManager___churn_from_several_threads___no_callback_left_after_all_
     assert_eq!(manager.plugin_count(), 0);
     assert!(manager.get_callback().is_none());
 }
+
+static REPLACED_CALL_STARTED: AtomicBool = AtomicBool::new(false);
+static REPLACED_CALL_FINISHED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn replaced_slow_callback(_: u8, _: *const std::ffi::c_char, _: *const u8, _: usize) {
+    REPLACED_CALL_STARTED.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(300));
+    REPLACED_CALL_FINISHED.store(true, Ordering::SeqCst);
+}
+
+extern "C" fn replacing_newer_callback(_: u8, _: *const std::ffi::c_char, _: *const u8, _: usize) {}
+
+// Found by docs/models/LogCallback.tla: the newer instance's register waited
+// for the call, but the older instance's unregister, which changed nothing,
+// did not, so its host could free the callback while it was still running
+#[test]
+fn LogCallbackManager___unregister_after_newer_plugin_replaced_callback_during_call___waits_for_the_call()
+ {
+    let manager = LogCallbackManager::new();
+    let older = manager.register_plugin(Some(replaced_slow_callback));
+
+    let finished_before_return = std::thread::scope(|scope| {
+        scope.spawn(|| manager.log(LogLevel::Error, "target", "message"));
+        while !REPLACED_CALL_STARTED.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        let newer = scope.spawn(|| manager.register_plugin(Some(replacing_newer_callback)));
+        // Registered and settled under one lock: the callback is replaced
+        while manager.plugin_count() < 2 {
+            std::thread::yield_now();
+        }
+        manager.unregister_plugin(older);
+        let finished = REPLACED_CALL_FINISHED.load(Ordering::SeqCst);
+        manager.unregister_plugin(newer.join().unwrap());
+        finished
+    });
+
+    assert!(finished_before_return);
+}

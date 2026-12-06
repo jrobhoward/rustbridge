@@ -114,7 +114,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Go**: When a plugin panics, the error has the panic message and its code. Previously it was a JSON parse error
 - **Rust**: Error messages from binary calls no longer end with a NUL character
 - **Rust**: `rustbridge bundle list` shows platforms and variants in alphabetical order
-- **Rust**: Shutting down a plugin now waits up to 5 seconds for log callbacks that are still running. Previously a plugin could call the host's log callback after the host had freed it, if another thread was logging during shutdown
+- **Rust**: Shutting down a plugin now waits up to 5 seconds for calls to its log callback that are still running, including when a plugin loaded later from the same library has already replaced that callback. Previously a plugin could call the host's log callback after the host had freed it, if another thread was logging during shutdown
 - **Python**: Log callbacks no longer read past the end of the message in the plugin's memory. Messages containing a NUL character are no longer cut off
 - **Java/Kotlin**, **C#**, **Python**, **Go**: The trusted comment of a signature is now verified. Previously it could be changed without the signature becoming invalid
 - **All**: Every loader now accepts and rejects the same signature files. Malformed ones, such as those with extra lines or control characters in comments, are rejected

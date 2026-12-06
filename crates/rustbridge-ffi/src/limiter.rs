@@ -120,6 +120,12 @@ impl RequestLimiter {
 #[path = "limiter/limiter_tests.rs"]
 mod limiter_tests;
 
+// Not under Miri, which would take too long and cannot write proptest's
+// regression file, nor under loom, whose atomics work only inside a model
+#[cfg(all(test, not(miri), not(rustbridge_loom)))]
+#[path = "limiter/limiter_proptests.rs"]
+mod limiter_proptests;
+
 #[cfg(all(test, rustbridge_loom))]
 #[path = "limiter/limiter_loom_tests.rs"]
 mod limiter_loom_tests;
