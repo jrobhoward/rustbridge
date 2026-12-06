@@ -334,10 +334,10 @@ Go benefits from low CGo overhead and direct in-process FFI via dlopen:
 
 | Transport | Latency (Linux x86-64) |
 |-----------|----------------------|
-| Binary | 862 ns |
-| JSON | 5.68 us |
+| Binary | 729 ns |
+| JSON | 3.25 μs |
 
-Binary transport is roughly **6.6x faster** than JSON.
+Binary transport is roughly **4.5x faster** than JSON. See [Benchmark Results](../BENCHMARK_RESULTS.md) for other platforms and for concurrent calls.
 
 For performance-critical applications, consider:
 - Using binary transport (`CallRaw`) for hot paths
