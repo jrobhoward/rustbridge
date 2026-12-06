@@ -332,6 +332,23 @@ If `on_stop()` doesn't complete within the timeout:
 
 **Make sure your cleanup logic completes quickly.**
 
+### Closing a Plugin from Its Own Callbacks
+
+Log callbacks can run on the plugin's own worker threads. A plugin cannot be shut down from one
+of them: stopping its runtime waits for those threads, and the host would then unload the library
+under the thread that is still running the callback. `plugin_shutdown` refuses on such a thread
+and returns false, and the plugin keeps running. Every host package then leaves the library
+loaded, refuses further calls, and reports it: Java/Kotlin and C# log a warning, Go's `Close`
+returns an error, the Rust consumer's `shutdown` returns an error, and Python's `shutdown` returns
+`False`. The plugin and its library stay in memory until the process exits.
+
+Closing from a log callback that runs on the thread making a call (JSON handlers run on the
+calling thread) does shut the plugin down. Java/Kotlin, C# and Go then wait up to 5 seconds for
+calls in progress, which include the one making that callback, so they leave the library loaded
+and log a warning.
+
+To close a plugin in response to a log message, signal another thread to do it instead.
+
 ## Plugin Unloading and Reloading
 
 > **Advanced topic.** Most applications should load a plugin once and keep it running for the lifetime of the process. If you need a different plugin version, restarting the process is the simplest and safest approach.

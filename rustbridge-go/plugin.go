@@ -113,13 +113,21 @@ func (p *Plugin) HasBinaryTransport() bool {
 // finish, and Close waits for them to return before it unloads the library,
 // for up to 5 seconds. After that, for example when Close is called from a
 // log handler during a call, it leaves the library loaded and logs a warning.
+// If the plugin does not stop, for example when Close is called from a log
+// handler on one of the plugin's own threads, Close returns an error and
+// leaves the library loaded.
 // Close implements io.Closer.
 func (p *Plugin) Close() error {
 	if !p.calls.close() {
 		return nil
 	}
 
-	ffiShutdown(p.lib.fnShutdown, p.handle)
+	if !ffiShutdown(p.lib.fnShutdown, p.handle) {
+		// The plugin may still be running code in the library, for example when
+		// Close was called from a log handler on one of its threads, which the
+		// plugin refuses
+		return errors.New("plugin shutdown returned false; leaving the plugin's library loaded")
+	}
 
 	// Calls in progress may still be running library code: unload it only once they have returned
 	if !p.calls.awaitIdle(closeTimeout) {

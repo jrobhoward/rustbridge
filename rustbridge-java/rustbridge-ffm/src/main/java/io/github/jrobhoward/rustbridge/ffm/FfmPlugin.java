@@ -268,13 +268,17 @@ public class FfmPlugin implements Plugin {
             return;
         }
 
+        boolean stopped = false;
         try {
-            boolean success = (boolean) bindings.pluginShutdown().invokeExact(handle);
-            if (!success) {
-                log.warn("Plugin shutdown returned false");
-            }
+            stopped = (boolean) bindings.pluginShutdown().invokeExact(handle);
         } catch (Throwable t) {
             log.warn("Exception during plugin shutdown: {}", t.getMessage());
+        }
+        if (!stopped) {
+            // The plugin may still be running code in the library, for example when this was
+            // called from a log callback on one of its threads, which the plugin refuses
+            log.warn("Plugin shutdown returned false; leaving the plugin's library loaded");
+            return;
         }
 
         // Calls in progress may still be running library code: unload it only once they have returned

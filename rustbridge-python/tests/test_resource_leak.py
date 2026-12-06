@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from rustbridge import LifecycleState, NativePluginLoader, PluginException
+from rustbridge import LifecycleState, NativePluginLoader, PluginConfig, PluginException
 from rustbridge.native import native_plugin
 
 
@@ -85,6 +85,34 @@ class TestResourceLeak:
 
         plugin.close()
 
+        assert unloads == []
+
+    def test_library___closed_from_log_callback_on_plugin_thread___stays_loaded(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The plugin refuses to stop on its own thread, and may still be running code."""
+        monkeypatch.setattr(native_plugin, "_UNLOADS_LIBRARY", True)
+        stopped: list[bool] = []
+        closed = threading.Event()
+        holder: list[native_plugin.NativePlugin] = []
+
+        def on_log(level: object, target: str, message: str) -> None:
+            if "Logged later from a worker thread" in message and not closed.is_set():
+                stopped.append(holder[0].shutdown())
+                closed.set()
+
+        plugin = NativePluginLoader.load_with_config(
+            str(hello_plugin_path), PluginConfig.defaults(), log_callback=on_log
+        )
+        holder.append(plugin)
+        unloads: list[None] = []
+        unload = plugin._library.unload
+        plugin._library.unload = lambda: (unloads.append(None), unload())
+
+        plugin.call("test.log_later", '{"duration_ms": 20}')
+
+        assert closed.wait(10), "the log callback did not run"
+        assert stopped == [False]
         assert unloads == []
 
     def test_sequential_load_close___cycles_dont_leak_resources(

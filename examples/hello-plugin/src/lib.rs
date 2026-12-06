@@ -408,6 +408,15 @@ impl Plugin for HelloPlugin {
                 let resp = self.handle_sleep(req).await?;
                 Ok(serde_json::to_vec(&resp)?)
             }
+            "test.log_later" => {
+                let req: SleepRequest = serde_json::from_slice(payload)?;
+                // Logs on a worker thread after the call has returned, for host tests
+                tokio::spawn(async move {
+                    tokio::time::sleep(tokio::time::Duration::from_millis(req.duration_ms)).await;
+                    tracing::info!("Logged later from a worker thread");
+                });
+                Ok(b"{}".to_vec())
+            }
             // Benchmark handlers
             "bench.small" => {
                 let req: SmallRequest = serde_json::from_slice(payload)?;
@@ -445,6 +454,7 @@ impl Plugin for HelloPlugin {
             "user.create",
             "math.add",
             "test.sleep",
+            "test.log_later",
             "bench.small",
             "bench.medium",
             "bench.large",

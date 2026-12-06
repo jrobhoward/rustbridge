@@ -335,6 +335,18 @@ pub unsafe extern "C" fn plugin_shutdown(handle: FfiPluginHandle) -> bool {
 fn plugin_shutdown_impl(handle: FfiPluginHandle) -> bool {
     let id = handle as u64;
 
+    // For example a host's log callback, called on a worker, that closes the
+    // plugin. Stopping a runtime from one of its own threads fails partway, and
+    // the host would then unload the library under this thread. Refuse instead,
+    // leaving the plugin running: hosts keep the library loaded when this
+    // returns false.
+    if rustbridge_runtime::on_runtime_thread() {
+        tracing::error!(
+            "plugin_shutdown was called on one of a plugin's own threads; the plugin keeps running"
+        );
+        return false;
+    }
+
     // Remove from manager
     let plugin_handle = match PluginHandleManager::global().remove(id) {
         Some(h) => h,

@@ -222,3 +222,35 @@ func TestClose___DuringCallsOnOtherGoroutines___CallsSucceedOrReportClosed(t *te
 		t.Errorf("Close waited for its timeout: %v", closeTook)
 	}
 }
+
+func TestClose___FromLogHandlerOnPluginThread___LeavesLibraryLoaded(t *testing.T) {
+	var plugin atomic.Pointer[Plugin]
+	closeErr := make(chan error, 1)
+	var once sync.Once
+	handler := func(level LogLevel, target, message string) {
+		if strings.Contains(message, "Logged later from a worker thread") {
+			once.Do(func() { closeErr <- plugin.Load().Close() })
+		}
+	}
+	plugin.Store(loadWithoutCleanup(t, WithLogHandler(handler)))
+
+	if _, err := plugin.Load().Call("test.log_later", `{"duration_ms": 20}`); err != nil {
+		t.Fatalf("call failed: %v", err)
+	}
+	var err error
+	select {
+	case err = <-closeErr:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the log handler did not run")
+	}
+
+	if err == nil {
+		t.Fatal("Close on a plugin thread returned nil")
+	}
+	if plugin.Load().lib.handle == nil {
+		t.Fatal("library unloaded under the plugin's own thread")
+	}
+	if _, err := plugin.Load().Call("echo", `{"message": "after"}`); err == nil {
+		t.Fatal("call succeeded after Close")
+	}
+}

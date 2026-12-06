@@ -13,21 +13,26 @@ use rustbridge_transport::ResponseStatus;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use std::ffi::CString;
+use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A loaded native plugin that can be called via FFI.
 ///
 /// The plugin is automatically shut down when dropped.
 pub struct NativePlugin {
-    /// The loaded shared library (must be kept alive).
-    #[allow(dead_code)]
-    library: Library,
+    /// The loaded shared library (must be kept alive). Unloaded on drop only
+    /// if the plugin stopped.
+    library: ManuallyDrop<Library>,
 
     /// Handle to the initialized plugin.
     handle: FfiPluginHandle,
 
     /// Whether the plugin has been shut down.
     shutdown: AtomicBool,
+
+    /// Whether `plugin_shutdown` returned false: the plugin may still be
+    /// running code in the library, so it is not unloaded.
+    keep_loaded: AtomicBool,
 
     // Cached function pointers
     call_fn: PluginCallFn,
@@ -40,7 +45,7 @@ pub struct NativePlugin {
     rb_response_free_fn: Option<RbResponseFreeFn>,
 
     /// The log callback, kept until the plugin has shut down.
-    _log_slot: Option<LogSlot>,
+    log_slot: ManuallyDrop<Option<LogSlot>>,
 }
 
 impl std::fmt::Debug for NativePlugin {
@@ -76,9 +81,10 @@ impl NativePlugin {
         log_slot: Option<LogSlot>,
     ) -> Self {
         Self {
-            library,
+            library: ManuallyDrop::new(library),
             handle,
             shutdown: AtomicBool::new(false),
+            keep_loaded: AtomicBool::new(false),
             call_fn,
             call_raw_fn,
             shutdown_fn,
@@ -87,7 +93,7 @@ impl NativePlugin {
             set_log_level_fn,
             free_buffer_fn,
             rb_response_free_fn,
-            _log_slot: log_slot,
+            log_slot: ManuallyDrop::new(log_slot),
         }
     }
 
@@ -285,6 +291,9 @@ impl NativePlugin {
         if success {
             Ok(())
         } else {
+            // For example when called from a log callback on one of the plugin's
+            // threads, which the plugin refuses: it keeps running
+            self.keep_loaded.store(true, Ordering::SeqCst);
             Err(ConsumerError::InitFailed(
                 "plugin shutdown returned false".to_string(),
             ))
@@ -342,6 +351,15 @@ impl Drop for NativePlugin {
     fn drop(&mut self) {
         // Ignore errors on drop
         let _ = self.shutdown();
+        // A plugin that did not stop may still be running code in the library,
+        // and logging through the callback: leave both in place
+        if !*self.keep_loaded.get_mut() {
+            // SAFETY: each is dropped once, here, and not used afterwards
+            unsafe {
+                ManuallyDrop::drop(&mut self.log_slot);
+                ManuallyDrop::drop(&mut self.library);
+            }
+        }
     }
 }
 

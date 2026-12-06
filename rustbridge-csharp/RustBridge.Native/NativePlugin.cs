@@ -300,17 +300,21 @@ public sealed class NativePlugin : IPlugin
         // Only the first Dispose goes on, even when several threads call it at once
         if (!_calls.Close()) return;
 
+        var stopped = false;
         try
         {
-            var success = _library.PluginShutdown(_handle);
-            if (!success)
-            {
-                Console.Error.WriteLine("Warning: Plugin shutdown returned false");
-            }
+            stopped = _library.PluginShutdown(_handle);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Warning: Exception during plugin shutdown: {ex.Message}");
+        }
+        if (!stopped)
+        {
+            // The plugin may still be running code in the library, for example when this was
+            // called from a log callback on one of its threads, which the plugin refuses
+            Console.Error.WriteLine("Warning: Plugin shutdown returned false; leaving the plugin's library loaded");
+            return;
         }
 
         // Calls in progress may still be running library code, which may call the log

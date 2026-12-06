@@ -19,3 +19,10 @@ mod shutdown;
 pub use bridge::AsyncBridge;
 pub use runtime::{AsyncRuntime, RuntimeConfig};
 pub use shutdown::{ShutdownHandle, ShutdownSignal};
+
+/// Whether the current thread is one of a plugin runtime's own threads (a
+/// worker or blocking thread), in this copy of the library
+#[doc(hidden)]
+pub fn on_runtime_thread() -> bool {
+    caller::on_runtime_thread()
+}

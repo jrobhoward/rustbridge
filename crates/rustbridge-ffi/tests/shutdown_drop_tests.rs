@@ -1,5 +1,5 @@
 //! When and where `plugin_shutdown` drops the instance, while calls on other
-//! instances are in progress
+//! instances are in progress, and where it refuses to run
 //!
 //! The tests share the process's handle registry, where a call on any
 //! instance delays freeing a removed one, so they run one at a time.
@@ -9,7 +9,7 @@
 
 use async_trait::async_trait;
 use rustbridge_core::{Plugin, PluginContext, PluginResult};
-use rustbridge_ffi::{plugin_call, plugin_init, plugin_shutdown};
+use rustbridge_ffi::{plugin_call, plugin_get_state, plugin_init, plugin_shutdown};
 use std::ffi::{CString, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -54,6 +54,14 @@ impl Plugin for TestPlugin {
                 let target = self.target.load(Ordering::SeqCst);
                 assert!(unsafe { plugin_shutdown(target as *mut c_void) });
             }
+            "shutdown_on_worker" => {
+                let target = self.target.load(Ordering::SeqCst);
+                let stopped =
+                    tokio::spawn(async move { unsafe { plugin_shutdown(target as *mut c_void) } })
+                        .await
+                        .unwrap();
+                return Ok(stopped.to_string().into_bytes());
+            }
             _ => tokio::time::sleep(Duration::from_millis(300)).await,
         }
         Ok(payload.to_vec())
@@ -88,7 +96,7 @@ fn init() -> Instance {
     }
 }
 
-fn call(handle: usize, type_tag: &str) {
+fn call(handle: usize, type_tag: &str) -> serde_json::Value {
     let tag = CString::new(type_tag).unwrap();
     let body = b"{}";
     let mut buffer = unsafe {
@@ -100,7 +108,9 @@ fn call(handle: usize, type_tag: &str) {
         )
     };
     assert!(!buffer.is_error(), "call failed");
+    let envelope: serde_json::Value = serde_json::from_slice(unsafe { buffer.as_slice() }).unwrap();
     unsafe { buffer.free() };
+    envelope["payload"].clone()
 }
 
 #[test]
@@ -146,5 +156,25 @@ fn plugin_shutdown___from_inside_a_call___returns_without_waiting_for_that_call(
         "waited {elapsed:?}, as long as the shutdown timeout"
     );
     assert!(stopping.dropped.done.load(Ordering::SeqCst));
+    assert!(unsafe { plugin_shutdown(outer.handle as *mut c_void) });
+}
+
+#[test]
+fn plugin_shutdown___on_a_plugin_runtime_thread___refuses_and_leaves_plugin_running() {
+    let _serial = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let outer = init();
+    let target = init();
+    outer.target.store(target.handle, Ordering::SeqCst);
+
+    let stopped = call(outer.handle, "shutdown_on_worker");
+
+    assert_eq!(stopped, serde_json::Value::Bool(false));
+    assert_eq!(
+        unsafe { plugin_get_state(target.handle as *mut c_void) },
+        2,
+        "not Active"
+    );
+    assert!(!target.dropped.done.load(Ordering::SeqCst));
+    assert!(unsafe { plugin_shutdown(target.handle as *mut c_void) });
     assert!(unsafe { plugin_shutdown(outer.handle as *mut c_void) });
 }
