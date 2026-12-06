@@ -70,7 +70,18 @@ val isolatedTest by tasks.registering(Test::class) {
 
 tasks.test {
     exclude("**/FfmPluginCloseFromCallbackTest.class")
+    useJUnitPlatform { excludeTags("benchmark") }
     finalizedBy(isolatedTest)
+}
+
+// Benchmarks compare timings, which are too noisy on shared CI runners to assert on, so they
+// run only when asked for. Not part of check.
+val benchmarkTest by tasks.registering(Test::class) {
+    description = "Runs the tests tagged benchmark."
+    group = "verification"
+    testClassesDirs = tasks.test.get().testClassesDirs
+    classpath = tasks.test.get().classpath
+    useJUnitPlatform { includeTags("benchmark") }
 }
 
 // The tests above run the Java 21 classes. Run the same tests on Java 25 against the packaged
@@ -89,6 +100,7 @@ val testJava25 by tasks.registering(Test::class) {
     group = "verification"
     testClassesDirs = files(compileTestJava25)
     exclude("**/FfmPluginCloseFromCallbackTest.class")
+    useJUnitPlatform { excludeTags("benchmark") }
     classpath = files(compileTestJava25, tasks.jar) +
         (sourceSets.test.get().runtimeClasspath - sourceSets.main.get().output - sourceSets.test.get().output)
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(java25) })

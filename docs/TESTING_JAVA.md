@@ -382,7 +382,7 @@ public void plugin___fullLifecycle___startCallStopSucceeds() throws Exception {
 ```java
 @Test                          // Mark a test method
 @DisplayName("Custom name")    // Provide a readable test name
-@Tag("performance")            // Tag for test categorization
+@Tag("benchmark")              // Tag for test categorization (benchmark: run only by benchmarkTest)
 @Disabled                      // Disable a test temporarily
 @Timeout(5, TimeUnit.SECONDS)  // Set test timeout
 ```
@@ -417,6 +417,10 @@ cd rustbridge-java
 
 # Run with output
 ./gradlew test --info
+
+# Run the timing benchmarks (tagged "benchmark", left out of test and check because
+# timings on shared CI runners are too noisy to assert on)
+./gradlew :rustbridge-ffm:benchmarkTest -i
 
 # Run with coverage
 ./gradlew test jacocoTestReport
