@@ -10,6 +10,11 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## 2026-12-14 — Rust 3.0.0
+
+**Published:** Rust crates 3.0.0 (crates.io), rustbridge-cli 3.0.0, Java/Kotlin 2.0.0 (Maven Central),
+C# 2.0.0 (NuGet), Python 2.0.0 (PyPI), Go rustbridge-go/v0.11.0. Erlang 2.0.0 (not published)
+
 Rust 3.0.0; 2.0.0 of the Java/Kotlin, C# and Python packages and the Erlang
 application; and the Go module, under a new path. The C ABI and the `.rbp`
 bundle format are unchanged, so plugins and the applications that load them
