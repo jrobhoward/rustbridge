@@ -119,7 +119,7 @@ flowchart BT
 | **rustbridge-logging** | Log forwarding | `init_logging`, `LogCallbackManager` |
 | **rustbridge-ffi** | C ABI exports | `FfiBuffer`, `PluginHandle`, `RbString`, `RbBytes`, FFI functions |
 | **rustbridge-macros** | Code generation | `#[derive(Message)]`, `rustbridge_entry!` |
-| **rustbridge-cli** | Build tooling | `new`, `bundle create/inspect/extract`, `keygen`, `generate-header` |
+| **rustbridge-cli** | Build tooling | `new`, `pack`, `promote`, `bundle create/combine/slim/list/extract`, `keygen`, `generate-header` |
 | **rustbridge-bundle** | Bundle handling | `BundleBuilder`, `BundleLoader`, `Manifest`, minisign verification |
 | **rustbridge-consumer** | Rust consumer | `NativePluginLoader`, `NativePlugin`, bundle loading for Rust hosts |
 | **rustbridge** | Facade crate | Re-exports common types for plugin authors |
@@ -941,10 +941,10 @@ rustbridge_entry!(MyPlugin::create);
 rustbridge new my-plugin
 
 # Generate C headers from Rust types
-rustbridge generate-header --input src/messages.rs --output include/messages.h
+rustbridge generate-header --source src/messages.rs --output include/messages.h
 
-# Generate minisign key pair
-rustbridge keygen --output keys/
+# Generate minisign key pair (the public key is written beside it, as signing.pub)
+rustbridge keygen --output keys/signing.key
 
 # Create bundle (single-platform, auto-detected)
 rustbridge pack
@@ -955,11 +955,11 @@ rustbridge bundle create \
     --version 1.0.0 \
     --lib linux-x86_64:target/release/libmyplugin.so \
     --lib darwin-aarch64:target/release/libmyplugin.dylib \
-    --signing-key keys/minisign.key \
+    --sign-key keys/signing.key \
     --output dist/my-plugin-1.0.0.rbp
 
-# Inspect bundle
-rustbridge bundle inspect my-plugin-1.0.0.rbp
+# List a bundle's contents
+rustbridge bundle list my-plugin-1.0.0.rbp
 
 # Extract library for current platform
 rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/

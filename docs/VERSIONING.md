@@ -25,7 +25,7 @@ Independent versioning avoids publishing empty releases (e.g., bumping Java to 1
 
 ### Rust Crates (lock-step)
 
-All 12 Rust workspace crates share a single version declared in the root `Cargo.toml`:
+The 10 published Rust crates share a single version declared in the root `Cargo.toml` (the workspace's two example plugins are not published):
 
 ```toml
 [workspace.package]
@@ -135,6 +135,8 @@ The project maintains a single [CHANGELOG.md](../CHANGELOG.md) for all ecosystem
 ## Release Process
 
 Before publishing anything, run `./scripts/tutorial-env.sh`. It checks that a new project works in each language with the packages about to be released.
+
+Publish the host packages before the Rust crates. The CLI templates in `rustbridge-cli` pin the latest published host versions (see [CLI Template Versions](#cli-template-versions)), so those versions must exist when the CLI is published.
 
 ### Rust Crates
 

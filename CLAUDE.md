@@ -73,7 +73,7 @@ Each language ecosystem is versioned independently. There is no lock-step versio
 
 | Ecosystem | Registry | Version source |
 |-----------|----------|----------------|
-| Rust (12 crates) | crates.io | `Cargo.toml` workspace version (all crates share one version) |
+| Rust (10 crates) | crates.io | `Cargo.toml` workspace version (all crates share one version) |
 | Java/Kotlin | Maven Central | `rustbridge-java/build.gradle.kts` `allprojects { version }` |
 | C# | NuGet | `RustBridge.Core.csproj` and `RustBridge.Native.csproj` `<Version>` |
 | Python | PyPI | `rustbridge-python/pyproject.toml` `version` |
@@ -81,7 +81,7 @@ Each language ecosystem is versioned independently. There is no lock-step versio
 | Go | Go modules | Git tags (no version in `go.mod`) |
 
 **Key rules:**
-- All 12 Rust workspace crates are always versioned in lock-step via `[workspace.package] version` in the root `Cargo.toml`.
+- All 10 published Rust crates are always versioned in lock-step via `[workspace.package] version` in the root `Cargo.toml`. The workspace's two example plugins are not published.
 - Bump only the ecosystems that actually changed. Don't publish empty releases.
 - When updating CLI templates (`crates/rustbridge-cli/templates/`), use the latest published version for each ecosystem's package references.
 - CHANGELOG entries use ecosystem prefixes (`**C#**:`, `**Python**:`, `**Rust**:`, etc.) and release headers list which packages were published.
@@ -90,7 +90,7 @@ See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full policy.
 
 ## API Stability (avoiding major version bumps)
 
-A major version is expensive here: it ripples through docs, tutorials, CLI templates and up to six registries. Rust 2.0.0 was forced by a dependency (`zip`) whose error type had leaked into the public API. Treat every change as "could this force a major later?" and prefer the design that cannot.
+A major version is expensive here: it ripples through docs, tutorials, CLI templates and up to five registries. Rust 2.0.0 was forced by a dependency (`zip`) whose error type had leaked into the public API. Treat every change as "could this force a major later?" and prefer the design that cannot.
 
 **Rules for public Rust API:**
 - **No third-party types in public signatures.** Wrap foreign errors in an opaque type and expose the original only through `std::error::Error::source` (see `ArchiveError` in `rustbridge-bundle`, `LibraryLoadError` in `rustbridge-consumer`). No public `impl From<ForeignError>`.
@@ -290,7 +290,7 @@ Things that have misled before:
 - `cargo outdated --root-deps-only` reported "all up to date" while new majors of `sha2` and `parking_lot` existed. Use `cargo info`.
 - Some cargo commands rewrite `Cargo.lock`. Run `git status` afterwards and restore it if the change was not intended.
 - To trial extra lints, pass them all in one run with `--message-format=json` and a fresh `CARGO_TARGET_DIR`, and count by lint code. Don't combine with `-A warnings` (it silences everything) and don't trust a cached run.
-- Clippy and `cargo deny` do not catch allocation-layout or aliasing bugs in FFI code. Use Miri (`rustup +nightly component add miri`) on the `rustbridge-ffi` buffer/binary-type tests, or an allocator-probe test.
+- Clippy and `cargo deny` do not catch allocation-layout, aliasing or memory-ordering bugs in FFI code. CI runs Miri (`rustup +nightly component add miri`) on the `rustbridge-ffi` buffer, binary-type, registry and limiter tests, and loom on the registry and limiter. Before a release, also run the TLA+ models, the long soak test and ThreadSanitizer ([docs/TESTING.md](./docs/TESTING.md#checks-before-a-release)).
 
 ### 2. Host-language dependencies
 
@@ -356,9 +356,9 @@ Check the `minisign` and `minisign-verify` crates for new releases and read the 
 Dated facts, to be re-verified rather than trusted:
 - Out of support: .NET 8 (since 2026-11-10), Python 3.10 (since 2026-10). Supported Go: 1.26, 1.27. Supported OTP: 27, 28, 29 (27 drops when OTP 30 ships, expected mid-2027). Java 21 still vendor-supported; current LTS is 25.
 - GitHub's Intel macOS runners are being wound down (macOS 15 image retires Fall 2027); `darwin-x86_64` has no CI coverage.
-- `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `dashmap` 7 was a release candidate; `async-trait` was still required for `dyn` async traits.
+- `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `async-trait` was still required for `dyn` async traits.
 - Jackson 3.1 is an LTS line, supported until at least February 2028.
-- `parking_lot` 0.13 needs Rust 1.95, and was left for when `dashmap` 7 is out.
+- `parking_lot` 0.13 needs Rust 1.95, above the MSRV.
 - Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04; not yet in the spec or the Rust crates.
 
 ## Documentation

@@ -134,7 +134,7 @@ The per-thread lines are 64 slots, each 128 bytes. A thread takes the next slot 
 - A replaced table, which may hold the last reference to a removed handle, is freed once every reader counter has been idle since it was replaced. `remove` frees it at once when no call is in progress. Otherwise the last call that could still be reading it frees it, outside the lock. Each counter records the newest table generation it has been idle after, so a busy counter is not missed between samples.
 - The public API is unchanged: `get`, `remove` and `register` keep their signatures, and `get` still returns an `Arc`.
 
-One difference from before: a removed handle used to be freed when the last call on *that* handle finished. Now the registry keeps it until every counter has been idle, so a call on another plugin instance in the same process also holds it. Freeing the handle joins the runtime's threads and runs the plugin's `Drop`. At first that happened in whichever call freed the table, after `plugin_shutdown` had returned, perhaps on a thread calling a different instance. Now `plugin_shutdown` waits for those calls to end, up to `shutdown_timeout_ms`, and frees the handle itself. It does not wait on a thread that is inside a call (a thread-local count of lookups tells it), because it would be waiting for itself. When it does not wait, or the wait times out, the handle is freed when the last of those calls ends, as before. `tests/shutdown_drop_tests.rs` checks both cases.
+One difference from before: a removed handle used to be freed when the last call on *that* handle finished. Now the registry keeps it until every counter has been idle, so a call on another instance of the same library (one loaded copy of it: each library has its own registry) also holds it. Freeing the handle joins the runtime's threads and runs the plugin's `Drop`. At first that happened in whichever call freed the table, after `plugin_shutdown` had returned, perhaps on a thread calling a different instance. Now `plugin_shutdown` waits for those calls to end, up to `shutdown_timeout_ms`, and frees the handle itself. It does not wait on a thread that is inside a call (a thread-local count of lookups tells it), because it would be waiting for itself. When it does not wait, or the wait times out, the handle is freed when the last of those calls ends, as before. `tests/shutdown_drop_tests.rs` checks both cases.
 
 ### Limiter (`rustbridge-ffi/src/limiter.rs`)
 
@@ -184,8 +184,8 @@ One difference from before: a removed handle used to be freed when the last call
 
 ## Why this design
 
-- **Behaviour stays the same.** Handlers keep the full Tokio context. Shutdown, stale handles, the limit and calls from runtime threads behave as before, apart from the small differences noted above. The public API and the C ABI are unchanged.
-- **Each piece is small and self-contained.** One pattern, per-thread slots plus read-only tables, is used three times. No new dependency, and `dashmap` and the plugin's direct use of `tokio::sync` are gone.
+- **Behaviour stays the same where hosts can see it.** Handlers keep the full Tokio context. Stale handles and the limit behave as before. The differences are noted above: calls from the plugin's own threads now work instead of panicking, a handler may call `Handle::block_on`, and `plugin_shutdown` waits for calls in progress. The public API and the C ABI are unchanged.
+- **Each piece is small and self-contained.** One pattern, per-thread slots plus read-only tables, is used three times. No new dependency, `dashmap` is gone, and `rustbridge-ffi` no longer uses Tokio directly (`rustbridge-runtime` still uses `tokio::sync::broadcast` for its shutdown signal).
 - **The rest of the cost is inside Tokio.** At 16 threads, about 43% of a JSON call is `Handle::enter` cloning and dropping the scheduler's `Arc`. Removing it needs one of the hacks above or a change in Tokio. With no context enter at all, hello-plugin reached 17.1M, against 11.7M now. For a handler doing real work, the difference is a fraction of a microsecond per call.
 
 ## Verification
@@ -257,6 +257,7 @@ Windows hosts unload the plugin's library when it is closed, so on Windows a res
 
 - **`Handle::enter`** clones a shared `Arc` on every JSON call (see above).
 - **More than 64 calling threads** share slots, and with them cache lines. Throughput then degrades gradually; nothing breaks.
+- **A removed plugin is freed once every reader shard has been idle.** With more than 64 calling threads that never pause, on instances of one library, a shard may never go idle: `plugin_shutdown` then waits its full `shutdown_timeout_ms` before it returns, and the plugin is freed only when the load eases. It needs several instances of one library and a sustained load, so it is rare.
 - **`PluginHandle` is not padded.** Its memory can share a cache line with a heap neighbour written on every call. Padding it means adding `repr(align)` to a public type.
 - **Binary calls ignore `max_concurrent_ops`.** This was already so before.
 - **Python was not measured with calls on several threads.** Its test suites pass. Erlang's benchmarks gave the same figures before and after these changes ([Benchmark Results](./BENCHMARK_RESULTS.md#erlangotp-27)).

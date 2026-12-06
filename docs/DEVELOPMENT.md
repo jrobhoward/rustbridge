@@ -165,7 +165,7 @@ rustbridge-consumer = { path = "/path/to/rustbridge/crates/rustbridge-consumer" 
 rustbridge --version
 ```
 
-You should see version output (e.g., `rustbridge 1.0.0`).
+You should see version output (e.g., `rustbridge 3.0.0`).
 
 ## What's Next?
 

@@ -11,7 +11,7 @@ on:
   # `security`, because both halves rot without a commit: an advisory can be
   # published against an unchanged dependency, and the runner toolchains
   # (Rust stable, JDK, .NET, Python, Go, OTP) move underneath us between
-  # releases. rustbridge ships to six registries, so "nobody pushed this month"
+  # releases. rustbridge ships to five registries, so "nobody pushed this month"
   # must not mean "nobody checked this month".
   #
   # A failure here is a notification, not a gate — GitHub emails the workflow's

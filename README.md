@@ -103,7 +103,7 @@ An `.rbp` bundle may also include:
 
 | Feature            | Description                                                    |
 |--------------------|----------------------------------------------------------------|
-| **Multi-platform** | Linux, macOS, Windows (x64 + ARM64) may be bundled in one file |
+| **Multi-platform** | Linux, macOS, Windows (x64 + ARM64) and FreeBSD (x64) may be bundled in one file |
 | **Code signing**   | Minisign signatures for authenticity verification              |
 | **SBOM**           | CycloneDX and SPDX for supply chain transparency               |
 | **Variants**       | Release + debug builds, custom feature flags                   |
@@ -179,7 +179,7 @@ first plugin and call it from Java
 | Language | Version   | Guide                                                                                                               |
 |----------|-----------|---------------------------------------------------------------------------------------------------------------------|
 | Java     | 21+       | [docs/using-plugins/JAVA_FFM.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/JAVA_FFM.md) |
-| Kotlin   | 2.0+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
+| Kotlin   | 2.3+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
 | C#       | .NET 8.0+ | [docs/using-plugins/CSHARP.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/CSHARP.md)     |
 | Python   | 3.11+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
 | Rust     | 1.93.1+   | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
