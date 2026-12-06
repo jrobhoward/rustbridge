@@ -2,6 +2,7 @@ package rustbridge
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -186,6 +187,26 @@ func TestSetLogLevel___ChangesLevel___NoError(t *testing.T) {
 	plugin.SetLogLevel(LogLevelDebug)
 	plugin.SetLogLevel(LogLevelError)
 	plugin.SetLogLevel(LogLevelInfo)
+}
+
+func TestCall___HandlerPanics___ReturnsInternalErrorAndPluginFailed(t *testing.T) {
+	plugin := loadTestPlugin(t)
+
+	_, err := plugin.Call("test.panic", "{}")
+
+	var pluginErr *PluginError
+	if !errors.As(err, &pluginErr) {
+		t.Fatalf("expected a PluginError, got %v", err)
+	}
+	if pluginErr.Code != ErrorCodeInternal {
+		t.Errorf("expected error code %d, got %d", ErrorCodeInternal, pluginErr.Code)
+	}
+	if state := plugin.State(); state != StateFailed {
+		t.Errorf("expected state Failed, got %v", state)
+	}
+	if _, err := plugin.Call("echo", `{"message": "after"}`); err == nil {
+		t.Error("call succeeded after the plugin failed")
+	}
 }
 
 func TestClose___AfterShutdown___StateIsStopped(t *testing.T) {

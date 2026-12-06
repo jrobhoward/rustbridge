@@ -1,8 +1,8 @@
 //! Shutting a plugin down from its own log callback, on one of its threads.
 //!
 //! In a file of its own: plugins loaded from the same library share one log
-//! callback, which shutting down any of them clears, so tests that shut plugins
-//! down on other threads would stop this test's callback. Requires
+//! callback, and the instance loaded last receives the messages, so plugins
+//! loaded by tests on other threads would take this test's messages. Requires
 //! `cargo build --release -p hello-plugin`.
 
 #![allow(non_snake_case)]
@@ -34,7 +34,7 @@ fn plugin_available() -> bool {
 
 #[test]
 #[ignore = "requires hello-plugin to be built"]
-fn NativePlugin___shutdown___from_log_callback_on_plugin_thread___is_refused_and_plugin_keeps_running()
+fn NativePlugin___shutdown___from_log_callback_on_plugin_thread___is_refused_and_later_shutdown_stops_plugin()
  {
     if !plugin_available() {
         eprintln!("Skipping test: hello-plugin not built");
@@ -43,9 +43,12 @@ fn NativePlugin___shutdown___from_log_callback_on_plugin_thread___is_refused_and
     let plugin_slot: Arc<std::sync::OnceLock<std::sync::Weak<rustbridge_consumer::NativePlugin>>> =
         Arc::default();
     let result: Arc<std::sync::Mutex<Option<bool>>> = Arc::default();
+    let messages: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let callback: rustbridge_consumer::LogCallbackFn = {
-        let (plugin_slot, result) = (plugin_slot.clone(), result.clone());
+        let (plugin_slot, result, messages) =
+            (plugin_slot.clone(), result.clone(), messages.clone());
         Arc::new(move |_level, _target, message| {
+            messages.lock().unwrap().push(message.to_string());
             if message.contains("Logged later from a worker thread")
                 && let Some(plugin) = plugin_slot.get().and_then(std::sync::Weak::upgrade)
             {
@@ -83,4 +86,27 @@ fn NativePlugin___shutdown___from_log_callback_on_plugin_thread___is_refused_and
         plugin.call("echo", r#"{"message": "after"}"#),
         Err(ConsumerError::NotActive(_))
     ));
+    assert!(
+        !messages
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.contains("HelloPlugin stopped"))
+    );
+
+    let retried = plugin.shutdown();
+
+    assert!(
+        retried.is_ok(),
+        "a shutdown from the test thread, after the refused one, failed"
+    );
+    assert!(
+        messages
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.contains("HelloPlugin stopped")),
+        "on_stop did not run"
+    );
+    assert!(plugin.shutdown().is_ok());
 }

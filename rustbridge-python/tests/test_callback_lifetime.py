@@ -264,6 +264,57 @@ def test_close_open_plugins___plugin_still_open___plugin_closed(
         plugin.call("echo", '{"message": "test"}')
 
 
+def test_state___shutdown_on_another_thread_during_query___returns_stopped(
+    hello_plugin_path: Path, skip_if_no_plugin: None
+) -> None:
+    plugin = NativePluginLoader.load(str(hello_plugin_path))
+    get_state = plugin._library.plugin_get_state
+
+    def shut_down_then_get_state(handle: Any) -> int:
+        closer = threading.Thread(target=plugin.shutdown)
+        closer.start()
+        closer.join(timeout=10)
+        return get_state(handle)
+
+    plugin._library.plugin_get_state = shut_down_then_get_state
+
+    state = plugin.state
+
+    assert state == LifecycleState.STOPPED
+
+
+def test_shutdown___refused_on_plugin_thread___later_shutdown_stops_plugin(
+    hello_plugin_path: Path, skip_if_no_plugin: None
+) -> None:
+    messages: list[str] = []
+    refused: list[bool] = []
+    holder: list[Any] = []
+
+    def on_log(level: LogLevel, target: str, message: str) -> None:
+        messages.append(message)
+        if "Logged later from a worker thread" in message and not refused:
+            refused.append(holder[0].shutdown())
+
+    plugin = NativePluginLoader.load_with_config(
+        str(hello_plugin_path), PluginConfig.defaults(), log_callback=on_log
+    )
+    holder.append(plugin)
+    plugin.call("test.log_later", '{"duration_ms": 10}')
+    deadline = time.monotonic() + 10
+    while not refused and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert refused == [False]
+    with pytest.raises(PluginException, match="closed"):
+        plugin.call("echo", '{"message": "test"}')
+
+    stopped = plugin.shutdown()
+
+    assert stopped is True
+    assert "HelloPlugin stopped" in messages
+    assert plugin not in native_plugin._refused_plugins
+    assert plugin.shutdown() is True
+
+
 def test_shutdown___from_several_threads_while_calls_run___unloads_once_after_last_call(
     hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

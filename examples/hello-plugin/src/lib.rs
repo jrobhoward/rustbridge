@@ -417,6 +417,11 @@ impl Plugin for HelloPlugin {
                 });
                 Ok(b"{}".to_vec())
             }
+            "test.panic" => {
+                // A handler that panics, so that hosts can test how a plugin panic is reported:
+                // the call fails with error 11 and the plugin is marked Failed
+                panic!("test.panic was called");
+            }
             // Benchmark handlers
             "bench.small" => {
                 let req: SmallRequest = serde_json::from_slice(payload)?;
@@ -455,6 +460,7 @@ impl Plugin for HelloPlugin {
             "math.add",
             "test.sleep",
             "test.log_later",
+            "test.panic",
             "bench.small",
             "bench.medium",
             "bench.large",

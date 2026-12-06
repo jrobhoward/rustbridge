@@ -387,6 +387,71 @@ fn NativePlugin___call___after_shutdown___returns_not_active_error() {
     assert!(matches!(err, ConsumerError::NotActive(_)));
 }
 
+#[test]
+#[ignore = "requires hello-plugin to be built"]
+fn NativePlugin___state___polled_while_another_thread_shuts_down___is_never_failed() {
+    if !plugin_available() {
+        return;
+    }
+    let plugin = NativePluginLoader::load(hello_plugin_path()).unwrap();
+    let start = std::sync::Barrier::new(5);
+
+    let states: Vec<LifecycleState> = std::thread::scope(|scope| {
+        let pollers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    let mut seen = Vec::new();
+                    loop {
+                        let state = plugin.state();
+                        seen.push(state);
+                        if state != LifecycleState::Active {
+                            return seen;
+                        }
+                    }
+                })
+            })
+            .collect();
+        start.wait();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        plugin.shutdown().unwrap();
+        pollers
+            .into_iter()
+            .flat_map(|poller| poller.join().unwrap())
+            .collect()
+    });
+
+    assert!(
+        states
+            .iter()
+            .all(|state| matches!(state, LifecycleState::Active | LifecycleState::Stopped)),
+        "unexpected states: {:?}",
+        states
+            .iter()
+            .filter(|state| !matches!(state, LifecycleState::Active | LifecycleState::Stopped))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+#[ignore = "requires hello-plugin to be built"]
+fn NativePlugin___call___handler_panics___fails_and_plugin_is_failed() {
+    if !plugin_available() {
+        return;
+    }
+    let plugin = NativePluginLoader::load(hello_plugin_path()).unwrap();
+
+    let result = plugin.call("test.panic", "{}");
+
+    assert!(matches!(
+        result,
+        Err(ConsumerError::NotActive(LifecycleState::Failed))
+    ));
+    assert_eq!(plugin.state(), LifecycleState::Failed);
+    assert!(plugin.call("echo", r#"{"message": "after"}"#).is_err());
+    plugin.shutdown().unwrap();
+}
+
 // ============================================================================
 // Log Level Tests
 // ============================================================================

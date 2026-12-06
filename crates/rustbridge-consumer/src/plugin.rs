@@ -14,7 +14,23 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
 use std::ffi::CString;
 use std::mem::ManuallyDrop;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+/// Where [`NativePlugin::shutdown`] has got to, in `NativePlugin::close_state`
+mod close_state {
+    /// Not shut down
+    pub(super) const OPEN: u8 = 0;
+    /// A shutdown is running
+    pub(super) const CLOSING: u8 = 1;
+    /// The plugin refused to stop, and nothing was torn down: a later
+    /// shutdown, from a thread that is not the plugin's, tries again
+    pub(super) const REFUSED: u8 = 2;
+    /// The plugin stopped
+    pub(super) const STOPPED: u8 = 3;
+    /// `plugin_shutdown` returned false after removing the plugin, which may
+    /// still be running code in the library
+    pub(super) const ABANDONED: u8 = 4;
+}
 
 /// A loaded native plugin that can be called via FFI.
 ///
@@ -27,12 +43,12 @@ pub struct NativePlugin {
     /// Handle to the initialized plugin.
     handle: FfiPluginHandle,
 
-    /// Whether the plugin has been shut down.
+    /// Whether shutdown has begun: calls are refused from then on.
     shutdown: AtomicBool,
 
-    /// Whether `plugin_shutdown` returned false: the plugin may still be
-    /// running code in the library, so it is not unloaded.
-    keep_loaded: AtomicBool,
+    /// One of the [`close_state`] values. The library is unloaded on drop only
+    /// if the plugin stopped.
+    close_state: AtomicU8,
 
     // Cached function pointers
     call_fn: PluginCallFn,
@@ -84,7 +100,7 @@ impl NativePlugin {
             library: ManuallyDrop::new(library),
             handle,
             shutdown: AtomicBool::new(false),
-            keep_loaded: AtomicBool::new(false),
+            close_state: AtomicU8::new(close_state::OPEN),
             call_fn,
             call_raw_fn,
             shutdown_fn,
@@ -241,16 +257,21 @@ impl NativePlugin {
     }
 
     /// Get the current lifecycle state of the plugin.
+    ///
+    /// Once [`Self::shutdown`] has been called this is `Stopped`, as calls are
+    /// refused, even when the plugin refused to stop.
     pub fn state(&self) -> LifecycleState {
-        // After shutdown, the FFI handle is removed from the manager,
-        // so plugin_get_state would return 255 (unknown/Failed).
-        // Return Stopped directly since we know shutdown completed.
         if self.shutdown.load(Ordering::SeqCst) {
             return LifecycleState::Stopped;
         }
 
-        // SAFETY: handle is valid (not yet shut down)
+        // SAFETY: the library stays loaded while `self` is borrowed. Handles
+        // are never reused, so one that was shut down gives 255.
         let state_code = unsafe { (self.get_state_fn)(self.handle) };
+        if state_code == UNKNOWN_HANDLE && self.shutdown.load(Ordering::SeqCst) {
+            // A shutdown on another thread removed the handle during the query
+            return LifecycleState::Stopped;
+        }
         state_from_u8(state_code)
     }
 
@@ -274,30 +295,60 @@ impl NativePlugin {
     /// Shutdown the plugin gracefully.
     ///
     /// This is called automatically when the plugin is dropped, but can be
-    /// called explicitly to handle shutdown errors.
+    /// called explicitly to handle shutdown errors. Calls are refused from the
+    /// first shutdown on.
+    ///
+    /// A plugin refuses to stop when this is called on one of its own threads,
+    /// for example from a log callback on a worker: this then returns an error,
+    /// and the plugin keeps running. Calling it again from another thread, or
+    /// dropping the plugin there, tries again. Otherwise only the first call
+    /// does anything.
     pub fn shutdown(&self) -> ConsumerResult<()> {
-        // Only shutdown once
-        if self
-            .shutdown
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
+        self.shutdown.store(true, Ordering::SeqCst);
+
+        // One shutdown at a time; a refused one may be tried again
+        let claimed = [close_state::OPEN, close_state::REFUSED]
+            .into_iter()
+            .any(|from| {
+                self.close_state
+                    .compare_exchange(
+                        from,
+                        close_state::CLOSING,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    )
+                    .is_ok()
+            });
+        if !claimed {
             return Ok(());
         }
 
-        // SAFETY: handle is valid and we're only calling shutdown once
+        // SAFETY: the handle is valid until plugin_shutdown returns true, and
+        // this is the only shutdown in progress
         let success = unsafe { (self.shutdown_fn)(self.handle) };
 
         if success {
-            Ok(())
-        } else {
-            // For example when called from a log callback on one of the plugin's
-            // threads, which the plugin refuses: it keeps running
-            self.keep_loaded.store(true, Ordering::SeqCst);
-            Err(ConsumerError::InitFailed(
-                "plugin shutdown returned false".to_string(),
-            ))
+            self.close_state
+                .store(close_state::STOPPED, Ordering::SeqCst);
+            return Ok(());
         }
+
+        // The plugin may still be running code in the library, so it stays
+        // loaded. If the handle is still known, the plugin refused before
+        // tearing anything down, and another shutdown may succeed.
+        // SAFETY: the library is loaded, and a removed handle gives 255
+        let refused = unsafe { (self.get_state_fn)(self.handle) } != UNKNOWN_HANDLE;
+        self.close_state.store(
+            if refused {
+                close_state::REFUSED
+            } else {
+                close_state::ABANDONED
+            },
+            Ordering::SeqCst,
+        );
+        Err(ConsumerError::InitFailed(
+            "plugin shutdown returned false".to_string(),
+        ))
     }
 
     /// Refuse calls after shutdown, when the handle is no longer valid.
@@ -349,11 +400,11 @@ impl NativePlugin {
 
 impl Drop for NativePlugin {
     fn drop(&mut self) {
-        // Ignore errors on drop
+        // Ignore errors on drop. A shutdown refused earlier is tried again here.
         let _ = self.shutdown();
         // A plugin that did not stop may still be running code in the library,
         // and logging through the callback: leave both in place
-        if !*self.keep_loaded.get_mut() {
+        if *self.close_state.get_mut() == close_state::STOPPED {
             // SAFETY: each is dropped once, here, and not used afterwards
             unsafe {
                 ManuallyDrop::drop(&mut self.log_slot);
@@ -371,6 +422,9 @@ unsafe impl Send for NativePlugin {}
 // plugin synchronizes its own state. All function pointers are constant after
 // initialization, and `shutdown` is atomic.
 unsafe impl Sync for NativePlugin {}
+
+/// What `plugin_get_state` returns for a handle it does not know
+const UNKNOWN_HANDLE: u8 = 255;
 
 /// Convert a u8 state code to LifecycleState.
 fn state_from_u8(code: u8) -> LifecycleState {

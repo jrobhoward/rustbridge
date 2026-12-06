@@ -34,9 +34,11 @@ native_plugin._UNLOADS_LIBRARY = True
 stopped = []
 closed = threading.Event()
 holder = []
+messages = []
 
 
 def on_log(level, target, message):
+    messages.append(message)
     if "Logged later from a worker thread" in message and not closed.is_set():
         stopped.append(holder[0].shutdown())
         closed.set()
@@ -55,6 +57,12 @@ plugin.call("test.log_later", '{"duration_ms": 20}')
 assert closed.wait(10), "the log callback did not run"
 assert stopped == [False], stopped
 assert unloads == [], unloads
+assert "HelloPlugin stopped" not in messages
+
+assert plugin.shutdown() is True
+assert "HelloPlugin stopped" in messages, messages
+assert unloads == [None], unloads
+assert plugin.shutdown() is True
 """
 
 
@@ -151,10 +159,10 @@ class TestResourceLeak:
 
         assert unloads == []
 
-    def test_library___closed_from_log_callback_on_plugin_thread___stays_loaded(
+    def test_library___closed_from_log_callback_on_plugin_thread___stays_loaded_until_closed_again(
         self, hello_plugin_path: Path, skip_if_no_plugin: None, run_child: Callable[..., Any]
     ) -> None:
-        """The plugin refuses to stop on its own thread and keeps running, so use a child."""
+        """The plugin refuses to stop on its own thread; a later shutdown stops and unloads it."""
         result = run_child(CLOSED_FROM_WORKER_CALLBACK_SCRIPT, str(hello_plugin_path))
 
         assert result.returncode == 0, result.stderr

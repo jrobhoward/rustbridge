@@ -10,6 +10,7 @@ import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * FFM-based plugin implementation using Java 21+ Foreign Function and Memory API.
@@ -54,6 +55,20 @@ public class FfmPlugin implements Plugin {
 
     private final CallGuard calls = new CallGuard();
 
+    /** What {@code plugin_get_state} returns for a handle the plugin does not know */
+    private static final int UNKNOWN_HANDLE = 255;
+
+    // Where close has got to
+    private static final int OPEN = 0;
+    private static final int CLOSING = 1;
+    /** The plugin refused to stop before tearing anything down: another close may succeed */
+    private static final int REFUSED = 2;
+    private static final int STOPPED = 3;
+    /** The plugin returned false after removing itself, and may still be running */
+    private static final int ABANDONED = 4;
+
+    private final AtomicInteger closeState = new AtomicInteger(OPEN);
+
     /**
      * Create a new FFM plugin wrapper.
      *
@@ -79,7 +94,7 @@ public class FfmPlugin implements Plugin {
         try {
             byte stateCode = (byte) bindings.pluginGetState().invokeExact(handle);
             int stateCodeInt = Byte.toUnsignedInt(stateCode);
-            if (stateCodeInt == 255) {
+            if (stateCodeInt == UNKNOWN_HANDLE) {
                 // The plugin was shut down by a close that raced this call; close sets the flag before it shuts down
                 if (calls.isClosed()) {
                     return LifecycleState.STOPPED;
@@ -272,10 +287,17 @@ public class FfmPlugin implements Plugin {
      * the library is unloaded once they have returned. If they have not returned within 5
      * seconds, for example because one is waiting for the thread calling {@code close}, the
      * library is left loaded and a warning is logged.
+     * <p>
+     * A plugin refuses to stop when {@code close} is called on one of its own threads, for
+     * example from a log callback on a worker: the plugin keeps running, its library stays
+     * loaded, and a warning is logged. Calls are refused from the first {@code close} on;
+     * calling {@code close} again from another thread tries to stop the plugin again.
      */
     @Override
     public void close() {
-        if (!calls.close()) {
+        calls.close();
+        // One close at a time; a refused one may be tried again
+        if (!closeState.compareAndSet(OPEN, CLOSING) && !closeState.compareAndSet(REFUSED, CLOSING)) {
             return;
         }
 
@@ -287,10 +309,17 @@ public class FfmPlugin implements Plugin {
         }
         if (!stopped) {
             // The plugin may still be running code in the library, for example when this was
-            // called from a log callback on one of its threads, which the plugin refuses
-            log.warn("Plugin shutdown returned false; leaving the plugin's library loaded");
+            // called from a log callback on one of its threads, which the plugin refuses. If
+            // its handle is still known, nothing was torn down and a later close may succeed
+            boolean refused = stateCode() != UNKNOWN_HANDLE;
+            closeState.set(refused ? REFUSED : ABANDONED);
+            log.warn(refused
+                    ? "Plugin refused to stop, probably because close was called on one of its own threads; "
+                            + "leaving the plugin's library loaded until close is called again from another thread"
+                    : "Plugin shutdown returned false; leaving the plugin's library loaded");
             return;
         }
+        closeState.set(STOPPED);
 
         // Calls in progress may still be running library code: unload it only once they have returned
         if (calls.awaitIdle(CLOSE_TIMEOUT)) {
@@ -299,6 +328,15 @@ public class FfmPlugin implements Plugin {
         } else {
             log.warn("{} call(s) still in progress {} after close; leaving the plugin's library loaded",
                     calls.inProgress(), CLOSE_TIMEOUT);
+        }
+    }
+
+    /** The plugin's state code, or {@link #UNKNOWN_HANDLE} if it cannot be read */
+    private int stateCode() {
+        try {
+            return Byte.toUnsignedInt((byte) bindings.pluginGetState().invokeExact(handle));
+        } catch (Throwable t) {
+            return UNKNOWN_HANDLE;
         }
     }
 

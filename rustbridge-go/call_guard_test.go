@@ -223,11 +223,15 @@ func TestClose___DuringCallsOnOtherGoroutines___CallsSucceedOrReportClosed(t *te
 	}
 }
 
-func TestClose___FromLogHandlerOnPluginThread___LeavesLibraryLoaded(t *testing.T) {
+func TestClose___FromLogHandlerOnPluginThread___LeavesLibraryLoadedUntilClosedAgain(t *testing.T) {
 	var plugin atomic.Pointer[Plugin]
 	closeErr := make(chan error, 1)
 	var once sync.Once
+	var stopped atomic.Bool
 	handler := func(level LogLevel, target, message string) {
+		if message == "HelloPlugin stopped" {
+			stopped.Store(true)
+		}
 		if strings.Contains(message, "Logged later from a worker thread") {
 			once.Do(func() { closeErr <- plugin.Load().Close() })
 		}
@@ -253,18 +257,36 @@ func TestClose___FromLogHandlerOnPluginThread___LeavesLibraryLoaded(t *testing.T
 	if _, err := plugin.Load().Call("echo", `{"message": "after"}`); err == nil {
 		t.Fatal("call succeeded after Close")
 	}
+	if stopped.Load() {
+		t.Fatal("on_stop ran although the plugin refused to stop")
+	}
+
+	err = plugin.Load().Close()
+
+	if err != nil {
+		t.Fatalf("second Close, from the test goroutine, failed: %v", err)
+	}
+	if !stopped.Load() {
+		t.Fatal("on_stop did not run")
+	}
+	if plugin.Load().lib.handle != nil {
+		t.Fatal("library still loaded after the second Close")
+	}
 }
 
 func TestClose___FromManyGoroutines___AllReturnNilAndLibraryUnloads(t *testing.T) {
 	plugin := loadWithoutCleanup(t)
 	var stop atomic.Bool
 	var pollers sync.WaitGroup
+	var unexpected atomic.Int64
 	for i := 0; i < 32; i++ {
 		pollers.Add(1)
 		go func() {
 			defer pollers.Done()
 			for !stop.Load() {
-				plugin.State()
+				if state := plugin.State(); state != StateActive && state != StateStopped {
+					unexpected.Store(int64(state))
+				}
 			}
 		}()
 	}
@@ -295,6 +317,9 @@ func TestClose___FromManyGoroutines___AllReturnNilAndLibraryUnloads(t *testing.T
 	}
 	if plugin.lib.handle != nil {
 		t.Fatal("library still loaded after Close")
+	}
+	if state := unexpected.Load(); state != 0 {
+		t.Fatalf("State returned %d while the plugin closed", state)
 	}
 }
 

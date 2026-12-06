@@ -5,6 +5,21 @@ import (
 	"errors"
 	"log"
 	"os"
+	"sync/atomic"
+)
+
+// unknownHandle is what plugin_get_state returns for a handle the plugin does not know.
+const unknownHandle = 255
+
+// Where Close has got to, in Plugin.closeState.
+const (
+	closeOpen int32 = iota
+	closeClosing
+	// The plugin refused to stop before tearing anything down: another Close may succeed.
+	closeRefused
+	closeStopped
+	// The plugin returned false after removing itself, and may still be running.
+	closeAbandoned
 )
 
 // Plugin represents a loaded and initialized rustbridge plugin.
@@ -15,6 +30,7 @@ type Plugin struct {
 	// is not an unsafe.Pointer: see the note on the trampolines in ffi.go.
 	handle     uintptr
 	calls      callGuard
+	closeState atomic.Int32
 	cleanupDir string
 }
 
@@ -79,7 +95,12 @@ func (p *Plugin) State() LifecycleState {
 	}
 	defer p.calls.exit()
 
-	return LifecycleState(ffiGetState(p.lib.fnGetState, p.handle))
+	code := ffiGetState(p.lib.fnGetState, p.handle)
+	if code == unknownHandle && p.calls.isClosed() {
+		// A Close on another goroutine shut the plugin down during the query
+		return StateStopped
+	}
+	return LifecycleState(code)
 }
 
 // SetLogLevel changes the plugin's log level.
@@ -112,26 +133,39 @@ func (p *Plugin) HasBinaryTransport() bool {
 }
 
 // Close shuts down the plugin and releases all resources.
-// It is safe to call Close multiple times, and from several goroutines; only
-// the first call does anything. Calls in progress on other goroutines may
-// finish, and Close waits for them to return before it unloads the library,
-// for up to 5 seconds. After that, for example when Close is called from a
-// log handler during a call, it leaves the library loaded and logs a warning.
+// It is safe to call Close multiple times, and from several goroutines; calls
+// are refused from the first Close on. Calls in progress on other goroutines
+// may finish, and Close waits for them to return before it unloads the
+// library, for up to 5 seconds. After that, for example when Close is called
+// from a log handler during a call, it leaves the library loaded and logs a
+// warning.
 // If the plugin does not stop, for example when Close is called from a log
 // handler on one of the plugin's own threads, Close returns an error and
-// leaves the library loaded.
+// leaves the library loaded. Calling Close again from another goroutine then
+// tries again; otherwise only the first Close does anything.
 // Close implements io.Closer.
 func (p *Plugin) Close() error {
-	if !p.calls.close() {
+	p.calls.close()
+	// One Close at a time; a refused one may be tried again
+	if !p.closeState.CompareAndSwap(closeOpen, closeClosing) &&
+		!p.closeState.CompareAndSwap(closeRefused, closeClosing) {
 		return nil
 	}
 
 	if !ffiShutdown(p.lib.fnShutdown, p.handle) {
 		// The plugin may still be running code in the library, for example when
 		// Close was called from a log handler on one of its threads, which the
-		// plugin refuses
+		// plugin refuses. If its handle is still known, nothing was torn down
+		// and a later Close may succeed
+		if ffiGetState(p.lib.fnGetState, p.handle) != unknownHandle {
+			p.closeState.Store(closeRefused)
+			return errors.New("plugin refused to stop, probably because Close was called on one of its own " +
+				"threads; leaving the plugin's library loaded until Close is called again from another goroutine")
+		}
+		p.closeState.Store(closeAbandoned)
 		return errors.New("plugin shutdown returned false; leaving the plugin's library loaded")
 	}
+	p.closeState.Store(closeStopped)
 
 	// Calls in progress may still be running library code: unload it only once they have returned
 	if !p.calls.awaitIdle(closeTimeout) {

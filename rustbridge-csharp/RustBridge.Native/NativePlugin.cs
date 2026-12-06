@@ -28,6 +28,20 @@ public sealed class NativePlugin : IPlugin
     /// <summary>How long <see cref="Dispose"/> waits for calls in progress to return</summary>
     private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>What <c>plugin_get_state</c> returns for a handle the plugin does not know</summary>
+    private const byte UnknownHandle = 255;
+
+    // Where Dispose has got to
+    private const int Open = 0;
+    private const int Closing = 1;
+    /// <summary>The plugin refused to stop before tearing anything down: another Dispose may succeed</summary>
+    private const int Refused = 2;
+    private const int Stopped = 3;
+    /// <summary>The plugin returned false after removing itself, and may still be running</summary>
+    private const int Abandoned = 4;
+
+    private int _closeState = Open;
+
     internal NativePlugin(
         NativeLibraryHandle library,
         IntPtr handle,
@@ -60,7 +74,7 @@ public sealed class NativePlugin : IPlugin
             {
                 _calls.Exit(call);
             }
-            if (stateCode == 255)
+            if (stateCode == UnknownHandle)
             {
                 // Dispose shut the plugin down while this query was running
                 if (_calls.IsClosed)
@@ -299,11 +313,26 @@ public sealed class NativePlugin : IPlugin
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Shut the plugin down and unload its library.
+    /// </summary>
+    /// <remarks>
+    /// Calls are refused from the first <c>Dispose</c> on. Calls in progress on other threads
+    /// finish or fail, and the library is unloaded once they have returned; if they have not
+    /// returned within 5 seconds, the library is left loaded. A plugin refuses to stop when
+    /// <c>Dispose</c> is called on one of its own threads, for example from a log callback on a
+    /// worker: the plugin keeps running and its library stays loaded. Calling <c>Dispose</c>
+    /// again from another thread tries again.
+    /// </remarks>
     public void Dispose()
     {
-        // Only the first Dispose goes on, even when several threads call it at once
-        if (!_calls.Close()) return;
+        _calls.Close();
+        // One Dispose at a time, even when several threads call it at once; a refused one may be tried again
+        if (Interlocked.CompareExchange(ref _closeState, Closing, Open) != Open
+            && Interlocked.CompareExchange(ref _closeState, Closing, Refused) != Refused)
+        {
+            return;
+        }
 
         var stopped = false;
         try
@@ -317,10 +346,17 @@ public sealed class NativePlugin : IPlugin
         if (!stopped)
         {
             // The plugin may still be running code in the library, for example when this was
-            // called from a log callback on one of its threads, which the plugin refuses
-            Console.Error.WriteLine("Warning: Plugin shutdown returned false; leaving the plugin's library loaded");
+            // called from a log callback on one of its threads, which the plugin refuses. If its
+            // handle is still known, nothing was torn down and a later Dispose may succeed
+            var refused = StateCode() != UnknownHandle;
+            Volatile.Write(ref _closeState, refused ? Refused : Abandoned);
+            Console.Error.WriteLine(refused
+                ? "Warning: Plugin refused to stop, probably because Dispose was called on one of its own threads; " +
+                  "leaving the plugin's library loaded until Dispose is called again from another thread"
+                : "Warning: Plugin shutdown returned false; leaving the plugin's library loaded");
             return;
         }
+        Volatile.Write(ref _closeState, Stopped);
 
         // Calls in progress may still be running library code, which may call the log
         // callback: free the delegate and unload the library only once they have returned
@@ -334,6 +370,19 @@ public sealed class NativePlugin : IPlugin
             Console.Error.WriteLine(
                 $"Warning: {_calls.InProgress()} call(s) still in progress {DisposeTimeout.TotalSeconds} s " +
                 "after Dispose; leaving the plugin's library loaded");
+        }
+    }
+
+    /// <summary>The plugin's state code, or <see cref="UnknownHandle"/> if it cannot be read</summary>
+    private byte StateCode()
+    {
+        try
+        {
+            return _library.PluginGetState(_handle);
+        }
+        catch (Exception)
+        {
+            return UnknownHandle;
         }
     }
 

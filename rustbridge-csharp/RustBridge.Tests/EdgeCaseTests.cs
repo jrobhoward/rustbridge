@@ -299,14 +299,16 @@ public class EdgeCaseTests : IDisposable
     }
 
     [SkippableFact]
-    public void Dispose___FromLogCallbackOnPluginThread___LeavesLibraryLoaded()
+    public void Dispose___FromLogCallbackOnPluginThread___LeavesLibraryLoadedUntilDisposedAgain()
     {
         SkipIfPluginNotAvailable();
         Skip.If(_libraryPath == null);
         NativePlugin? plugin = null;
         using var disposed = new ManualResetEventSlim();
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
         LogCallback callback = (_, _, message) =>
         {
+            messages.Enqueue(message);
             if (message.Contains("Logged later from a worker thread"))
             {
                 Volatile.Read(ref plugin)!.Dispose();
@@ -321,6 +323,12 @@ public class EdgeCaseTests : IDisposable
         Assert.True(callbackDisposed, "the callback did not run");
         Assert.True(plugin.IsLibraryLoaded, "library unloaded under the plugin's own thread");
         Assert.Throws<ObjectDisposedException>(() => plugin.Call("echo", """{"message": "after"}"""));
+        Assert.DoesNotContain("HelloPlugin stopped", messages);
+
+        plugin.Dispose();
+
+        Assert.Contains("HelloPlugin stopped", messages);
+        Assert.False(plugin.IsLibraryLoaded, "library still loaded after the second Dispose");
     }
 
     [SkippableFact]

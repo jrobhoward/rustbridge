@@ -340,7 +340,12 @@ under the thread that is still running the callback. `plugin_shutdown` refuses o
 and returns false, and the plugin keeps running. Every host package then leaves the library
 loaded, refuses further calls, and reports it: Java/Kotlin and C# log a warning, Go's `Close`
 returns an error, the Rust consumer's `shutdown` returns an error, and Python's `shutdown` returns
-`False`. The plugin and its library stay in memory until the process exits.
+`False`. The host's state query reports Stopped from then on, because calls are refused.
+
+Nothing was torn down, so closing the plugin again from a thread that is not the plugin's (Java/Kotlin
+`close`, C# `Dispose`, Go `Close`, Python `shutdown`, or the Rust consumer's `shutdown` or drop) stops
+it and unloads the library as usual. Python also tries again at interpreter exit. Until then, the
+plugin and its library stay in memory.
 
 Closing from a log callback that runs on the thread making a call (JSON handlers run on the
 calling thread) does shut the plugin down. Java/Kotlin, C# and Go then wait up to 5 seconds for

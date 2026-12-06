@@ -137,3 +137,15 @@ class TestHelloPluginIntegration:
         messages = [message for _, _, message in log_messages]
         assert "HelloPlugin started successfully" in messages
         assert any("Handling echo request" in message for message in messages)
+
+    def test_call___handler_panics___raises_and_plugin_failed(
+        self, skip_if_no_plugin: None, hello_plugin_path: Path
+    ) -> None:
+        with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
+            with pytest.raises(PluginException) as raised:
+                plugin.call("test.panic", "{}")
+
+            assert raised.value.error_code == 11
+            assert plugin.state == LifecycleState.FAILED
+            with pytest.raises(PluginException):
+                plugin.call("echo", '{"message": "after"}')

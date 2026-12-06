@@ -124,6 +124,19 @@ class HelloPluginIntegrationTest {
     }
 
     @Test
+    @Order(6)
+    @DisplayName("Handler panic fails the call and marks the plugin Failed")
+    void call___handler_panics___throws_and_plugin_is_failed() {
+        PluginException exception = assertThrows(PluginException.class,
+                () -> plugin.call("test.panic", "{}"));
+
+        assertEquals(11, exception.getErrorCode(),
+                "Expected InternalError(11), got: " + exception.getErrorCode());
+        assertEquals(LifecycleState.FAILED, plugin.getState());
+        assertThrows(PluginException.class, () -> plugin.call("echo", "{\"message\": \"after\"}"));
+    }
+
+    @Test
     @Order(7)
     @DisplayName("Invalid JSON in request returns error")
     void call___invalid_json___throws_serialization_error() {

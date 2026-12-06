@@ -36,16 +36,29 @@ _UNLOADS_LIBRARY = sys.platform == "win32"
 # Plugins that have not been shut down. Their threads may call the log callback at any time, so
 # they are closed at exit, while the interpreter can still run Python code
 _open_plugins: weakref.WeakSet[NativePlugin] = weakref.WeakSet()
-# Callbacks and libraries of plugins whose shutdown was refused. The plugin keeps running and
-# keeps calling its callback, so they must outlive the plugin object
-_refused_plugins: list[tuple[object, NativeLibrary]] = []
+# Plugins whose shutdown returned False. The plugin keeps running and keeps calling its log
+# callback, so the callback and the library must outlive the Python object: these references
+# keep them. A refused shutdown is tried again at exit
+_refused_plugins: set[NativePlugin] = set()
 _registry_lock = threading.RLock()
+
+# What plugin_get_state returns for a handle the plugin does not know
+_UNKNOWN_HANDLE = 255
+
+# Where NativePlugin.shutdown has got to
+_OPEN = "open"
+_CLOSING = "closing"
+# The plugin refused to stop before tearing anything down: another shutdown may succeed
+_REFUSED = "refused"
+_STOPPED = "stopped"
+# plugin_shutdown returned False after removing the plugin, which may still be running
+_ABANDONED = "abandoned"
 
 
 def close_open_plugins() -> None:
-    """Shut down every plugin that is still open. Runs at interpreter exit."""
+    """Shut down every plugin that is still open, or refused to stop. Runs at interpreter exit."""
     with _registry_lock:
-        plugins = list(_open_plugins)
+        plugins = list(_open_plugins) + list(_refused_plugins)
     for plugin in plugins:
         with contextlib.suppress(Exception):
             plugin.shutdown()
@@ -93,7 +106,9 @@ class NativePlugin:
         self._handle = handle
         self._log_callback = log_callback
         self._callback_ref = _callback_ref
+        # Set by the first shutdown: calls are refused from then on
         self._disposed = False
+        self._close_state = _OPEN
         # Calls that may be running code in the library. It is unloaded only when there
         # are none, so a call on another thread can finish after the plugin is closed
         self._unloads_library = _UNLOADS_LIBRARY
@@ -120,7 +135,10 @@ class NativePlugin:
             state_code = self._library.plugin_get_state(self._handle)
         finally:
             self._leave_library()
-        if state_code == 255:
+        if state_code == _UNKNOWN_HANDLE:
+            if self._disposed:
+                # A shutdown on another thread removed the handle during the query
+                return LifecycleState.STOPPED
             raise PluginException("Invalid plugin handle")
         return LifecycleState.from_code(state_code)
 
@@ -364,22 +382,38 @@ class NativePlugin:
         """
         Shutdown the plugin.
 
+        Calls are refused from the first shutdown on. A plugin refuses to stop when this is
+        called on one of its own threads, for example from a log callback on a worker: this
+        then returns False, and the plugin keeps running. Calling it again from another thread
+        tries again; plugins still running at interpreter exit are tried once more then.
+
         Returns:
-            True if shutdown was successful.
+            True if the plugin stopped, or another thread is stopping it.
         """
         with self._lock:
-            if self._disposed:
+            if self._close_state in (_CLOSING, _STOPPED):
                 return True
+            if self._close_state == _ABANDONED:
+                return False
+            self._close_state = _CLOSING
             self._disposed = True
         with _registry_lock:
             _open_plugins.discard(self)
 
         stopped = self._library.plugin_shutdown(self._handle)
         if not stopped:
-            # The plugin is still running, and calls its log callback from its own threads
+            # The plugin may still be running, and calling its log callback from its own
+            # threads. If its handle is still known, nothing was torn down
+            refused = self._library.plugin_get_state(self._handle) != _UNKNOWN_HANDLE
             with _registry_lock:
-                _refused_plugins.append((self._callback_ref, self._library))
+                _refused_plugins.add(self)
+            with self._lock:
+                self._close_state = _REFUSED if refused else _ABANDONED
             return False
+        with self._lock:
+            self._close_state = _STOPPED
+        with _registry_lock:
+            _refused_plugins.discard(self)
         if self._unloads_library:
             with self._lock:
                 self._unload_pending = True

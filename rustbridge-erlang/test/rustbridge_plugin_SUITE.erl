@@ -19,6 +19,7 @@
     call___user_create___returns_user_id/1,
     call___math_add___returns_sum/1,
     call___unknown_type___returns_error_code_6/1,
+    call___handler_panics___returns_error_and_plugin_failed/1,
     call___iodata_request___returns_response/1,
     call___invalid_utf8_request___returns_error_and_server_survives/1,
     call___unparseable_command___returns_protocol_error/1,
@@ -47,6 +48,7 @@ all() ->
         call___user_create___returns_user_id,
         call___math_add___returns_sum,
         call___unknown_type___returns_error_code_6,
+        call___handler_panics___returns_error_and_plugin_failed,
         call___iodata_request___returns_response,
         call___invalid_utf8_request___returns_error_and_server_survives,
         call___unparseable_command___returns_protocol_error,
@@ -215,6 +217,13 @@ call___unknown_type___returns_error_code_6(Config) ->
     Plugin = ?config(plugin, Config),
 
     {error, {6, _Message}} = rustbridge_plugin:call(Plugin, <<"nonexistent">>, <<"{}">>, 10000).
+
+call___handler_panics___returns_error_and_plugin_failed(Config) ->
+    Plugin = ?config(plugin, Config),
+
+    {error, {_Code, _Message}} = rustbridge_plugin:call(Plugin, <<"test.panic">>, <<"{}">>, 10000),
+
+    {ok, failed} = rustbridge_plugin:get_state(Plugin).
 
 call___iodata_request___returns_response(Config) ->
     Plugin = ?config(plugin, Config),

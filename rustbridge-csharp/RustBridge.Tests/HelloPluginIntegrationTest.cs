@@ -225,6 +225,19 @@ public class HelloPluginIntegrationTest : IDisposable
         Assert.Equal(5, ex.ErrorCode); // SerializationError
     }
 
+    [SkippableFact]
+    public void Call___HandlerPanics___ThrowsWithErrorCode11AndPluginFailed()
+    {
+        SkipIfPluginNotAvailable();
+
+        var ex = Assert.Throws<PluginException>(() =>
+            _plugin!.Call("test.panic", "{}"));
+
+        Assert.Equal(11, ex.ErrorCode); // InternalError
+        Assert.Equal(LifecycleState.Failed, _plugin!.State);
+        Assert.Throws<PluginException>(() => _plugin!.Call("echo", """{"message": "after"}"""));
+    }
+
     // ==================== Concurrency Tests ====================
 
     [SkippableFact]
