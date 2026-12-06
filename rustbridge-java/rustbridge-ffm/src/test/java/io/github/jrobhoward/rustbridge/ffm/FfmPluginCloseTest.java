@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
@@ -230,5 +231,28 @@ class FfmPluginCloseTest {
 
         assertTrue(interruptKept, "close cleared the interrupt flag");
         assertFalse(loadedAfterClose, "library still loaded after close");
+    }
+
+    @Test
+    void close___call_outlasts_timeout___leaves_library_loaded_then_call_returns() throws Exception {
+        PluginConfig config = PluginConfig.defaults().shutdownTimeout(100);
+        FfmPlugin plugin = (FfmPlugin) FfmPluginLoader.load(PLUGIN_PATH, config, null);
+        plugin.setCloseTimeout(Duration.ofMillis(200));
+        CountDownLatch started = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<String> call = executor.submit(() -> {
+            started.countDown();
+            return plugin.call("test.sleep", "{\"duration_ms\": 1500}");
+        });
+        started.await();
+        Thread.sleep(50);
+
+        plugin.close();
+        boolean loadedAfterClose = plugin.isLibraryLoaded();
+        String response = call.get(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertTrue(loadedAfterClose, "library unloaded under a call in progress");
+        assertTrue(response.contains("\"slept_ms\":1500"), "unexpected response: " + response);
     }
 }

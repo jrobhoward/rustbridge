@@ -1,537 +1,235 @@
 # rustbridge Kotlin Testing Conventions
 
-This document describes the testing conventions for Kotlin code in the rustbridge workspace (primarily `rustbridge-java/rustbridge-ffm`).
+This document describes the testing conventions for the Kotlin extensions in
+`rustbridge-java/rustbridge-kotlin`. The Java FFM implementation they build on, in
+`rustbridge-java/rustbridge-ffm`, is covered by [TESTING_JAVA.md](./TESTING_JAVA.md).
 
 > **Note**: This guide follows the [shared testing conventions](./TESTING.md#cross-language-testing-conventions) used across all rustbridge languages, including the triple-underscore naming pattern and Arrange-Act-Assert structure.
 
-## Code Quality Requirements
+## Checks
 
-### Checks
+No ktlint or detekt task is configured. The Kotlin compiler runs with `-Xjsr305=strict`, so the
+`@NotNull` and `@Nullable` annotations on the Java API in `rustbridge-core` become non-null and
+nullable Kotlin types.
 
-No ktlint task is configured in this build. `./gradlew check` runs all the checks that exist (the test suites of every module, Kotlin included). Run it before code is considered ready for review.
+From `rustbridge-java/`, `./gradlew check` runs every module's tests, Kotlin included. Run it
+before code is considered ready for review.
 
-### Use of `.let`, `.run`, and Error Handling in Tests
-
-Unlike production code, tests **may** use `.let`, `.run`, and non-null assertions (`!!`) freely:
-
-```kotlin
-@Test
-fun pluginConfig___fromValidJson___parsesCorrectly() {
-    val json = """{"logLevel": "debug"}"""
-
-    val config = PluginConfig.fromJson(json)!!
-
-    assertEquals(config.logLevel, LogLevel.DEBUG)
-}
-```
-
-**Rationale**: Test failures should be visible and obvious. Using `!!` in tests causes a clear exception with a backtrace, making debugging easier.
-
-## File Organization
-
-### Test File Structure
-
-Tests are located alongside source files in the `test` directory, mirroring the source structure:
+## Where Tests Live
 
 ```
-rustbridge-java/rustbridge-ffm/src/
-├── main/
-│   └── java/
-│       └── com/rustbridge/ffm/
-│           ├── Plugin.kt
-│           ├── FfmPlugin.kt
-│           └── ...
-└── test/
-    └── java/
-        └── com/rustbridge/ffm/
-            ├── PluginTest.kt
-            ├── FfmPluginTest.kt
-            └── ...
+rustbridge-java/rustbridge-kotlin/src/
+├── main/kotlin/io/github/jrobhoward/rustbridge/kotlin/
+│   ├── PluginExtensions.kt         typed calls: call, callAs, callSafe, callOrNull, ...
+│   ├── CoroutineSupport.kt         suspend calls: callAsync, callAllAsync, ...
+│   ├── PluginLoaderExtensions.kt   loadPlugin, withPlugin, lazyPlugin
+│   ├── PluginConfigDsl.kt
+│   └── PluginResult.kt
+└── test/kotlin/io/github/jrobhoward/rustbridge/kotlin/
+    ├── PluginExtensionsTest.kt
+    ├── CoroutineSupportTest.kt
+    ├── TypedCallErrorsTest.kt
+    ├── TestPluginLoader.kt         finds the hello-plugin library
+    └── ...
 ```
 
-### Test Class Naming
+Each source file has a test class named after it (`PluginExtensions.kt` →
+`PluginExtensionsTest.kt`). A class for one concern that cuts across files is named for that
+concern, such as `TypedCallErrorsTest`.
 
-Test classes follow the pattern: `{ClassName}Test.kt`
+## Test Names
 
-- `Plugin.kt` → `PluginTest.kt`
-- `FfmPlugin.kt` → `FfmPluginTest.kt`
-
-## Test Naming Convention
-
-Tests follow a structured naming pattern with **triple underscores** as separators:
+Tests follow the shared pattern, with **triple underscores** as separators:
 
 ```
 subjectUnderTest___condition___expectedResult
 ```
 
-### Components
-
-1. **subjectUnderTest**: The method, function, or component being tested (camelCase)
-2. **condition**: The specific scenario or input condition (camelCase)
-3. **expectedResult**: What should happen (camelCase)
-
-### Examples
+The subject is the function under test, spelled as in the code (`callAsync`, `withPlugin`). The
+condition and the expected result are lowercase words joined by underscores:
 
 ```kotlin
 @Test
-fun pluginConfig___fromEmptyJson___returnsDefaults() { ... }
+fun callOrNull___failure___returns_null() { ... }
 
 @Test
-fun lifecycleState___activeToStopping___transitionSucceeds() { ... }
-
-@Test
-fun ffiBuffer___fromByteArray___preservesData() { ... }
-
-@Test
-fun plugin___handleUnknownType___returnsError() = runTest {
-    // ...
-}
+fun withPlugin___returns_block_result___result_accessible() { ... }
 ```
 
-### Guidelines
+Where a phrase reads better with spaces, use a backticked name, keeping the separators:
 
-- Use camelCase for all parts
-- Use triple underscores (`___`) only as separators between components
-- Be specific but concise
-- The test name should read as a specification
-- Use backticks in the function name to escape special characters if needed: `` `subject___condition___result`() ``
+```kotlin
+@Test
+fun `call___null response for a nullable type___returns null`() { ... }
+```
 
 ## Test Body Structure
 
-Tests follow the **Arrange-Act-Assert** pattern, separated by blank lines (no comments):
+Tests follow the **Arrange-Act-Assert** pattern, separated by single blank lines, without
+`// Arrange`, `// Act` or `// Assert` comments:
 
 ```kotlin
 @Test
-fun lifecycleState___installedToStarting___transitionSucceeds() {
-    val state = LifecycleState.INSTALLED
+fun `call___generic type___keeps the element type`() {
+    val plugin = FixedPlugin("""[{"message": "hi"}]""")
 
-    val canTransition = state.canTransitionTo(LifecycleState.STARTING)
+    val response = plugin.callAs<List<Response>>("tag", "{}")
 
-    assertTrue(canTransition)
+    assertEquals(listOf(Response("hi")), response)
 }
 ```
 
-### Structure
+Tests may use `!!`: a failure then stops the test with a clear exception.
 
-1. **Arrange**: Set up test data and preconditions (first block)
-2. **Act**: Execute the code under test (second block)
-3. **Assert**: Verify the results (third block)
+## Assertions
 
-### Guidelines
-
-- Separate sections with a single blank line
-- Do NOT add `// Arrange`, `// Act`, `// Assert` comments
-- Keep each section focused and minimal
-- For simple tests, sections may be combined if clarity is maintained
-
-## Async/Coroutine Tests
-
-For coroutine tests, use `runTest` from `kotlinx-coroutines-test`:
+Use JUnit Jupiter's assertions (`org.junit.jupiter.api.Assertions.*`), and its Kotlin
+`assertThrows<T>` (`org.junit.jupiter.api.assertThrows`), which returns the exception so that
+its message can be checked. The `kotlin.test` library is not a dependency.
 
 ```kotlin
-@Test
-fun plugin___onStart___transitionsToActive() = runTest {
-    val plugin = TestPlugin()
-    val ctx = PluginContext(PluginConfig())
+val error = assertThrows<RuntimeException> { plugin.callAs<Response>("tag", "{}") }
 
-    val result = plugin.onStart(ctx)
-
-    assertTrue(result.isSuccess)
-}
+assertEquals("Failed to deserialize response", error.message)
 ```
 
-Add to build.gradle:
+Prefer specific assertions (`assertEquals` with the expected value) over `assertTrue` on a
+condition, and give `assertTrue`/`assertFalse` a message.
 
-```gradle
-testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
-```
+## Tests Without the Native Library
 
-## Test Assertions
-
-Prefer specific assertions over generic ones:
+To test the extensions' own logic, such as how a typed call decodes a response, implement
+`Plugin` with a small fake rather than loading a library. The build has no mocking library.
 
 ```kotlin
-// Good - specific
-assertEquals(result, expectedValue)
-assertTrue(result is LifecycleState.ACTIVE)
-assertEquals(error.errorCode, 6)
-
-// Avoid - too generic
-assertTrue(result != null)  // Only use when the actual value doesn't matter
-```
-
-Use Kotlin's assertion functions:
-
-```kotlin
-assertEquals(expected, actual, "Optional message")
-assertNotEquals(unexpected, actual)
-assertTrue(condition, "Optional message")
-assertFalse(condition, "Optional message")
-assertThrows<ExceptionType> { /* code */ }
-```
-
-## Test Fixtures and Setup
-
-Use `@BeforeEach` and `@AfterEach` for test setup/teardown:
-
-```kotlin
-class FfmPluginTest {
-    private lateinit var plugin: FfmPlugin
-    private lateinit var config: PluginConfig
-
-    @BeforeEach
-    fun setUp() {
-        config = PluginConfig(logLevel = LogLevel.DEBUG)
-        plugin = FfmPlugin()
-    }
-
-    @AfterEach
-    fun tearDown() {
-        // Cleanup if needed
-    }
-
-    @Test
-    fun plugin___initialize___succeeds() {
-        plugin.initialize(config)
-
-        assertTrue(plugin.isInitialized)
-    }
+/** A plugin that answers every call with the same JSON. */
+private class FixedPlugin(private val response: String) : Plugin {
+    override fun getState() = LifecycleState.ACTIVE
+    override fun call(typeTag: String, request: String) = response
+    override fun setLogLevel(level: LogLevel) {}
+    override fun getRejectedRequestCount() = 0L
+    override fun close() {}
 }
 ```
 
-## Parameterized Tests
+## Tests Against hello-plugin
 
-Use parameterized tests for testing multiple scenarios:
-
-```kotlin
-@ParameterizedTest
-@ValueSource(strings = ["debug", "info", "warn", "error"])
-fun logLevel___anyValidLevel___parsesCorrectly(levelStr: String) {
-    val level = LogLevel.parse(levelStr)
-
-    assertNotNull(level)
-}
-
-@ParameterizedTest
-@CsvSource(
-    "1, ONE",
-    "2, TWO",
-    "3, THREE"
-)
-fun number___validInput___convertsCorrectly(input: Int, expected: String) {
-    val result = convertNumber(input)
-
-    assertEquals(expected, result)
-}
-```
-
-Add to build.gradle:
-
-```gradle
-testImplementation 'org.junit.jupiter:junit-jupiter-params:5.9.3'
-```
-
-## Test Utilities
-
-Create test utilities in a `test/common` module when needed:
-
-```kotlin
-// src/test/java/com/rustbridge/test/TestUtils.kt
-
-object TestUtils {
-    fun createTestPlugin(): Plugin {
-        return TestPlugin()
-    }
-
-    fun createTestContext(): PluginContext {
-        return PluginContext(PluginConfig())
-    }
-}
-
-class TestPlugin : Plugin {
-    override suspend fun onStart(ctx: PluginContext) {
-        // Test implementation
-    }
-
-    override suspend fun handleRequest(
-        ctx: PluginContext,
-        typeTag: String,
-        payload: ByteArray
-    ): ByteArray {
-        return when (typeTag) {
-            "echo" -> payload
-            else -> throw UnknownMessageTypeException(typeTag)
-        }
-    }
-
-    override suspend fun onStop(ctx: PluginContext) {
-        // Cleanup
-    }
-}
-```
-
-## Resource Management Tests
-
-Use `use` for resource management in tests:
-
-```kotlin
-@Test
-fun plugin___withResource___closesCorrectly() {
-    TestPlugin().use { plugin ->
-        plugin.initialize()
-
-        assertTrue(plugin.isInitialized)
-    }
-
-    assertFalse(plugin.isOpen)
-}
-```
-
-## Mock Objects
-
-Use Mockito for mocking dependencies:
-
-```kotlin
-import org.mockito.kotlin.*
-
-@Test
-fun plugin___callWithMockedCallback___returnsCorrectly() {
-    val mockCallback = mock<PluginCallback>()
-    val plugin = FfmPlugin(callback = mockCallback)
-
-    plugin.handleRequest("test", byteArrayOf(1, 2, 3))
-
-    verify(mockCallback).onSuccess(any())
-}
-```
-
-Add to build.gradle:
-
-```gradle
-testImplementation 'org.mockito.kotlin:mockito-kotlin:5.1.0'
-testImplementation 'org.mockito:mockito-core:5.3.1'
-```
-
-## Integration Tests
-
-Integration tests live in `src/integrationTest/java` and test end-to-end flows:
-
-```
-rustbridge-java/rustbridge-ffm/src/
-└── integrationTest/
-    └── java/
-        └── com/rustbridge/ffm/
-            ├── PluginLifecycleIntegrationTest.kt
-            └── FfmRoundtripIntegrationTest.kt
-```
-
-Integration tests follow the **same naming conventions** as unit tests:
-
-```kotlin
-@Test
-fun plugin___fullLifecycle___startCallStopSucceeds() {
-    val config = PluginConfig(logLevel = LogLevel.DEBUG)
-    val plugin = FfmPlugin()
-
-    plugin.initialize(config)
-    plugin.onStart(createTestContext())
-
-    val response = plugin.handleRequest("echo", byteArrayOf(1, 2, 3))
-
-    plugin.onStop(createTestContext())
-
-    assertContentEquals(byteArrayOf(1, 2, 3), response)
-}
-```
-
-## Running Tests
+Most tests call the example plugin, so build it first, from the repository root:
 
 ```bash
-# Run all tests
-cd rustbridge-java
-./gradlew test
-
-# Also run the rustbridge-ffm tests on Java 25, where the Java 22+ classes are used
-./gradlew check
-
-# Run tests for a specific subproject
-./gradlew :rustbridge-ffm:test
-
-# Run a specific test class
-./gradlew test --tests "io.github.jrobhoward.rustbridge.ffm.PluginTest"
-
-# Run a specific test method
-./gradlew test --tests "io.github.jrobhoward.rustbridge.ffm.PluginTest.pluginConfig___fromEmptyJson___returnsDefaults"
-
-# Run with output
-./gradlew test --info
-
-# Run with coverage
-./gradlew test jacocoTestReport
+cargo build -p hello-plugin --release
 ```
 
-## Test Coverage
+`TestPluginLoader.findHelloPluginLibrary()` looks for it in `target/release`, then
+`target/debug`, in the current directory and up to four directories above it, and fails with a
+message saying how to build it.
 
-Measure test coverage using Jacoco:
-
-```bash
-cd rustbridge-java
-./gradlew test jacocoTestReport
-```
-
-Coverage goals:
-- Core logic: >85%
-- FFI boundary: >80%
-- Error handling: >80%
-- Overall: >70%
-
-View the HTML report:
-
-```bash
-open rustbridge-ffm/build/reports/jacoco/test/html/index.html
-```
-
-## Dependencies
-
-Add to `build.gradle` for Kotlin test setup:
-
-```gradle
-dependencies {
-    // Testing
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.9.3'
-    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.9.3'
-    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
-    testImplementation 'org.mockito.kotlin:mockito-kotlin:5.1.0'
-    testImplementation 'org.mockito:mockito-core:5.3.1'
-}
-```
-
-## Test Timeouts
-
-**Always add timeouts to integration tests** to prevent builds from hanging indefinitely. This is especially important for tests involving:
-- Native library loading (FFI)
-- Concurrent operations
-- Resource cleanup / lifecycle management
-
-### Per-Test Timeout
-
-```kotlin
-import org.junit.jupiter.api.Timeout
-import java.util.concurrent.TimeUnit
-
-@Test
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-fun plugin___fullLifecycle___completesSuccessfully() {
-    // Test that must complete within 30 seconds
-}
-```
-
-### Class-Level Timeout
-
-Apply to all tests in a class:
+Load a plugin for each test and close it afterwards, so that tests do not depend on each other:
 
 ```kotlin
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
-class PluginIntegrationTest {
-    @Test
-    fun testOne() { ... }  // 60s timeout
+class CoroutineSupportTest {
 
-    @Test
-    fun testTwo() { ... }  // 60s timeout
-}
-```
+    companion object {
+        private lateinit var pluginPath: Path
 
-### Coroutine Timeouts
+        @JvmStatic
+        @BeforeAll
+        fun setupPluginPath() {
+            pluginPath = TestPluginLoader.findHelloPluginLibrary()
+        }
+    }
 
-For coroutine tests, use `withTimeout`:
+    private lateinit var plugin: Plugin
 
-```kotlin
-@Test
-fun plugin___asyncOperation___completesInTime() = runTest {
-    withTimeout(30.seconds) {
-        val result = plugin.asyncCall("test", request)
-        assertNotNull(result)
+    @BeforeEach
+    fun loadPlugin() {
+        plugin = FfmPluginLoader.load(pluginPath, PluginConfig.defaults().workerThreads(4), null)
+    }
+
+    @AfterEach
+    fun closePlugin() {
+        plugin.close()
     }
 }
 ```
 
-### Global Timeout via Gradle
+A test that needs a plugin only briefly can use `withPlugin`, which closes it when the block
+returns. Some classes number their tests with `@Order`; that only orders the output, and each test
+must still pass on its own.
 
-Configure default timeout in `build.gradle.kts`:
+## Coroutine Tests
+
+Use `runTest` from `kotlinx-coroutines-test`:
 
 ```kotlin
-tasks.withType<Test> {
-    useJUnitPlatform()
-    systemProperty("junit.jupiter.execution.timeout.default", "60s")
+@Test
+fun callAsync___concurrent_calls___all_succeed() = runTest {
+    val requests = (1..10).map { EchoRequest("concurrent $it") }
+
+    val responses = requests.map { request ->
+        async { plugin.callAsync<EchoRequest, EchoResponse>("echo", request) }
+    }.awaitAll()
+
+    assertEquals(10, responses.size)
 }
 ```
 
-### Timeout Guidelines
+`callAsync` and the other suspend functions move the blocking plugin call to `Dispatchers.IO`, so
+it runs on real threads, outside `runTest`'s virtual time. This matters for timeouts:
 
-| Test Type | Recommended Timeout |
-|-----------|-------------------|
-| Unit tests | 5-10 seconds |
-| Integration tests | 30-60 seconds |
-| Performance/stress tests | 2-5 minutes |
+- **Don't wrap such a call in `withTimeout` inside `runTest`.** While the test waits for
+  `Dispatchers.IO`, `runTest` skips virtual time forward, so the timeout expires at once: a
+  `withTimeout(5.seconds)` around a 300 ms call throws `TimeoutCancellationException`.
+- To bound a test in real time, pass a timeout to `runTest` itself:
+  `runTest(timeout = 30.seconds) { ... }`. Its default is 60 seconds.
 
-**Rationale**: Tests that hang indefinitely can block CI pipelines and developer workflows. Timeouts provide fail-fast behavior and clear error messages about which tests are problematic.
+## Inline Functions
 
-## Test Isolation
+Most of the API is `inline` with reified type parameters, so it is compiled into the caller's
+code. A test calling it compiles it just as a user's project would. Test the type shapes that
+reification has to get right (nullable types, generic types such as `List<T>`), as
+`TypedCallErrorsTest` does.
 
-For tests that modify global state or interact with native libraries, isolation prevents interference between tests.
+An inline function's body may only use public or `@PublishedApi internal` declarations, and
+whatever it uses becomes part of what users' code depends on. Keep Jackson out of inline bodies:
+they call the `@PublishedApi internal` helpers `toJson` and `fromJson` in `PluginExtensions.kt`,
+which keep Jackson inside the library.
 
-### Process Isolation
+## Test Timeouts
 
-Fork a new JVM for each test class:
+Every test has a 60-second limit by default: `rustbridge-kotlin/build.gradle.kts` sets
+`junit.jupiter.execution.timeout.default`. Classes that load the plugin also declare
+`@Timeout(value = 60, unit = TimeUnit.SECONDS)`, so the limit is visible in the code. Give a test
+that should finish much sooner its own `@Timeout`, and a coroutine test `runTest(timeout = ...)`
+(see [Coroutine Tests](#coroutine-tests)).
 
-```kotlin
-// build.gradle.kts
-tasks.withType<Test> {
-    forkEvery = 1  // New JVM per test class
-}
+## Running Tests
+
+From `rustbridge-java/`:
+
+```bash
+# The Kotlin module's tests
+./gradlew :rustbridge-kotlin:test
+
+# One test class
+./gradlew :rustbridge-kotlin:test --tests "io.github.jrobhoward.rustbridge.kotlin.CoroutineSupportTest"
+
+# One test (a wildcard also matches backticked names with spaces)
+./gradlew :rustbridge-kotlin:test --tests "*CoroutineSupportTest.callAsync___concurrent_calls___all_succeed"
+
+# Every module, including the rustbridge-ffm tests on Java 25
+./gradlew check
 ```
 
-### JUnit @Isolated Annotation (JUnit 5.9+)
-
-Ensure a test runs alone, not concurrently with others:
-
-```kotlin
-import org.junit.jupiter.api.parallel.Isolated
-
-@Isolated  // Runs without other tests in parallel
-class GlobalStateTest {
-    @Test
-    fun test___modifiesGlobalState___succeeds() { ... }
-}
-```
-
-### Disable Parallel Execution
-
-For test classes that share state:
-
-```kotlin
-import org.junit.jupiter.api.parallel.Execution
-import org.junit.jupiter.api.parallel.ExecutionMode
-
-@Execution(ExecutionMode.SAME_THREAD)
-class SequentialTest {
-    // All tests run sequentially in the same thread
-}
-```
-
-### When to Use Isolation
-
-- Tests that load/unload native libraries
-- Tests that modify global configuration
-- Tests with shared callback handlers
-- Tests involving plugin reload cycles
+The build adds `--enable-preview` on Java 21 and `--enable-native-access=ALL-UNNAMED` to the
+test JVM; nothing needs to be passed by hand.
 
 ## Best Practices
 
-1. **Test names as specifications**: A test name should read like a sentence describing behavior
-2. **Single responsibility**: Each test should verify one logical outcome
-3. **No side effects**: Tests should be independent and idempotent
-4. **Minimal setup**: Only create what's needed for the test
-5. **Clear assertions**: Use descriptive assertion messages for failures
-6. **Avoid test interdependencies**: Don't rely on other tests running first
-7. **Always use timeouts**: Integration tests must have explicit timeouts to prevent hangs
+1. **Test names as specifications**: a test name should read like a sentence describing behavior
+2. **One outcome per test**: each test checks one logical result
+3. **Independent tests**: load and close a plugin in each test; don't rely on test order
+4. **Fakes before the native library**: test the extensions' logic with a fake `Plugin`, and use
+   hello-plugin for what needs a real call
+5. **Real-time limits**: bound coroutine tests with `runTest(timeout = ...)`, never `withTimeout`

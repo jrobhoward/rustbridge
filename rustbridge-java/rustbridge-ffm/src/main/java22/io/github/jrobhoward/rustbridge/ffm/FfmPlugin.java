@@ -54,6 +54,7 @@ public class FfmPlugin implements Plugin {
     private final LogCallback logCallback;
 
     private final CallGuard calls = new CallGuard();
+    private volatile Duration closeTimeout = CLOSE_TIMEOUT;
 
     /** What {@code plugin_get_state} returns for a handle the plugin does not know */
     private static final int UNKNOWN_HANDLE = 255;
@@ -322,13 +323,19 @@ public class FfmPlugin implements Plugin {
         closeState.set(STOPPED);
 
         // Calls in progress may still be running library code: unload it only once they have returned
-        if (calls.awaitIdle(CLOSE_TIMEOUT)) {
+        Duration timeout = closeTimeout;
+        if (calls.awaitIdle(timeout)) {
             // Close the plugin-lifetime arena (unloads the library, frees the upcall stub)
             pluginArena.close();
         } else {
             log.warn("{} call(s) still in progress {} after close; leaving the plugin's library loaded",
-                    calls.inProgress(), CLOSE_TIMEOUT);
+                    calls.inProgress(), timeout);
         }
+    }
+
+    /** Shorten {@link #CLOSE_TIMEOUT}, for tests that need a call to outlast it */
+    void setCloseTimeout(Duration timeout) {
+        closeTimeout = timeout;
     }
 
     /** The plugin's state code, or {@link #UNKNOWN_HANDLE} if it cannot be read */
