@@ -171,6 +171,15 @@ public sealed class NativePlugin : IPlugin
             throw new PluginException("Binary transport not supported by this plugin");
         }
 
+        // The plugin reads this many bytes from the request, so it must not exceed the struct
+        var requestSize = request.ByteSize;
+        var structSize = Unsafe.SizeOf<TRequest>();
+        if (requestSize < 0 || requestSize > structSize)
+        {
+            throw new ArgumentException(
+                $"Request struct reports {requestSize} bytes but is {structSize} bytes", nameof(request));
+        }
+
         var call = EnterOrThrow();
         try
         {
@@ -183,7 +192,7 @@ public sealed class NativePlugin : IPlugin
                     _handle,
                     messageId,
                     requestPtr,
-                    (nuint)request.ByteSize
+                    (nuint)requestSize
                 );
 
                 return ParseRawResponse<TResponse>(response);

@@ -118,6 +118,21 @@ public class BinaryTransportTest : IDisposable
         Assert.Equal(0, response.CacheHit); // flags & 1 == 0
     }
 
+    [SkippableTheory]
+    [InlineData(9)]
+    [InlineData(-1)]
+    public void CallRaw___ByteSizeNotWithinStruct___ThrowsWithoutCallingPlugin(int reportedSize)
+    {
+        SkipIfPluginNotAvailable();
+
+        var request = new MisreportedSizeRequest { ReportedSize = reportedSize };
+
+        Assert.Throws<ArgumentException>(() =>
+            _plugin!.CallRaw<MisreportedSizeRequest, SmallResponseRaw>(MsgBenchSmall, request));
+
+        Assert.Equal(LifecycleState.Active, _plugin!.State);
+    }
+
     [SkippableFact]
     public void CallRaw___ConcurrentCalls___AllSucceed()
     {
@@ -226,6 +241,18 @@ public class BinaryTransportTest : IDisposable
     }
 
     // ==================== Binary Struct Types ====================
+
+    /// <summary>
+    /// An 8-byte struct whose ByteSize reports whatever the test sets.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MisreportedSizeRequest : IBinaryStruct
+    {
+        public int Value;
+        public int ReportedSize;
+
+        public int ByteSize => ReportedSize;
+    }
 
     /// <summary>
     /// Small benchmark request (C struct version).

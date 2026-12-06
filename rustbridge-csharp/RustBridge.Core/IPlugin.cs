@@ -73,6 +73,9 @@ public interface IPlugin : IDisposable
     /// <param name="request">The request struct.</param>
     /// <returns>The response struct.</returns>
     /// <exception cref="PluginException">If the call fails.</exception>
+    /// <exception cref="ArgumentException">
+    /// If the request's <see cref="IBinaryStruct.ByteSize"/> is negative or larger than the struct.
+    /// </exception>
     TResponse CallRaw<TRequest, TResponse>(int messageId, TRequest request)
         where TRequest : unmanaged, IBinaryStruct
         where TResponse : unmanaged, IBinaryStruct;
