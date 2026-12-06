@@ -365,9 +365,14 @@ impl NativePlugin {
         }
     }
 
-    /// Report a failed call as `NotActive` if the plugin is not active.
+    /// Report a call the plugin refused for its state as `NotActive`.
+    ///
+    /// Only an invalid-state error (code 1, which is also what a removed
+    /// handle gives) is replaced. Any other error is the call's own: a call
+    /// that panicked, for example, fails with code 11 and leaves the plugin
+    /// Failed, and must not be reported as refused.
     fn explain_failure<T>(&self, result: ConsumerResult<T>) -> ConsumerResult<T> {
-        if result.is_err() {
+        if let Err(ConsumerError::CallFailed(PluginError::InvalidState { .. })) = &result {
             let state = self.state();
             if !state.can_handle_requests() {
                 return Err(ConsumerError::NotActive(state));

@@ -443,12 +443,19 @@ fn NativePlugin___call___handler_panics___fails_and_plugin_is_failed() {
 
     let result = plugin.call("test.panic", "{}");
 
+    let Err(ConsumerError::CallFailed(error)) = result else {
+        panic!("expected CallFailed, got {result:?}");
+    };
+    assert_eq!(error.error_code(), 11);
+    assert!(
+        error.to_string().contains("test.panic was called"),
+        "the panic message is missing: {error}"
+    );
+    assert_eq!(plugin.state(), LifecycleState::Failed);
     assert!(matches!(
-        result,
+        plugin.call("echo", r#"{"message": "after"}"#),
         Err(ConsumerError::NotActive(LifecycleState::Failed))
     ));
-    assert_eq!(plugin.state(), LifecycleState::Failed);
-    assert!(plugin.call("echo", r#"{"message": "after"}"#).is_err());
     plugin.shutdown().unwrap();
 }
 
