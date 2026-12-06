@@ -198,6 +198,107 @@ public class EdgeCaseTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task Dispose___WhileCallInProgress___UnloadsAfterCallReturns()
+    {
+        SkipIfPluginNotAvailable();
+        Skip.If(_libraryPath == null);
+        var plugin = (NativePlugin)NativePluginLoader.Load(_libraryPath);
+        using var started = new ManualResetEventSlim();
+        var callTask = Task.Run(() =>
+        {
+            started.Set();
+            try
+            {
+                plugin.Call("test.sleep", """{"duration_ms": 300}""");
+            }
+            catch (PluginException)
+            {
+                // A call cut short by shutdown fails; either outcome is fine
+            }
+        });
+        started.Wait();
+        await Task.Delay(50);
+
+        plugin.Dispose();
+        var callDoneAtDispose = callTask.IsCompleted;
+        var loadedAfterDispose = plugin.IsLibraryLoaded;
+        await callTask;
+
+        Assert.True(callDoneAtDispose, "Dispose returned while a call was still in the library");
+        Assert.False(loadedAfterDispose, "library still loaded after Dispose");
+    }
+
+    [SkippableFact]
+    public async Task Dispose___CallInProgress___WaitsForItBeforeUnloading()
+    {
+        SkipIfPluginNotAvailable();
+        Skip.If(_libraryPath == null);
+        var plugin = (NativePlugin)NativePluginLoader.Load(_libraryPath);
+        var call = plugin.Calls.Enter();
+
+        var dispose = Task.Run(plugin.Dispose);
+        await Task.Delay(200);
+        var loadedDuringCall = plugin.IsLibraryLoaded;
+        var disposeDoneDuringCall = dispose.IsCompleted;
+        plugin.Calls.Exit(call);
+        await dispose;
+
+        Assert.True(loadedDuringCall, "library unloaded while a call was in progress");
+        Assert.False(disposeDoneDuringCall, "Dispose returned while a call was in progress");
+        Assert.False(plugin.IsLibraryLoaded, "library still loaded after the call returned");
+    }
+
+    [SkippableFact]
+    public async Task Dispose___DuringLoggingCallsOnOtherThreads___CallsSucceedOrReportDisposed()
+    {
+        SkipIfPluginNotAvailable();
+        Skip.If(_libraryPath == null);
+        var logged = 0;
+        var config = PluginConfig.Defaults().WithLogLevel(LogLevel.Debug);
+        var plugin = (NativePlugin)NativePluginLoader.Load(
+            _libraryPath, config, (_, _, _) => Interlocked.Increment(ref logged));
+        var stop = 0;
+        var succeeded = 0;
+        var disposedErrors = 0;
+        var unexpected = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        var callers = Enumerable.Range(0, 8).Select(_ => Task.Factory.StartNew(() =>
+        {
+            while (Volatile.Read(ref stop) == 0)
+            {
+                try
+                {
+                    plugin.Call("echo", """{"message": "dispose test"}""");
+                    Interlocked.Increment(ref succeeded);
+                }
+                catch (Exception e) when (e is ObjectDisposedException or PluginException)
+                {
+                    Interlocked.Increment(ref disposedErrors);
+                }
+                catch (Exception e)
+                {
+                    unexpected.Add(e);
+                }
+            }
+        }, TaskCreationOptions.LongRunning)).ToArray();
+        await Task.Delay(200);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        plugin.Dispose();
+        var disposeMillis = watch.ElapsedMilliseconds;
+        var loadedAfterDispose = plugin.IsLibraryLoaded;
+        await Task.Delay(50);
+        Volatile.Write(ref stop, 1);
+        await Task.WhenAll(callers);
+
+        Assert.Empty(unexpected);
+        Assert.True(succeeded > 0, "no call succeeded before Dispose");
+        Assert.True(disposedErrors > 0, "no call saw the plugin disposed");
+        Assert.True(logged > 0, "no call logged");
+        Assert.False(loadedAfterDispose, "library still loaded after Dispose");
+        Assert.True(disposeMillis < 5_000, $"Dispose waited for its timeout: {disposeMillis} ms");
+    }
+
+    [SkippableFact]
     public void Call___AfterDispose___ThrowsObjectDisposedException()
     {
         SkipIfPluginNotAvailable();

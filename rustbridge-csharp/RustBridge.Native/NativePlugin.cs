@@ -13,6 +13,8 @@ namespace RustBridge.Native;
 /// <para>
 /// <b>Thread Safety</b>: This class is thread-safe. The underlying Rust plugin
 /// implementation is also thread-safe (Send + Sync), allowing true concurrent execution.
+/// <see cref="Dispose"/> may be called while other threads are calling the plugin: it
+/// waits for their calls to return before it unloads the library.
 /// </para>
 /// </summary>
 public sealed class NativePlugin : IPlugin
@@ -21,7 +23,10 @@ public sealed class NativePlugin : IPlugin
     private readonly IntPtr _handle;
     private readonly LogCallback? _logCallback;
     private readonly GCHandle? _callbackHandle;
-    private volatile bool _disposed;
+    private readonly CallGuard _calls = new();
+
+    /// <summary>How long <see cref="Dispose"/> waits for calls in progress to return</summary>
+    private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(5);
 
     internal NativePlugin(
         NativeLibraryHandle library,
@@ -40,12 +45,21 @@ public sealed class NativePlugin : IPlugin
     {
         get
         {
-            if (_disposed)
+            var call = _calls.Enter();
+            if (call < 0)
             {
                 return LifecycleState.Stopped;
             }
 
-            var stateCode = _library.PluginGetState(_handle);
+            byte stateCode;
+            try
+            {
+                stateCode = _library.PluginGetState(_handle);
+            }
+            finally
+            {
+                _calls.Exit(call);
+            }
             if (stateCode == 255)
             {
                 throw new InvalidOperationException("Invalid plugin handle");
@@ -57,25 +71,31 @@ public sealed class NativePlugin : IPlugin
     /// <inheritdoc/>
     public string Call(string typeTag, string request)
     {
-        ThrowIfDisposed();
-
         var typeTagBytes = Encoding.UTF8.GetBytes(typeTag + '\0');
         var requestBytes = Encoding.UTF8.GetBytes(request);
 
-        unsafe
+        var call = EnterOrThrow();
+        try
         {
-            fixed (byte* typeTagPtr = typeTagBytes)
-            fixed (byte* requestPtr = requestBytes)
+            unsafe
             {
-                var buffer = _library.PluginCall(
-                    _handle,
-                    (IntPtr)typeTagPtr,
-                    (IntPtr)requestPtr,
-                    (nuint)requestBytes.Length
-                );
+                fixed (byte* typeTagPtr = typeTagBytes)
+                fixed (byte* requestPtr = requestBytes)
+                {
+                    var buffer = _library.PluginCall(
+                        _handle,
+                        (IntPtr)typeTagPtr,
+                        (IntPtr)requestPtr,
+                        (nuint)requestBytes.Length
+                    );
 
-                return ParseResultBuffer(buffer);
+                    return ParseResultBuffer(buffer);
+                }
             }
+        }
+        finally
+        {
+            _calls.Exit(call);
         }
     }
 
@@ -91,8 +111,15 @@ public sealed class NativePlugin : IPlugin
     /// <inheritdoc/>
     public void SetLogLevel(LogLevel level)
     {
-        ThrowIfDisposed();
-        _library.PluginSetLogLevel(_handle, (byte)level);
+        var call = EnterOrThrow();
+        try
+        {
+            _library.PluginSetLogLevel(_handle, (byte)level);
+        }
+        finally
+        {
+            _calls.Exit(call);
+        }
     }
 
     /// <inheritdoc/>
@@ -100,8 +127,15 @@ public sealed class NativePlugin : IPlugin
     {
         get
         {
-            ThrowIfDisposed();
-            return (long)_library.PluginGetRejectedCount(_handle);
+            var call = EnterOrThrow();
+            try
+            {
+                return (long)_library.PluginGetRejectedCount(_handle);
+            }
+            finally
+            {
+                _calls.Exit(call);
+            }
         }
     }
 
@@ -113,52 +147,64 @@ public sealed class NativePlugin : IPlugin
         where TRequest : unmanaged, IBinaryStruct
         where TResponse : unmanaged, IBinaryStruct
     {
-        ThrowIfDisposed();
-
         if (!HasBinaryTransport)
         {
             throw new PluginException("Binary transport not supported by this plugin");
         }
 
-        unsafe
+        var call = EnterOrThrow();
+        try
         {
-            // Get pointer to request struct
-            var requestPtr = (IntPtr)Unsafe.AsPointer(ref request);
+            unsafe
+            {
+                // Get pointer to request struct
+                var requestPtr = (IntPtr)Unsafe.AsPointer(ref request);
 
-            var response = _library.PluginCallRaw!(
-                _handle,
-                messageId,
-                requestPtr,
-                (nuint)request.ByteSize
-            );
+                var response = _library.PluginCallRaw!(
+                    _handle,
+                    messageId,
+                    requestPtr,
+                    (nuint)request.ByteSize
+                );
 
-            return ParseRawResponse<TResponse>(response);
+                return ParseRawResponse<TResponse>(response);
+            }
+        }
+        finally
+        {
+            _calls.Exit(call);
         }
     }
 
     /// <inheritdoc/>
     public byte[] CallRawBytes(int messageId, byte[] request)
     {
-        ThrowIfDisposed();
-
         if (!HasBinaryTransport)
         {
             throw new PluginException("Binary transport not supported by this plugin");
         }
 
-        unsafe
+        var call = EnterOrThrow();
+        try
         {
-            fixed (byte* requestPtr = request)
+            unsafe
             {
-                var response = _library.PluginCallRaw!(
-                    _handle,
-                    messageId,
-                    (IntPtr)requestPtr,
-                    (nuint)request.Length
-                );
+                fixed (byte* requestPtr = request)
+                {
+                    var response = _library.PluginCallRaw!(
+                        _handle,
+                        messageId,
+                        (IntPtr)requestPtr,
+                        (nuint)request.Length
+                    );
 
-                return ParseRawResponseToBytes(response);
+                    return ParseRawResponseToBytes(response);
+                }
             }
+        }
+        finally
+        {
+            _calls.Exit(call);
         }
     }
 
@@ -251,8 +297,8 @@ public sealed class NativePlugin : IPlugin
     /// <inheritdoc/>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        // Only the first Dispose goes on, even when several threads call it at once
+        if (!_calls.Close()) return;
 
         try
         {
@@ -267,12 +313,26 @@ public sealed class NativePlugin : IPlugin
             Console.Error.WriteLine($"Warning: Exception during plugin shutdown: {ex.Message}");
         }
 
-        // Free the GC handle for the callback delegate
-        _callbackHandle?.Free();
-
-        // Free the native library
-        _library.Dispose();
+        // Calls in progress may still be running library code, which may call the log
+        // callback: free the delegate and unload the library only once they have returned
+        if (_calls.AwaitIdle(DisposeTimeout))
+        {
+            _callbackHandle?.Free();
+            _library.Dispose();
+        }
+        else
+        {
+            Console.Error.WriteLine(
+                $"Warning: {_calls.InProgress()} call(s) still in progress {DisposeTimeout.TotalSeconds} s " +
+                "after Dispose; leaving the plugin's library loaded");
+        }
     }
+
+    /// <summary>Whether the plugin's library is still loaded (for tests)</summary>
+    internal bool IsLibraryLoaded => _library.IsLoaded;
+
+    /// <summary>The plugin's calls in progress (for tests)</summary>
+    internal CallGuard Calls => _calls;
 
     // Errors from before the handler runs, and panics, are plain text. Others are in an envelope.
     private static string GetErrorMessage(string response)
@@ -344,11 +404,17 @@ public sealed class NativePlugin : IPlugin
         }
     }
 
-    private void ThrowIfDisposed()
+    /// <summary>
+    /// Start a call that uses the library, or throw if the plugin is disposed.
+    /// </summary>
+    /// <returns>The index to pass to <see cref="CallGuard.Exit"/> when the call returns</returns>
+    private int EnterOrThrow()
     {
-        if (_disposed)
+        var call = _calls.Enter();
+        if (call < 0)
         {
             throw new ObjectDisposedException(nameof(NativePlugin), "Plugin has been closed");
         }
+        return call;
     }
 }
