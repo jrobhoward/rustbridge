@@ -145,6 +145,8 @@ plugin, err := rustbridge.Load(pluginPath,
 
 Log level can be changed at runtime with `plugin.SetLogLevel(rustbridge.LogLevelError)`.
 
+The log handler is process-wide, not per plugin. Each `Load` that sets one replaces the previous handler, and the current handler receives messages from every loaded plugin. A `Load` installs its handler only after the plugin has initialised, so messages a plugin logs *during* its own `plugin_init` (startup, configuration errors) go to the handler that was in place before that `Load`, or are dropped if there was none. The other host packages deliver those messages to the new handler. If a startup message matters, set the handler on an earlier `Load`, or report the problem from the error that `Load` returns.
+
 ## Binary Transport (Advanced)
 
 For performance-critical paths, binary transport avoids JSON serialization overhead by using fixed-layout C structs. The package provides `SmallRequestRaw` (76 bytes) and `SmallResponseRaw` (80 bytes) with compile-time size assertions matching the Rust `#[repr(C)]` layout.

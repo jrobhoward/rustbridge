@@ -6,16 +6,9 @@ This document describes the testing conventions for Kotlin code in the rustbridg
 
 ## Code Quality Requirements
 
-### Ktlint
+### Checks
 
-All Kotlin code must pass ktlint formatting:
-
-```bash
-cd rustbridge-java
-./gradlew ktlintCheck
-```
-
-This must run with **zero violations** before code is considered ready for review.
+No ktlint task is configured in this build. `./gradlew check` runs all the checks that exist (the test suites of every module, Kotlin included). Run it before code is considered ready for review.
 
 ### Use of `.let`, `.run`, and Error Handling in Tests
 
@@ -410,9 +403,6 @@ dependencies {
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
     testImplementation 'org.mockito.kotlin:mockito-kotlin:5.1.0'
     testImplementation 'org.mockito:mockito-core:5.3.1'
-
-    // Code quality
-    ktlintClasspath 'com.pinterest:ktlint:1.1.0'
 }
 ```
 

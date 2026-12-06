@@ -186,7 +186,9 @@ public class NativePluginLifecycleTests
         var config = PluginConfig.Defaults().Set("callback", (Func<int>)(() => 1));
         var path = Path.Combine(AppContext.BaseDirectory, "does-not-exist", MissingLibrary);
 
-        Assert.Throws<NotSupportedException>(() => NativePluginLoader.Load(path, config));
+        var ex = Assert.Throws<PluginException>(() => NativePluginLoader.Load(path, config));
+
+        Assert.IsType<NotSupportedException>(ex.InnerException);
     }
 
     private static string RequireLibraryPath()

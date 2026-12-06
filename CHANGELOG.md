@@ -62,6 +62,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 ### Fixed
 - **Java/Kotlin**: A log callback that throws an `Error`, such as a failed `AssertionError` or a `StackOverflowError`, no longer ends the JVM. The call still succeeds and later messages still arrive
 - **Python**: A `shutdown()` refused on a plugin's own thread keeps the log callback alive, so later log messages no longer crash the process. A plugin left open at interpreter exit is closed by an `atexit` hook, instead of aborting the process
+- **C#**: `NativePluginLoader.Load` throws `PluginException` when the config cannot be serialised, as its documentation says, instead of `NotSupportedException`. The original exception is the inner exception. Code that caught `NotSupportedException` from `Load` must catch `PluginException` instead
 - **Python**: A library without the plugin symbols raises `PluginException`, as documented, instead of `AttributeError`
 - **Erlang**: `call_raw` returns the response bytes decoded, not base64-encoded. Requests may be iodata, as `json:encode/1` returns. A command the port driver cannot parse is answered with its own request id, so the caller no longer waits for its whole timeout
 - **Go**: A binary call rejects a negative size or a nil request with a positive size, and a response of 2 GiB or more returns an error, instead of wrapping the length

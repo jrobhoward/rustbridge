@@ -6,16 +6,9 @@ This document describes the testing conventions for Java code in the rustbridge 
 
 ## Code Quality Requirements
 
-### Checkstyle
+### Checks
 
-All Java code must pass Checkstyle validation:
-
-```bash
-cd rustbridge-java
-./gradlew checkstyleMain checkstyleTest
-```
-
-This must run with **zero violations** before code is considered ready for review.
+No Checkstyle task is configured in this build. `./gradlew check` runs all the checks that exist (the test suites of every module). Run it before code is considered ready for review.
 
 ### Use of Assertions in Tests
 
@@ -464,9 +457,6 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter-params:5.9.3'
     testImplementation 'org.mockito:mockito-core:5.3.1'
     testImplementation 'org.mockito:mockito-inline:5.3.1'
-
-    // Code quality
-    checkstyle 'com.puppycrawl.tools:checkstyle:10.12.3'
 }
 
 test {
