@@ -10,6 +10,16 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+Rust 3.0.0; 2.0.0 of the Java/Kotlin, C# and Python packages and the Erlang
+application; and the Go module, under a new path. The C ABI and the `.rbp`
+bundle format are unchanged, so plugins and the applications that load them
+can be upgraded separately, in any order. In short:
+
+- **An API that can grow without a major version.** Public enums and structs that may gain variants or fields are `#[non_exhaustive]`, with constructors and setters. `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` are implementation details of `rustbridge` and expose less. Building on 2.0.0, which took other libraries' types out of the Rust API, the Java/Kotlin API no longer includes Jackson apart from its annotations. Adding a field or variant, or taking a dependency's new major version, should no longer force a major release
+- **Signatures are checked against a key you trust.** Loading a bundle needs the publisher's public key, or verification turned off explicitly. All six loaders accept and reject the same signature files
+- **Calls on many threads scale.** A call no longer writes memory that other threads' calls write too. On a 16-core AMD Threadripper, a Rust host makes 86M binary calls per second with 16 threads, against 4.1M before, and 11.7M JSON calls, against 0.6M; Java makes 38M binary calls, against 4.1M. On an Apple M1, Java (JDK 25) makes 22.9M binary calls per second with 8 threads, against 1.3-1.9M with 1.0.0. JSON calls on one thread are faster too, by about 200 ns per call from C# and Go. See [docs/BENCHMARK_RESULTS.md](./docs/BENCHMARK_RESULTS.md#changes-since-100) and [docs/CALL_SCALING.md](./docs/CALL_SCALING.md)
+- **Closing a plugin is safe while it is in use.** The Java/Kotlin, C#, Python and Go packages wait for calls on other threads to return before they unload the library. A close from one of the plugin's own threads is refused and can be retried. Panics are caught in every FFI function, and undefined behaviour in binary transport and log callbacks is fixed
+
 See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins and applications.
 
 ### Breaking

@@ -4,6 +4,8 @@ This guide is for plugins and applications that use rustbridge 1.x or 2.x. The [
 
 Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed. Some fixes need both sides on 3.0, though: for example, closing a plugin again after a refused close (see [below](#closing-a-plugin-from-its-own-log-callback)) needs a 3.0 plugin and a 3.0 host package. Upgrade both to get all of them.
 
+The same goes for speed. A 3.0 plugin takes less time to return a JSON response, and lets calls on many threads run without contending. The Java and Kotlin packages need 2.0 too for calls on several threads to scale: with 1.x, they still contend in the host. The Python package needs 2.0 to copy large requests and responses in one step, not byte by byte. See [Benchmark Results](./BENCHMARK_RESULTS.md#changes-since-100).
+
 ## Plugins
 
 1. Use Rust 1.93.1 or later.
