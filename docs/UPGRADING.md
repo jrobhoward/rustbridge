@@ -2,7 +2,7 @@
 
 This guide is for plugins and applications that use rustbridge 1.x or 2.x. The [changelog](../CHANGELOG.md) lists every change.
 
-Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed.
+Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed. Some fixes need both sides on 3.0, though: for example, closing a plugin again after a refused close (see [below](#closing-a-plugin-from-its-own-log-callback)) needs a 3.0 plugin and a 3.0 host package. Upgrade both to get all of them.
 
 ## Plugins
 
@@ -18,6 +18,15 @@ Most plugins need no other change. If yours does not compile, look for these:
 | `PluginConfig { ... }` | `PluginConfig::default()`, then `with_log_level(...)` or set the fields |
 | `impl_plugin!`, `#[rustbridge_plugin]` or `#[rustbridge_handler]` | Remove it. They did not do anything useful |
 | `rustbridge_ffi::plugin_entry!` | `rustbridge_entry!` |
+| `RbResponse::as_ref` | `RbResponse::read` |
+
+These compile unchanged but behave differently:
+
+- **The constructor gets the host's configuration.** A plugin created with `rustbridge_entry!(MyPlugin::create)` was always built with `Default`, because no host passed the configuration data on. Now `create_configured` receives it, and an error from it makes `plugin_init` fail.
+- **`shutdown_timeout_ms` is respected.** It was always 5 seconds.
+- **`log_level` applies to every plugin instance**, not only the first one in a process.
+- **Hosts get JSON responses exactly as the plugin wrote them.** Previously their keys were sorted and their whitespace removed.
+- **Binary transport:** if your plugin reads request or response structs by casting a byte pointer to a struct reference, as the old examples did, read them with `ptr::read_unaligned` instead. The cast is undefined behaviour when the bytes are not aligned.
 
 ## Applications that load plugins
 
@@ -34,10 +43,65 @@ The Java, Kotlin, C# and Python packages go from 1.x to 2.0.
 | Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` |
 | Rust | `SignatureCheck::TrustedKey(key)` | `SignatureCheck::Skip` |
 
+**Error messages are the plugin's message.** Previously they were the plugin's whole JSON response, so code that parsed the message must read it as text instead.
+
 Other changes by language:
 
-- **Java, Kotlin**: If your code uses Jackson for more than its annotations, add it as a dependency, because rustbridge no longer provides it. Recompile code that uses the Kotlin extensions. The Kotlin extensions need Kotlin 2.3 or later.
-- **Python**: Python 3.11 or later is required. Reading a bundle's manifest or schemas also needs the key.
-- **Go**: Go 1.26 or later is required, and the module is now `github.com/jrobhoward/rustbridge/rustbridge-go`. Reading a bundle's manifest also needs the key.
-- **Erlang**: `start_link_bundle` always takes an options map.
-- **Rust**: the bundle loading functions of `rustbridge-consumer` take a `SignatureCheck`, and a `match` on `ConsumerError` needs a wildcard arm.
+- **Java, Kotlin**
+  - If your code uses Jackson for more than its annotations, add it as a dependency, because rustbridge no longer provides it.
+  - Recompile code that uses the Kotlin extensions. The Kotlin extensions need Kotlin 2.3 or later.
+  - `close()` waits up to 5 seconds for calls in progress on other threads to return. Previously it failed with an `IllegalStateException`.
+- **C#**
+  - `NativePluginLoader.Load` throws `PluginException` when the config cannot be serialised. Code that caught `NotSupportedException` must catch `PluginException` instead.
+  - `Dispose` waits up to 5 seconds for calls in progress on other threads to return.
+- **Python**
+  - Python 3.11 or later is required.
+  - Reading a bundle's manifest or schemas also needs the key.
+  - A library without the plugin symbols raises `PluginException` instead of `AttributeError`.
+  - `state` returns `STOPPED` while another thread closes the plugin, instead of raising `PluginException`.
+- **Go**
+  - Go 1.26 or later is required, and the module is now `github.com/jrobhoward/rustbridge/rustbridge-go`.
+  - `LoadBundle` takes the trusted public key as its second argument. To load without verifying, use `NewBundleLoader(WithVerifySignatures(false)).Load(path, opts...)`.
+  - Reading a bundle's manifest also needs the key.
+  - `Close` returns an error when the plugin does not stop, and waits up to 5 seconds for calls in progress to return.
+  - `State` returns `StateStopped` while another goroutine closes the plugin, instead of the unknown state 255.
+  - A plugin that panics returns an error with the panic message and code 11. Previously it was a JSON parse error.
+- **Erlang**
+  - `start_link_bundle` always takes an options map.
+  - `call_raw` returns the response bytes as they are. Previously they were base64-encoded: remove any decoding.
+  - A call that panics returns `{error, {11, Message}}`. Previously the code was 1.
+- **Rust** (`rustbridge-consumer`)
+  - The bundle loading functions take a `SignatureCheck`, and `load_bundle_with_verification` is removed: use `load_bundle_with_config`.
+  - A `match` on `ConsumerError` needs a wildcard arm.
+  - A call that panics returns `ConsumerError::CallFailed` with error code 11 and the panic message. Previously it returned `NotActive(Failed)`. Later calls still return `NotActive(Failed)`.
+  - `state()` returns `Stopped` while another thread shuts the plugin down. Previously it returned `Failed`.
+- **Rust** (`rustbridge-bundle` and the other sub-crates)
+  - Signing bundles needs the new `sign` feature. Verifying does not.
+  - `BundleLoader`'s signature checks take a `SignatureCheck` instead of a `bool` and an optional key, and the `_with_key` variants are removed.
+  - The manifest types are `#[non_exhaustive]`: use their constructors or `Default`, then set fields.
+  - `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` expose less. Depend on `rustbridge` where you can.
+- **C**: `RbLogCallback` in `include/rustbridge_types.h` has a `target` parameter that the header used to leave out. Add it to your callback.
+
+## Closing a plugin from its own log callback
+
+A log callback may run on one of the plugin's own threads. Closing the plugin from there is refused: the plugin keeps running and its library stays loaded, because unloading it under that thread could crash the process. Previously the close failed partway.
+
+Close the plugin again from another thread, and it stops and unloads as usual. A refused close shows up as:
+
+| Language | Refused close |
+|----------|---------------|
+| Java, Kotlin | `close()` logs a warning |
+| C# | `Dispose` writes a warning |
+| Python | `shutdown()` returns `False`; the plugin is closed again at interpreter exit |
+| Go | `Close` returns an error |
+| Rust | `shutdown()` returns an error |
+
+See "Closing a Plugin from Its Own Callbacks" in [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md).
+
+## Signing keys
+
+`rustbridge keygen` now creates secret keys that only you can read. Keys made with earlier versions may be readable by other users:
+
+```bash
+chmod 600 ~/.rustbridge/signing.key
+```
