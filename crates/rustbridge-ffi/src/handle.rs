@@ -297,6 +297,14 @@ impl PluginHandle {
     pub fn rejected_request_count(&self) -> u64 {
         self.rejected_requests.load(Ordering::Relaxed)
     }
+
+    /// Permits of the request limiter that no call holds, if there is a limit
+    #[cfg(test)]
+    pub(crate) fn free_permits(&self) -> Option<usize> {
+        self.request_limiter
+            .as_ref()
+            .map(RequestLimiter::free_permits)
+    }
 }
 
 // Plugin handles are used from any host thread

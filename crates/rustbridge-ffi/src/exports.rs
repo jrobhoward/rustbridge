@@ -747,3 +747,7 @@ mod exports_tests;
 #[cfg(test)]
 #[path = "exports/ffi_boundary_tests.rs"]
 mod ffi_boundary_tests;
+
+#[cfg(test)]
+#[path = "exports/panic_table_tests.rs"]
+mod panic_table_tests;

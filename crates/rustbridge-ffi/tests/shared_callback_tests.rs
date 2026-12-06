@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use rustbridge_core::{LifecycleState, Plugin, PluginContext, PluginError, PluginResult};
 use rustbridge_ffi::{plugin_call, plugin_get_state, plugin_init, plugin_shutdown};
 use rustbridge_logging::LogCallbackManager;
+use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -45,11 +46,20 @@ impl Plugin for TestPlugin {
         type_tag: &str,
         _payload: &[u8],
     ) -> PluginResult<Vec<u8>> {
-        if type_tag == "log_later" {
-            // Logs from a worker thread, after this call has returned
-            tokio::spawn(async {
-                tracing::error!("logged on a worker");
-            });
+        match type_tag {
+            "log_later" => {
+                // Logs from a worker thread, after this call has returned
+                tokio::spawn(async {
+                    tracing::error!("logged on a worker");
+                });
+            }
+            "churn" => {
+                tracing::error!("churn on the calling thread");
+                tokio::spawn(async {
+                    tracing::error!("churn on a worker");
+                });
+            }
+            _ => {}
         }
         Ok(b"{}".to_vec())
     }
@@ -203,6 +213,121 @@ fn plugin_init_and_shutdown___instances_on_several_threads___all_stop_and_callba
         }
     });
 
+    assert_eq!(LogCallbackManager::global().plugin_count(), 0);
+    assert!(LogCallbackManager::global().get_callback().is_none());
+}
+
+/// Instances in the churn test that have a callback of their own
+const CHURN_SLOTS: usize = 4;
+
+/// Whether slot `i`'s instance may have its callback called: from just before
+/// `plugin_init` until `plugin_shutdown` returns
+static CHURN_LIVE: [AtomicBool; CHURN_SLOTS] = [const { AtomicBool::new(false) }; CHURN_SLOTS];
+/// Calls of a slot's callback when it was not live
+static CHURN_LATE: AtomicUsize = AtomicUsize::new(0);
+/// Messages delivered, from calling threads and from workers
+static CHURN_DELIVERED: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// Set when this thread's call delivered its message
+    static CHURN_GOT_MESSAGE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A callback of its own for each slot: the callback is a plain function, so
+/// the function is what tells the instances apart
+extern "C" fn churn_callback<const SLOT: usize>(
+    _: u8,
+    _: *const c_char,
+    message: *const u8,
+    len: usize,
+) {
+    if !CHURN_LIVE[SLOT].load(Ordering::SeqCst) {
+        CHURN_LATE.fetch_add(1, Ordering::SeqCst);
+    }
+    CHURN_DELIVERED.fetch_add(1, Ordering::SeqCst);
+    let message = unsafe { std::slice::from_raw_parts(message, len) };
+    if message == b"churn on the calling thread" {
+        CHURN_GOT_MESSAGE.with(|got| got.set(true));
+    }
+}
+
+const CHURN_CALLBACKS: [rustbridge_logging::LogCallback; CHURN_SLOTS] = [
+    churn_callback::<0>,
+    churn_callback::<1>,
+    churn_callback::<2>,
+    churn_callback::<3>,
+];
+
+/// One call that logs on the calling thread and from a spawned task. Returns
+/// whether the message from the calling thread reached a callback.
+fn churn_call(handle: *mut c_void) -> bool {
+    CHURN_GOT_MESSAGE.with(|got| got.set(false));
+    let tag = c"churn";
+    let body = b"{}";
+    let mut buffer = unsafe { plugin_call(handle, tag.as_ptr(), body.as_ptr(), body.len()) };
+    assert!(!buffer.is_error());
+    unsafe { buffer.free() };
+    CHURN_GOT_MESSAGE.with(Cell::get)
+}
+
+#[test]
+fn plugin_init_and_shutdown___instances_with_callbacks_churn_while_logging___no_late_callback_and_no_lost_message()
+ {
+    let _serial = serial();
+    CHURN_LATE.store(0, Ordering::SeqCst);
+    CHURN_DELIVERED.store(0, Ordering::SeqCst);
+    let lost = AtomicUsize::new(0);
+    let cycles = AtomicUsize::new(0);
+    let deadline = Instant::now() + Duration::from_secs(1);
+
+    std::thread::scope(|scope| {
+        for (slot, callback) in CHURN_CALLBACKS.into_iter().enumerate() {
+            let (lost, cycles) = (&lost, &cycles);
+            scope.spawn(move || {
+                while Instant::now() < deadline {
+                    CHURN_LIVE[slot].store(true, Ordering::SeqCst);
+                    let handle = init(Behaviour::Succeeds, Some(callback));
+                    assert!(!handle.is_null());
+                    for _ in 0..5 {
+                        // This instance's registration exists, so some callback must get it
+                        if !churn_call(handle) {
+                            lost.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                    assert!(shutdown(handle));
+                    CHURN_LIVE[slot].store(false, Ordering::SeqCst);
+                    cycles.fetch_add(1, Ordering::SeqCst);
+                    // Leave a gap in which a late call of this callback is seen
+                    let gap = Instant::now() + Duration::from_micros(200);
+                    while Instant::now() < gap {
+                        std::thread::yield_now();
+                    }
+                }
+            });
+        }
+        // An instance without a callback, whose shutdown must not clear the others'
+        scope.spawn(move || {
+            while Instant::now() < deadline {
+                let handle = init(Behaviour::Succeeds, None);
+                assert!(!handle.is_null());
+                churn_call(handle);
+                assert!(shutdown(handle));
+            }
+        });
+    });
+
+    assert!(cycles.load(Ordering::SeqCst) > CHURN_SLOTS);
+    assert!(CHURN_DELIVERED.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        CHURN_LATE.load(Ordering::SeqCst),
+        0,
+        "callbacks called after their instance's plugin_shutdown returned"
+    );
+    assert_eq!(
+        lost.load(Ordering::SeqCst),
+        0,
+        "messages logged during a call on an instance with a callback were not delivered"
+    );
     assert_eq!(LogCallbackManager::global().plugin_count(), 0);
     assert!(LogCallbackManager::global().get_callback().is_none());
 }
