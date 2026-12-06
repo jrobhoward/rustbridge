@@ -116,6 +116,9 @@ Binary transport uses C-compatible structs for high-performance scenarios.
 - Calling from C/C++/Java FFM where struct mapping is natural
 - High-frequency calls (>10K ops/s)
 
+Binary calls are not limited by `max_concurrent_ops` and are not counted in the rejected-request
+count: that limit applies to JSON calls only.
+
 ### Defining Binary Messages (Rust)
 
 Binary messages must be `#[repr(C)]` structs with fixed layouts:

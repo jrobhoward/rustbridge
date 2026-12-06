@@ -39,8 +39,8 @@ stateDiagram-v2
     Starting --> Active: on_start() succeeds
     Starting --> Failed: on_start() fails
     Active --> Stopping: plugin_shutdown()
-    Stopping --> Stopped: on_stop() succeeds
-    Stopping --> Failed: on_stop() fails or timeout
+    Stopping --> Stopped: on_stop() succeeds or times out
+    Stopping --> Failed: on_stop() fails
     Stopped --> [*]
     Failed --> [*]
 ```
@@ -99,17 +99,24 @@ stateDiagram-v2
 **Description**: Plugin is shutting down.
 
 **What happens:**
-- Framework calls `Plugin::on_stop()`
+- New requests are rejected
+- Framework calls `Plugin::on_stop()`, for up to `shutdown_timeout_ms`
 - Plugin releases resources
-- In-flight requests complete or are cancelled
-- Async runtime shuts down
+- `plugin_shutdown` waits up to `shutdown_timeout_ms` more for requests in progress on other
+  threads, including requests to other instances of the same library. They are not cancelled.
+- Async runtime shuts down, and its threads are joined
+- Log callbacks still running are waited for, up to 5 seconds
+
+`plugin_shutdown` therefore returns within about twice `shutdown_timeout_ms` plus 5 seconds,
+unless `on_stop` blocks without awaiting or a runtime thread never returns. A log callback must not wait for the thread that is closing
+the plugin, or the close never returns. See [`plugin_shutdown`](./FFI.md#plugin_shutdown).
 
 **Valid operations:**
 - None - new requests rejected
 
 **Transitions to:**
-- Stopped (if `on_stop()` succeeds within timeout)
-- Failed (if `on_stop()` fails or times out)
+- Stopped (if `on_stop()` succeeds, or does not finish within the timeout)
+- Failed (if `on_stop()` returns an error)
 
 ### 4: Stopped
 **Description**: Plugin has shut down cleanly.
@@ -326,9 +333,13 @@ PluginConfig config = PluginConfig.defaults()
 ```
 
 If `on_stop()` doesn't complete within the timeout:
-- Plugin transitions to Failed state
-- Resources may not be fully cleaned up
+- It is cancelled at its next `.await`, and the plugin transitions to Stopped; `plugin_shutdown`
+  still returns true. The timeout cannot interrupt code that blocks without awaiting.
+- Resources it had not released yet may not be cleaned up
 - Warning is logged
+
+If `on_stop()` returns an error, the plugin transitions to Failed and `plugin_shutdown` returns
+false.
 
 **Make sure your cleanup logic completes quickly.**
 

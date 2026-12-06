@@ -455,16 +455,17 @@ public void Dispose()
 class NativePlugin:
     def __init__(self, library_path: str):
         # Store callback reference to prevent GC
-        self._log_callback = CFUNCTYPE(None, c_uint8, c_char_p, c_char_p, c_size_t)(
+        # The message is a pointer and a length, not a null-terminated string
+        self._log_callback = CFUNCTYPE(None, c_uint8, c_char_p, c_void_p, c_size_t)(
             self._on_log
         )
 
         # Pass to native code
         self._lib.plugin_init(..., self._log_callback)
 
-    def _on_log(self, level: int, target: bytes, message: bytes, msg_len: int):
-        # Handle log message
-        pass
+    def _on_log(self, level: int, target: bytes, message: int, msg_len: int):
+        # Copy exactly msg_len bytes: nothing after them is part of the message
+        text = string_at(message, msg_len).decode("utf-8", errors="replace")
 ```
 
 ## Memory Safety Rules

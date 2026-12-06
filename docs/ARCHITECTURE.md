@@ -187,10 +187,10 @@ rustbridge provides built-in protection against memory exhaustion under high con
 
 ### Configuration
 
-The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of concurrent requests:
+The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of concurrent JSON requests (`plugin_call`). Binary calls (`plugin_call_raw`) are not limited or counted:
 
-- **Limited mode (`max_concurrent_ops > 0`)**: Enforces a hard limit on concurrent requests
-- **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced (default: 1000)
+- **Limited mode (`max_concurrent_ops > 0`)**: Enforces a hard limit on concurrent JSON requests (default: 1000)
+- **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced
 
 ```rust
 let config = PluginConfig::default().with_max_concurrent_ops(100);
@@ -839,7 +839,7 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 ### Callback Safety
 
-The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown removes the callback, then waits up to 5 seconds for calls to it that are still running.
+The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown joins the plugin's runtime threads, removes the callback if this instance's was the one in use, then waits up to 5 seconds for calls to it that are still running. Joining the runtime threads has no time limit, so a log callback must not wait for the thread that is closing the plugin. [`plugin_shutdown`](./FFI.md#plugin_shutdown) lists everything it waits for.
 
 ## Security Considerations
 
@@ -993,18 +993,18 @@ rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/
 - However, dynamic library unloading is inherently fragile (global state, background threads, third-party library side effects)
 - **Recommendation:** Prefer restarting the process over dynamic reload. See [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) for details
 
-**Multiple Plugin Instances**: Single Plugin Per Process Recommended
+**Multiple Plugin Instances**: One Instance Per Library Recommended
 
-While the framework can technically load multiple plugin instances, they share global logging infrastructure:
+Different plugin libraries loaded into one process are independent: each has its own copy of rustbridge, and so its own logging. Instances of the *same* library (loaded more than once, which the operating system maps to one copy) share its logging infrastructure:
 
-**What's Shared:**
-- Log callback function pointer (global `LogCallbackManager`)
-- Tracing subscriber (process-global via `set_global_default`)
-- Dynamic log level filtering (changes affect all plugins)
+**What's Shared by Instances of One Library:**
+- Log callback function pointer (the library's `LogCallbackManager`)
+- Tracing subscriber (installed once per library via `set_global_default`)
+- Dynamic log level filtering (a change affects every instance of that library)
 
 **Impact:**
-- Multiple plugins will use the same log callback
-- Log level changes in one plugin affect all plugins
+- Instances of one library use the same log callback
+- Log level changes on one instance affect the others
 - The callback in use is the one of the most recently started instance that has one. When that instance shuts down, the previous instance's callback takes over; closing an instance does not remove a callback another instance still uses
 
 **Recommended Usage:**
@@ -1019,9 +1019,15 @@ try (Plugin plugin = FfmPluginLoader.load("libmyplugin.so")) {
 plugin.close();
 Plugin reloaded = FfmPluginLoader.load("libmyplugin.so");  // Works, but test thoroughly
 
-// WORKS BUT SHARES LOGGING: Multiple plugins
+// INDEPENDENT: Different libraries
 try (Plugin p1 = FfmPluginLoader.load("lib1.so");
      Plugin p2 = FfmPluginLoader.load("lib2.so")) {
+    // Each has its own log callback and level
+}
+
+// WORKS BUT SHARES LOGGING: Two instances of one library
+try (Plugin a = FfmPluginLoader.load("libmyplugin.so");
+     Plugin b = FfmPluginLoader.load("libmyplugin.so")) {
     // Both work, but share log callback and level
 }
 
