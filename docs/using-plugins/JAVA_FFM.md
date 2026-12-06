@@ -8,7 +8,7 @@ This guide walks you through using rustbridge plugins from Java using the Foreig
   ```bash
   java --version  # Should be >= 21
   ```
-  > **Note:** Java 21 requires `--enable-preview` flag in addition to `--enable-native-access=ALL-UNNAMED`. Java 22+ only needs `--enable-native-access=ALL-UNNAMED`.
+  > **Note:** Java 21 requires `--enable-preview`. Pass `--enable-native-access=ALL-UNNAMED` on every version (see [JVM Arguments](#jvm-arguments)).
 - **Gradle or Maven** - For dependency management
 - **A rustbridge plugin** - Either a `.rbp` bundle or `.so`/`.dylib`/`.dll` file
 
@@ -161,6 +161,26 @@ try (Plugin plugin = FfmPluginLoader.load(Path.of(pluginPath), config, callback)
 }
 ```
 
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- Anything it throws, `Error`s included, is caught and logged through SLF4J; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `close()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`close()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other threads before it unloads the library. If they
+have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
+is logged.
+
 ## Binary Transport (Advanced)
 
 For performance-critical paths, use binary transport. Each request and response is a `#[repr(C)]` struct on the plugin side; on the Java side, extend `BinaryStruct` with the same layout:
@@ -256,7 +276,13 @@ if (rejectedCount > 0) {
 
 ## JVM Arguments
 
-For FFM to work, you need to enable native access. Java 21 also requires preview features:
+Java 21 has only a preview of FFM, so it needs `--enable-preview`. Without it, loading fails with
+`UnsupportedClassVersionError: Preview features are not enabled`.
+
+`--enable-native-access=ALL-UNNAMED` allows the library to call native code. Without it, Java 21
+to 25 print a warning ("A restricted method in java.lang.foreign.SymbolLookup has been called")
+and the calls work. With `--illegal-native-access=deny`, which a future Java release will make the
+default, loading fails with `IllegalCallerException`. Pass it on every version.
 
 **Java 21:**
 ```bash
@@ -285,6 +311,21 @@ tasks.withType<JavaExec> {
 }
 ```
 
+### Fat JARs
+
+`rustbridge-ffm` is a multi-release JAR: Java 22 and later use the classes in
+`META-INF/versions/22`. A fat (shaded) JAR must keep `Multi-Release: true` in its manifest.
+Without it, Java 22 and later load the Java 21 classes and fail with
+`UnsupportedClassVersionError ... compiled with preview features that are unsupported`. With the
+Shadow plugin:
+
+```kotlin
+tasks.shadowJar {
+    manifest {
+        attributes("Multi-Release" to "true")
+    }
+}
+```
 
 ## Complete Example
 

@@ -42,7 +42,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
 }
 
 tasks.withType<Test> {
-    // --enable-native-access is always required for FFM
+    // --enable-preview on Java 21; --enable-native-access avoids a warning, and Java will require it
     // --enable-preview is only needed for Java 21 (FFM is stable in Java 22+)
     if (needsPreview.get()) {
         jvmArgs("--enable-preview")

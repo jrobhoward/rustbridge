@@ -294,15 +294,22 @@ Your plugin is missing FFI exports. Ensure your `lib.rs` includes:
 pub use rustbridge::ffi_exports::*;
 ```
 
-### Java: "IllegalCallerException"
+### Java: "IllegalCallerException" or "A restricted method ... has been called"
 
-Add JVM arguments for FFM (Java 22+):
+Allow native access. Without it, Java 21 to 25 print the warning and work; with
+`--illegal-native-access=deny`, which a future Java release will make the default, loading throws
+`IllegalCallerException`:
 
 ```kotlin
 tasks.withType<JavaExec> {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 ```
+
+### Java: "Preview features are not enabled" or "compiled with preview features that are unsupported"
+
+On Java 21, add `--enable-preview` as well. On Java 22 or later, the cause is a fat JAR whose
+manifest lost `Multi-Release: true`; see [Fat JARs](./using-plugins/JAVA_FFM.md#fat-jars).
 
 ### "Platform not supported"
 

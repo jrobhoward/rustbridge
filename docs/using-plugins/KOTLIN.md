@@ -69,7 +69,7 @@ tasks.withType<JavaExec> {
 }
 ```
 
-> **Important**: The `--enable-native-access=ALL-UNNAMED` flag is required for FFM to call native code. Java 21 additionally requires `--enable-preview`. Without these flags, you'll get `IllegalCallerException`.
+> **Important**: Java 21 requires `--enable-preview`; without it, loading fails with `UnsupportedClassVersionError`. `--enable-native-access=ALL-UNNAMED` allows FFM to call native code: without it, Java 21 to 25 print a warning and the calls work, and with `--illegal-native-access=deny` (a future default) loading fails with `IllegalCallerException`. A fat JAR must keep `Multi-Release: true` in its manifest; see [Fat JARs](./JAVA_FFM.md#fat-jars).
 
 ## The rustbridge-kotlin Module
 
@@ -218,6 +218,26 @@ FfmPluginLoader.load(Path.of(pluginPath), config, callback).use { plugin ->
     plugin.call("echo", """{"message": "test"}""")
 }
 ```
+
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- Anything it throws, `Error`s included, is caught and logged through SLF4J; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `close()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`close()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other threads before it unloads the library. If they
+have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
+is logged.
 
 ## Coroutines Integration
 

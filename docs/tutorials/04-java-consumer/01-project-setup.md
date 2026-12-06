@@ -102,7 +102,7 @@ tasks.withType<JavaCompile> {
 }
 
 tasks.withType<JavaExec> {
-    // --enable-native-access is always required for FFM
+    // --enable-preview on Java 21; --enable-native-access avoids a warning, and Java will require it
     if (needsPreview.get()) {
         jvmArgs("--enable-preview")
     }
@@ -124,7 +124,7 @@ Key points:
 - **rustbridge-ffm**: Uses Java's Foreign Function & Memory API
 - **gson**: For JSON serialization (simpler than Jackson for Java)
 - **needsPreview**: Automatically detects Java 21 and adds `--enable-preview`
-- **jvmArgs**: Required for FFM native access
+- **jvmArgs**: `--enable-native-access` lets FFM call native code without a warning
 
 ## Build the Project
 

@@ -131,6 +131,26 @@ using var plugin = NativePluginLoader.Load(pluginPath, config, LogCallback);
 plugin.SetLogLevel(LogLevel.Debug);
 ```
 
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- An exception it throws is caught and written to standard error; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `Dispose()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`Dispose()` refuses new calls at once and stops the plugin, which takes up to about twice
+`ShutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other threads before it unloads the library. If they
+have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
+is logged.
+
 ## Binary Transport (Advanced)
 
 For performance-critical paths, use binary transport with C# structs.

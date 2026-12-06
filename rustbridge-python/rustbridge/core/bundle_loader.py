@@ -119,7 +119,8 @@ class BundleLoader:
         Args:
             bundle_path: Path to the .rbp bundle file.
             config: Plugin configuration.
-            log_callback: Optional callback for log messages.
+            log_callback: Optional callback for log messages; see
+                NativePluginLoader.load_with_config for its rules.
 
         Returns:
             The loaded NativePlugin.
@@ -165,7 +166,8 @@ class BundleLoader:
             bundle_path: Path to the .rbp bundle file.
             variant: Variant name (e.g., "release", "debug").
             config: Plugin configuration.
-            log_callback: Optional callback for log messages.
+            log_callback: Optional callback for log messages; see
+                NativePluginLoader.load_with_config for its rules.
 
         Returns:
             The loaded NativePlugin.

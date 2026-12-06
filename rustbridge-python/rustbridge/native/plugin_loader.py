@@ -75,7 +75,12 @@ class NativePluginLoader:
         Args:
             library_path: Path to the shared library.
             config: Plugin configuration.
-            log_callback: Optional callback for log messages.
+            log_callback: Optional callback for log messages. It runs on the thread
+                making a call and on the plugin's own threads, sometimes on several at
+                once. An exception it raises is printed to standard error and ignored. It
+                must not wait for the thread that shuts the plugin down, and a shutdown
+                from one of the plugin's threads is refused. Plugins loaded from the same
+                library file share the most recently given callback.
 
         Returns:
             The loaded plugin.

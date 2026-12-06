@@ -12,10 +12,17 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 /// Rust-friendly log callback type.
 ///
-/// This callback receives log messages from the plugin.
+/// This callback receives log messages from the plugin. It runs on the thread making a call and
+/// on the plugin's own threads, sometimes on several at once. A panic in it is caught, and the
+/// plugin keeps running.
 ///
-/// Plugins loaded from the same library file share one callback: the last one set. Plugins
-/// loaded from bundles are not affected, as each gets its own copy of the library.
+/// It must not wait for the thread that shuts the plugin down, or the shutdown never returns, and
+/// it must not shut the plugin down itself: a shutdown on one of the plugin's threads is refused.
+///
+/// Plugins loaded from the same library file share one callback: the one given by the most
+/// recently loaded plugin that has one. When that plugin shuts down, the previous one's callback
+/// takes over. Plugins loaded from bundles are not affected, as each gets its own copy of the
+/// library.
 pub type LogCallbackFn = Arc<dyn Fn(LogLevel, &str, &str) + Send + Sync>;
 
 type Trampoline = unsafe extern "C" fn(u8, *const c_char, *const u8, usize);

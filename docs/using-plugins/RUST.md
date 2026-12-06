@@ -174,6 +174,26 @@ let plugin = NativePluginLoader::load_with_config(
 plugin.set_log_level(LogLevel::Warn);
 ```
 
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- A panic in it is caught (the panic hook still prints it); the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `shutdown()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`shutdown()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdown_timeout_ms` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It
+returns an error if the plugin refused to stop or failed. The library is unloaded when the
+`NativePlugin` is dropped, which no call can outlive; a plugin that did not stop leaves it
+loaded.
+
 ## Binary Transport (Advanced)
 
 For performance-critical paths, use binary transport with `#[repr(C)]` structs.

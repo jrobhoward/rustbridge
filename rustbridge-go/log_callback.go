@@ -12,7 +12,11 @@ import (
 )
 
 // LogHandler is a function that receives log messages from the plugin.
-// It is called from a CGo callback, so it must not block for extended periods.
+// It is called from a CGo callback on the goroutine making a call and on the
+// plugin's own threads, sometimes on several at once, so it must be safe for
+// concurrent use. A panic in it is recovered and the message dropped.
+// It must not wait for the goroutine that closes the plugin, or Close never
+// returns, and Close called from it on one of the plugin's threads is refused.
 type LogHandler func(level LogLevel, target string, message string)
 
 // globalLogHandler is the process-wide log handler. There is only one global

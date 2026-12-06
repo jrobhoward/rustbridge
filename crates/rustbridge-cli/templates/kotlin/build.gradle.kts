@@ -50,7 +50,7 @@ tasks.test {
 }
 
 tasks.withType<JavaExec> {
-    // --enable-native-access is always required for FFM
+    // --enable-preview on Java 21; --enable-native-access avoids a warning, and Java will require it
     if (needsPreview.get()) {
         jvmArgs("--enable-preview")
     }

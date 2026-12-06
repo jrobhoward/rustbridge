@@ -192,6 +192,19 @@ Change the log level at runtime:
 ok = rustbridge_plugin:set_log_level(Plugin, debug).
 ```
 
+### Log Handler Rules
+
+- The handler runs inside the plugin's `gen_server` process, one message at a time. While it runs,
+  that plugin handles no calls, so keep it short.
+- An exception it raises is caught and ignored; the plugin keeps running.
+- It must not call or stop its own plugin: from inside the `gen_server`, those fail with
+  `calling_self`, and the failure is ignored. To stop the plugin in response to a log message, send
+  a message to another process and stop it from there.
+- Each plugin has its own port driver process, so plugins never share a handler.
+
+`rustbridge_plugin:stop/1` asks the port driver to shut the plugin down and closes the port. It
+does not wait for the driver to exit.
+
 ## Error Handling
 
 Plugin calls return tagged tuples for pattern matching:
