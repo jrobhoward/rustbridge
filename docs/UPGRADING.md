@@ -2,7 +2,7 @@
 
 This guide is for plugins and applications that use rustbridge 1.x or 2.x. The [changelog](../CHANGELOG.md) lists every change.
 
-Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed. Some fixes need both sides on 3.0, though: for example, closing a plugin again after a refused close (see [below](#closing-a-plugin-from-its-own-log-callback)) needs a 3.0 plugin and a 3.0 host package. Upgrade both to get all of them.
+Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed, with one exception: a bundle that contains a FreeBSD library (`freebsd-x86_64`) is rejected by Rust and Erlang applications older than 3.0 and 2.0, so leave FreeBSD out of bundles for them. Some fixes need both sides on 3.0, though: for example, closing a plugin again after a refused close (see [below](#closing-a-plugin-from-its-own-log-callback)) needs a 3.0 plugin and a 3.0 host package. Upgrade both to get all of them.
 
 The same goes for speed. A 3.0 plugin takes less time to return a JSON response, and lets calls on many threads run without contending. The Java and Kotlin packages need 2.0 too for calls on several threads to scale: with 1.x, they still contend in the host. The Python package needs 2.0 to copy large requests and responses in one step, not byte by byte. See [Benchmark Results](./BENCHMARK_RESULTS.md#changes-since-100).
 
@@ -21,6 +21,10 @@ Most plugins need no other change. If yours does not compile, look for these:
 | `impl_plugin!`, `#[rustbridge_plugin]` or `#[rustbridge_handler]` | Remove it. They did not do anything useful |
 | `rustbridge_ffi::plugin_entry!` | `rustbridge_entry!` |
 | `RbResponse::as_ref` | `RbResponse::read` |
+| `RequestContext`, `ResponseBuilder`, `RbStringOwned` or `RbBytesOwned` | Remove it. They were unused, or could not be freed |
+| A sub-crate's `prelude` | `rustbridge::prelude` |
+| `AsyncRuntime::handle` | `tokio::runtime::Handle::current()`, inside a handler |
+| `ReloadHandle` | `rustbridge_logging::set_log_level` |
 
 These compile unchanged but behave differently:
 
@@ -45,6 +49,12 @@ The Java, Kotlin, C# and Python packages go from 1.x to 2.0.
 | Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` |
 | Rust | `SignatureCheck::TrustedKey(key)` | `SignatureCheck::Skip` |
 
+The options for the key were renamed: Java and Kotlin `publicKey`, C# `WithPublicKey`, Python `public_key_override`, Go `WithPublicKeyOverride` and Erlang `public_key`. To keep checking against the key inside the bundle, which detects corruption but not tampering, use the new embedded-key option (`embeddedKeyIntegrityOnly`, `WithEmbeddedKeyIntegrityOnly`, `embedded_key_integrity_only`).
+
+**Legacy minisign signatures are rejected** by every host, as the Rust loader already did. Signatures made without prehashing are legacy ones; bundles made with the rustbridge CLI are not affected.
+
+**Closing a plugin can take longer.** The plugin's shutdown now waits, up to its `shutdown_timeout_ms`, for calls in progress on other threads, including calls on other instances of the same library, before it frees the plugin. Calls are not cancelled. The Java, Kotlin, C# and Go packages then wait up to 5 seconds more before they unload the library. See [`plugin_shutdown`](./FFI.md#plugin_shutdown) for the whole list, and keep a log callback from waiting for the thread that closes the plugin.
+
 **Error messages are the plugin's message.** Previously they were the plugin's whole JSON response, so code that parsed the message must read it as text instead.
 
 Other changes by language:
@@ -52,6 +62,7 @@ Other changes by language:
 - **Java, Kotlin**
   - If your code uses Jackson for more than its annotations, add it as a dependency, because rustbridge no longer provides it.
   - Recompile code that uses the Kotlin extensions. The Kotlin extensions need Kotlin 2.3 or later.
+  - Typed Kotlin calls throw a `RuntimeException` with the Jackson exception as its cause when the JSON does not match the type, as the Java ones do.
   - `close()` waits up to 5 seconds for calls in progress on other threads to return. Previously it failed with an `IllegalStateException`.
 - **C#**
   - `NativePluginLoader.Load` throws `PluginException` when the config cannot be serialised. Code that caught `NotSupportedException` must catch `PluginException` instead.
@@ -61,6 +72,7 @@ Other changes by language:
   - Reading a bundle's manifest or schemas also needs the key.
   - A library without the plugin symbols raises `PluginException` instead of `AttributeError`.
   - `state` returns `STOPPED` while another thread closes the plugin, instead of raising `PluginException`.
+  - On Windows, closing a plugin unloads its library once calls on other threads have returned, so its temporary copy can be deleted. Elsewhere the library stays loaded, as before.
 - **Go**
   - Go 1.26 or later is required, and the module is now `github.com/jrobhoward/rustbridge/rustbridge-go`.
   - `LoadBundle` takes the trusted public key as its second argument. To load without verifying, use `NewBundleLoader(WithVerifySignatures(false)).Load(path, opts...)`.

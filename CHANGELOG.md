@@ -61,6 +61,10 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **C#**: The packages now include builds for .NET 10 as well as .NET 8, and use newer versions of NSec
 - **Rust**: The rustbridge crates depend on each other with exact versions, so Cargo always updates them together
 - **Rust**: `rustbridge new --csharp` creates a .NET 10 project, because .NET 8 is out of support. The C# packages still work with .NET 8
+- **Rust**: `plugin_shutdown` waits for calls in progress on other threads, including calls on other instances of the same library, for up to `shutdown_timeout_ms`, and then frees the plugin (joining its runtime's threads and running its `Drop`) before it returns. Previously whichever of those calls ended last freed it after `plugin_shutdown` had returned, perhaps on a thread calling another instance. A call on the thread that shuts the plugin down is not waited for. See [`plugin_shutdown`](./docs/FFI.md#plugin_shutdown) for everything it waits for
+- **Rust**: With `max_concurrent_ops`, a call can be refused just under the limit while a permit moves between threads, so slightly fewer calls than the limit may run at once. Calls are refused, not queued, as before
+- **Rust**: `rustbridge-consumer` gives at most 256 loaded plugins a log callback at once. A plugin loaded beyond that works, but its log messages are dropped and a warning is logged
+- **Rust**: Dependencies: `dashmap` and `once_cell` are no longer used, `sha2` is updated to 0.11, and `rustbridge-ffi` no longer depends on Tokio directly
 
 ### Added
 - **Rust**: `rustbridge keygen` and the commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so keys can be made and bundles signed in CI. Otherwise they prompt for it as before, and stop with an error if there is no terminal to prompt on. On Windows they used to wait for ever
@@ -75,6 +79,9 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **C#**: `NativePluginLoader.Load` throws `PluginException` when the config cannot be serialised, as its documentation says, instead of `NotSupportedException`. The original exception is the inner exception. Code that caught `NotSupportedException` from `Load` must catch `PluginException` instead
 - **Java/Kotlin**, **C#**: A binary call whose request struct reports more bytes than it has (`byteSize()` in Java, `ByteSize` in C#), or a negative size, throws `IllegalArgumentException` (Java) or `ArgumentException` (C#) without calling the plugin. Previously the plugin read past the end of the struct
 - **Python**: A library without the plugin symbols raises `PluginException`, as documented, instead of `AttributeError`
+- **Java/Kotlin**, **Python**, **Go**: A config that cannot be serialised no longer leaks the plugin object, because it is serialised before the plugin is created. Java/Kotlin also unloads the library and frees the log callback stub when loading fails with an `Error`, Python unloads the library when `plugin_init` fails, and Go installs a new log handler only once `plugin_init` has succeeded
+- **Java/Kotlin**: `close()` on an interrupted thread waits up to 5 seconds for calls in progress, as on any other thread, and then restores the interrupt status. Previously it gave up at once, left the library loaded, and said it had waited 5 seconds
+- **Go**: The plugin handle is kept as an integer, not a pointer. Go's runtime can stop the process ("invalid pointer found on stack") when a small integer is held in a pointer
 - **Erlang**: `call_raw` returns the response bytes decoded, not base64-encoded. Requests may be iodata, as `json:encode/1` returns. A command the port driver cannot parse is answered with its own request id, so the caller no longer waits for its whole timeout
 - **Go**: A binary call rejects a negative size or a nil request with a positive size, and a response of 2 GiB or more returns an error, instead of wrapping the length
 - **Java/Kotlin**, **C#**, **Go**: Calls polling a plugin's state, or calling `close` from several threads, while a plugin closes no longer keep the close from completing
