@@ -120,8 +120,10 @@ let config = match PluginConfig::from_json(data) {
 **When `.unwrap()` or `.expect()` is truly safe** (e.g., compile-time known values), add an allow attribute with explanation:
 
 ```rust
+use std::sync::LazyLock;
+
 #[allow(clippy::unwrap_used)] // Safe: regex pattern is valid at compile time
-static EMAIL_REGEX: Lazy<Regex> = Lazy::new(|| {
+static EMAIL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").unwrap()
 });
 ```
@@ -491,7 +493,7 @@ rustbridge is designed to support plugin reload cycles (load → shutdown → re
 The framework uses the following global state:
 
 1. **HANDLE_MANAGER** (`OnceLock<PluginHandleManager>`) - Stores active plugin handles in a table that calls read without a lock
-2. **CALLBACK_MANAGER** (`OnceLock<LogCallbackManager>`) - Manages FFI log callbacks with reference counting
+2. **CALLBACK_MANAGER** (`OnceLock<LogCallbackManager>`) - Manages FFI log callbacks: the instances of one loaded library share one callback in use, the one given by the most recently started instance that has one
 3. **BINARY_HANDLERS** (`AtomicPtr` to a table) - Stores binary message handlers, shared by all plugin instances
 4. **FILTER** (`OnceLock`) - Tracing subscriber level filter
 
@@ -499,7 +501,7 @@ The framework uses the following global state:
 
 **Automatic cleanup on shutdown:**
 - Plugin handles are removed from HANDLE_MANAGER when `plugin_shutdown()` is called
-- Log callback is cleared whenever a plugin shuts down or fails to start, because the host may free it afterwards
+- When an instance shuts down or fails to start, its log callback stops being used before `plugin_shutdown` or `plugin_init` returns, because the host may free it afterwards. If it was the callback in use, the callback of the previous instance that has one takes over
 - Binary handlers are cleared when the last plugin instance is gone, to prevent stale handlers
 - Reload handle persists across reloads (logging only initializes once per process)
 
@@ -522,6 +524,7 @@ use std::sync::OnceLock;
 
 static MANAGER: OnceLock<RwLock<Manager>> = OnceLock::new();
 
+#[async_trait]
 impl Plugin for MyPlugin {
     async fn on_stop(&self, ctx: &PluginContext) -> PluginResult<()> {
         // Clear the manager on shutdown
@@ -538,7 +541,7 @@ impl Plugin for MyPlugin {
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // This will persist across reloads, causing incorrect behavior!
-static mut COUNTER: AtomicUsize = AtomicUsize::new(0);
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
 ```
 
 **❌ BAD: Unclearable caches**

@@ -502,14 +502,22 @@ flowchart LR
 
 ### Binary Transport (High-Performance)
 
-For performance-critical paths, plugins can register binary handlers using `#[repr(C)]` structs:
+For performance-critical paths, plugins can register binary handlers that exchange `#[repr(C)]` structs as bytes:
 
 ```rust
-// Register handler with numeric message ID
-register_binary_handler(MSG_ECHO, |request: &EchoRequest| -> EchoResponse {
-    // Direct struct marshaling, no JSON overhead
-});
+use rustbridge::{PluginHandle, PluginResult, register_binary_handler};
+
+// Register handler with numeric message ID, for example in `on_start`
+register_binary_handler(MSG_ECHO, handle_echo_raw);
+
+// Receives the request struct's bytes and returns the response struct's bytes,
+// with no JSON in between
+fn handle_echo_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResult<Vec<u8>> {
+    // ...
+}
 ```
+
+See [Transport](./TRANSPORT.md#registering-binary-handlers) for a complete handler.
 
 ### Design Decision: JSON vs Binary
 
@@ -647,7 +655,7 @@ defer plugin.Close()
 response, err := plugin.Call("echo", `{"message": "hello"}`)
 ```
 
-Go provides goroutine-safe concurrent access (internal RWMutex), functional options configuration, and `log/slog` adapter for log callbacks.
+Go provides goroutine-safe concurrent access (calls run at once without a lock; `Close` waits for calls in progress before it unloads the library), functional options configuration, and `log/slog` adapter for log callbacks.
 
 ### Erlang Integration (OTP 27+)
 

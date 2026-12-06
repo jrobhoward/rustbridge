@@ -37,13 +37,13 @@ For building against rustbridge source instead of published NuGet packages, see 
 ### From Bundle (Recommended)
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
 using RustBridge.Native;
 
 // Load bundle and extract library for current platform
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("my-plugin-1.0.0.rbp")
-    .WithSignatureVerification(false)  // Development only
+    .WithTrustedPublicKey("RWS...")  // The publisher's public key
     .Build();
 
 string libraryPath = bundleLoader.ExtractLibrary();
@@ -75,6 +75,7 @@ Console.WriteLine(response);
 
 ```csharp
 using System.Text.Json;
+using RustBridge.Native;
 
 using var plugin = NativePluginLoader.Load(pluginPath);
 
@@ -82,23 +83,26 @@ using var plugin = NativePluginLoader.Load(pluginPath);
 string response = plugin.Call("echo", """{"message": "Hello, World!"}""");
 Console.WriteLine(response);
 
-// With System.Text.Json for type-safe serialization
-record EchoRequest(string Message);
-record EchoResponse(string Message, int Length);
-
+// With System.Text.Json for type-safe serialization (the plugin's JSON uses snake_case names)
+var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 var request = new EchoRequest("Hello");
-string requestJson = JsonSerializer.Serialize(request);
+string requestJson = JsonSerializer.Serialize(request, jsonOptions);
 
 string responseJson = plugin.Call("echo", requestJson);
-var parsedResponse = JsonSerializer.Deserialize<EchoResponse>(responseJson);
+var parsedResponse = JsonSerializer.Deserialize<EchoResponse>(responseJson, jsonOptions);
 
 Console.WriteLine($"Length: {parsedResponse?.Length}");
+
+// Type declarations go after top-level statements
+record EchoRequest(string Message);
+record EchoResponse(string Message, int Length);
 ```
 
 ## Configuration
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
+using RustBridge.Native;
 
 var config = PluginConfig.Defaults()
     .WithLogLevel(LogLevel.Debug)
@@ -112,8 +116,10 @@ using var plugin = NativePluginLoader.Load(pluginPath, config);
 ## Logging
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
+using RustBridge.Native;
 
+// Can run on the plugin's own threads as well as the calling thread, on several at once
 void LogCallback(LogLevel level, string target, string message)
 {
     Console.WriteLine($"[{level}] {target}: {message}");
@@ -133,8 +139,7 @@ For performance-critical paths, use binary transport with C# structs.
 
 ```csharp
 using System.Runtime.InteropServices;
-
-public const uint MSG_ECHO = 1;
+using RustBridge;
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public unsafe struct EchoRequestRaw : IBinaryStruct
@@ -159,31 +164,40 @@ public unsafe struct EchoRequestRaw : IBinaryStruct
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
-public unsafe struct EchoResponseRaw
+public unsafe struct EchoResponseRaw : IBinaryStruct
 {
     public byte Version;
     private fixed byte _reserved[3];
     private fixed byte _message[256];
     public uint MessageLen;
     public uint Length;
+
+    public int ByteSize => 268;
 }
+```
+
+Structs with `fixed` buffers need `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the project file.
 ```
 
 ### Make Binary Calls
 
 ```csharp
+const int MsgEcho = 1;
+
 var request = new EchoRequestRaw { Version = 1 };
 request.SetMessage("Hello");
 
-var response = plugin.CallRaw<EchoRequestRaw, EchoResponseRaw>(MSG_ECHO, ref request);
+var response = plugin.CallRaw<EchoRequestRaw, EchoResponseRaw>(MsgEcho, request);
 
 Console.WriteLine($"Length: {response.Length}");
 ```
 
+`CallRaw` passes `ByteSize` bytes of the request to the plugin, so `ByteSize` may not be larger than the struct; it throws `ArgumentException` if it is. A response whose size is not `sizeof(TResponse)` throws `PluginException`.
+
 ## Error Handling
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
 
 try
 {
@@ -215,17 +229,19 @@ catch (PluginException ex)
 ## Async Usage
 
 ```csharp
-// Wrap synchronous calls for async usage
-public static Task<string> CallAsync(
-    this IPlugin plugin,
-    string typeTag,
-    string request)
-{
-    return Task.Run(() => plugin.Call(typeTag, request));
-}
+using RustBridge;
 
 // Usage
 string response = await plugin.CallAsync("echo", """{"message": "Hello"}""");
+
+// Wrap synchronous calls for async usage
+public static class PluginAsyncExtensions
+{
+    public static Task<string> CallAsync(this IPlugin plugin, string typeTag, string request)
+    {
+        return Task.Run(() => plugin.Call(typeTag, request));
+    }
+}
 ```
 
 ### Concurrent Calls
@@ -247,7 +263,7 @@ LifecycleState state = plugin.State;
 Console.WriteLine($"State: {state}");  // Active
 
 // Monitor rejected requests
-ulong rejectedCount = plugin.RejectedRequestCount;
+long rejectedCount = plugin.RejectedRequestCount;
 if (rejectedCount > 0)
 {
     Console.WriteLine($"Rejected: {rejectedCount} requests");
@@ -257,12 +273,15 @@ if (rejectedCount > 0)
 ## Dependency Injection
 
 ```csharp
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using RustBridge;
+using RustBridge.Native;
 
 // Registration
 services.AddSingleton<IPlugin>(sp =>
 {
-    var config = new PluginConfig { LogLevel = LogLevel.Info };
+    var config = PluginConfig.Defaults().WithLogLevel(LogLevel.Info);
     return NativePluginLoader.Load("path/to/plugin.so", config);
 });
 
@@ -276,17 +295,24 @@ public class MyService
         _plugin = plugin;
     }
 
+    // The plugin's JSON uses snake_case names
+    private static readonly JsonSerializerOptions JsonOptions =
+        new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
     public async Task<EchoResponse> EchoAsync(string message)
     {
         var request = new EchoRequest(message);
-        var requestJson = JsonSerializer.Serialize(request);
+        var requestJson = JsonSerializer.Serialize(request, JsonOptions);
 
         var responseJson = await Task.Run(() =>
             _plugin.Call("echo", requestJson));
 
-        return JsonSerializer.Deserialize<EchoResponse>(responseJson)!;
+        return JsonSerializer.Deserialize<EchoResponse>(responseJson, JsonOptions)!;
     }
 }
+
+public record EchoRequest(string Message);
+public record EchoResponse(string Message, int Length);
 ```
 
 ## Platform-Specific Library Paths
@@ -315,7 +341,7 @@ string GetPluginPath()
 
 ```csharp
 using System.Text.Json;
-using RustBridge.Core;
+using RustBridge;
 using RustBridge.Native;
 
 record AddRequest(long A, long B);
@@ -338,12 +364,13 @@ class Program
             config,
             LogCallback);
 
-        // Make typed call
+        // Make typed call. The plugin's JSON uses snake_case names
+        var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
         var request = new AddRequest(42, 58);
-        var requestJson = JsonSerializer.Serialize(request);
+        var requestJson = JsonSerializer.Serialize(request, jsonOptions);
 
         var responseJson = plugin.Call("math.add", requestJson);
-        var response = JsonSerializer.Deserialize<AddResponse>(responseJson);
+        var response = JsonSerializer.Deserialize<AddResponse>(responseJson, jsonOptions);
 
         Console.WriteLine($"42 + 58 = {response?.Result}");
     }

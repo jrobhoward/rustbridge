@@ -52,14 +52,14 @@ The trade-off is IPC overhead (roughly 20-30 microseconds per call) and data cop
 ### From a Library Path
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 %% Start an unnamed plugin
 {ok, Plugin} = rustbridge_plugin:start_link(
     "target/release/libmyplugin.so", #plugin_config{}).
 
 %% Start a named plugin (registered process name)
-{ok, Plugin} = rustbridge_plugin:start_link(
+{ok, NamedPlugin} = rustbridge_plugin:start_link(
     my_plugin, "target/release/libmyplugin.so", #plugin_config{}).
 ```
 
@@ -83,7 +83,7 @@ end,
     #{trusted_public_key => <<"RWQ...">>}).
 
 %% Named plugin, without signature verification (development only)
-{ok, Plugin} = rustbridge_plugin:start_link_bundle(
+{ok, NamedPlugin} = rustbridge_plugin:start_link_bundle(
     my_plugin, "my-plugin-1.0.0.rbp", #plugin_config{},
     #{verify_signatures => false}).
 ```
@@ -140,10 +140,10 @@ RequestBin = <<1:8, 0:24,                       %% version + reserved
 
 ## Configuration
 
-Include `rustbridge.hrl` to use the `#plugin_config{}` record:
+Include `rustbridge.hrl` to use the `#plugin_config{}` record. From another application, include it with `-include_lib`:
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 Config = #plugin_config{
     log_level          = debug,           %% trace | debug | info | warn | error | off
@@ -174,7 +174,7 @@ By default, log messages from the Rust plugin are routed to the OTP `logger` wit
 Pass a log handler function in the options map:
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 LogHandler = fun(#log_entry{level = Level, target = Target, message = Msg}) ->
     io:format("[~s] ~s: ~s~n", [Level, Target, Msg]),
@@ -268,7 +268,7 @@ ok = rustbridge_plugin:stop(Plugin).
 ```erlang
 -module(my_app_worker).
 -behaviour(gen_server).
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 -export([start_link/1, add/3, echo/2]).
 -export([init/1, handle_call/3, handle_cast/2, terminate/2]).

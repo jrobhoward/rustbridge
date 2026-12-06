@@ -147,8 +147,8 @@ Available type-safe call variants:
 // Typed request and response
 val response: EchoResponse = plugin.call("echo", EchoRequest("Hello"))
 
-// JSON request, typed response
-val response: EchoResponse = plugin.call("echo", """{"message": "Hello"}""")
+// JSON request, typed response (plugin.call with a String is the plain JSON call)
+val response: EchoResponse = plugin.callAs("echo", """{"message": "Hello"}""")
 
 // Typed request, JSON response
 val json: String = plugin.callJson("echo", EchoRequest("Hello"))
@@ -207,12 +207,14 @@ val config = pluginConfig {
 
 ```kotlin
 import io.github.jrobhoward.rustbridge.LogCallback
+import java.nio.file.Path
 
 val callback = LogCallback { level, target, message ->
     println("[$level] $target: $message")
 }
 
-FfmPluginLoader.load(pluginPath, config, callback).use { plugin ->
+// With a callback, the library path is a Path
+FfmPluginLoader.load(Path.of(pluginPath), config, callback).use { plugin ->
     plugin.call("echo", """{"message": "test"}""")
 }
 ```
@@ -248,7 +250,7 @@ runBlocking {
     FfmPluginLoader.load(pluginPath).use { plugin ->
         val results = (1..100).map { i ->
             async(Dispatchers.IO) {
-                plugin.callTyped<EchoResponse>("echo", EchoRequest("Message $i"))
+                plugin.call<EchoRequest, EchoResponse>("echo", EchoRequest("Message $i"))
             }
         }.awaitAll()
 
@@ -295,7 +297,7 @@ result.getOrNull()                           // Returns value or null
 result.getOrThrow()                          // Returns value or throws
 result.getOrElse { EchoResponse("", 0) }     // Returns value or default
 result.map { it.message }                    // Transform success value
-result.recover { "fallback" }               // Recover from error
+result.recover { EchoResponse("fallback", 0) } // Recover from error
 result.onSuccess { println(it) }            // Side effect on success
 result.onError { println(it.message) }      // Side effect on error
 result.toResult()                           // Convert to kotlin.Result
@@ -303,33 +305,50 @@ result.toResult()                           // Convert to kotlin.Result
 
 ## Binary Transport
 
+Each request and response is a `#[repr(C)]` struct on the plugin side; on the Kotlin side, extend `BinaryStruct` with the same layout:
+
 ```kotlin
-import java.lang.foreign.*
-import java.nio.charset.StandardCharsets
+import io.github.jrobhoward.rustbridge.Plugin
+import io.github.jrobhoward.rustbridge.ffm.BinaryStruct
+import io.github.jrobhoward.rustbridge.ffm.FfmPlugin
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
 
 const val MSG_ECHO = 1
 
-val ECHO_REQUEST_LAYOUT: StructLayout = MemoryLayout.structLayout(
-    ValueLayout.JAVA_BYTE.withName("version"),
-    MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_BYTE).withName("_reserved"),
-    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("message"),
-    ValueLayout.JAVA_INT.withName("message_len")
-)
+/** The plugin's #[repr(C)] EchoRequestRaw: version, 3 reserved bytes, message[256], message_len */
+class EchoRequestRaw(arena: Arena, message: String) : BinaryStruct(arena.allocate(BYTE_SIZE)) {
+    init {
+        segment.fill(0)
+        setByte(0, 1)                         // version
+        setFixedString(message, 4, 256, 260)  // message and message_len
+    }
+
+    override fun byteSize(): Long = BYTE_SIZE
+
+    companion object {
+        const val BYTE_SIZE = 264L
+    }
+}
+
+/** The plugin's #[repr(C)] EchoResponseRaw: as the request, then length */
+class EchoResponseRaw(bytes: ByteArray) : BinaryStruct(MemorySegment.ofArray(bytes)) {
+    val length: Int get() = getInt(264)
+
+    override fun byteSize(): Long = 268
+}
 
 fun Plugin.callBinaryEcho(message: String): Int {
+    // Binary calls are on FfmPlugin, the type FfmPluginLoader returns
+    val ffmPlugin = this as FfmPlugin
     Arena.ofConfined().use { arena ->
-        val request = arena.allocate(ECHO_REQUEST_LAYOUT)
-        request.set(ValueLayout.JAVA_BYTE, 0, 1.toByte())  // version
-
-        val msgBytes = message.toByteArray(StandardCharsets.UTF_8)
-        MemorySegment.copy(msgBytes, 0, request, 4, msgBytes.size)
-        request.set(ValueLayout.JAVA_INT, 260, msgBytes.size)
-
-        val response = callRaw(MSG_ECHO, request, 268)
-        return response.get(ValueLayout.JAVA_INT, 264)
+        val request = EchoRequestRaw(arena, message)
+        return EchoResponseRaw(ffmPlugin.callRawBytes(MSG_ECHO, request)).length
     }
 }
 ```
+
+`callRawBytes` copies the response into a `byte[]` and frees the plugin's memory before it returns, so there is nothing to close. The request's memory must stay valid during the call; `byteSize()` may not be larger than it, or `callRawBytes` throws `IllegalArgumentException`.
 
 ## Plugin Lifecycle Helpers
 
@@ -370,6 +389,7 @@ val lazyPlugin by lazyPlugin(pluginPath) {
 import io.github.jrobhoward.rustbridge.*
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 import io.github.jrobhoward.rustbridge.kotlin.*
+import java.nio.file.Path
 import kotlinx.coroutines.*
 
 data class AddRequest(val a: Long, val b: Long)
@@ -385,7 +405,7 @@ fun main() = runBlocking {
     }
 
     FfmPluginLoader.load(
-        "target/release/libcalculator_plugin.so",
+        Path.of("target/release/libcalculator_plugin.so"),
         config,
         callback
     ).use { plugin ->

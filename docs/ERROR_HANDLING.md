@@ -429,7 +429,7 @@ when (val result = plugin.callSafe("divide", request) { it }) {
 Errors from Rust become `PluginException` in C#:
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
 using RustBridge.Native;
 
 using var plugin = NativePluginLoader.Load("libmyplugin.so");
@@ -573,7 +573,7 @@ if err != nil {
 }
 defer plugin.Close()
 
-response, err := plugin.Call("divide", `{"dividend": 10, "divisor": 0}`)
+_, err = plugin.Call("divide", `{"dividend": 10, "divisor": 0}`)
 if err != nil {
     if pe, ok := rustbridge.IsPluginError(err); ok {
         fmt.Printf("Plugin error %d: %s\n", pe.Code, pe.Message)
@@ -583,7 +583,7 @@ if err != nil {
             fmt.Println("Invalid operation")
         case rustbridge.ErrorCodeInternal:
             fmt.Println("Internal plugin error")
-        case rustbridge.ErrorCodeConcurrencyLimit:
+        case rustbridge.ErrorCodeTooManyRequests:
             fmt.Println("Too busy, retry later")
         default:
             fmt.Printf("Unexpected error code: %d\n", pe.Code)

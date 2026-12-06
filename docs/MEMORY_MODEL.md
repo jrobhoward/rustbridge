@@ -327,7 +327,7 @@ sequenceDiagram
 - Go GC manages all Go heap allocations
 - `plugin_free_buffer` called via deferred cleanup in `Call()`
 - Plugin implements `io.Closer` for resource cleanup
-- Thread-safe: internal RWMutex protects concurrent goroutine access
+- Thread-safe: calls from several goroutines run at once without a lock; `Close` waits up to 5 seconds for calls in progress before it unloads the library
 
 ### Erlang (Port)
 
@@ -415,16 +415,15 @@ Log callbacks require special handling to prevent garbage collection.
 ### Java Callbacks
 
 ```java
-// Java side - prevent GC
-private final LogCallback callback;  // Store reference
+// Pass the callback to the loader. The plugin holds the upcall stub that native code calls in its
+// own arena, so the callback stays reachable until close() has unloaded the library (and for the
+// rest of the process if the plugin refuses to stop). The caller need not keep a reference.
+LogCallback callback = (level, target, message) ->
+        System.out.printf("[%s] %s: %s%n", level, target, message);
 
-// In plugin initialization
-this.callback = (level, target, message) -> {
-    logger.log(level, "[{}] {}", target, message);
-};
-
-// Pass to native code
-plugin.setLogCallback(callback);
+try (Plugin plugin = FfmPluginLoader.load(Path.of(libraryPath), config, callback)) {
+    plugin.call("echo", "{\"message\": \"hi\"}");
+}
 ```
 
 ### C# Callbacks

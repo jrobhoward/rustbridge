@@ -230,19 +230,15 @@ Instead of raw JSON strings, use typed wrappers for safety:
 
 ### Kotlin (Jackson)
 
+`rustbridge-kotlin` serializes requests and responses with Jackson:
+
 ```kotlin
+import io.github.jrobhoward.rustbridge.kotlin.call
+
 data class AddRequest(val a: Long, val b: Long)
 data class AddResponse(val result: Long)
 
-val mapper = jacksonObjectMapper()
-
-inline fun <reified T> Plugin.callTyped(tag: String, request: Any): T {
-    val json = mapper.writeValueAsString(request)
-    val response = call(tag, json)
-    return mapper.readValue(response)
-}
-
-val result = plugin.callTyped<AddResponse>("math.add", AddRequest(10, 20))
+val result: AddResponse = plugin.call("math.add", AddRequest(10, 20))
 println(result.result)  // 30
 ```
 

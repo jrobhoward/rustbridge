@@ -25,6 +25,7 @@ For building against rustbridge source instead of the published module, see the 
 
 ```go
 import (
+	"fmt"
 	"log"
 	rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 )
@@ -191,7 +192,7 @@ if err != nil {
 		switch pe.Code {
 		case rustbridge.ErrorCodeUnknownMessageType:
 			fmt.Println("Unknown message type")
-		case rustbridge.ErrorCodeConcurrencyLimit:
+		case rustbridge.ErrorCodeTooManyRequests:
 			fmt.Println("Too many concurrent requests")
 		default:
 			fmt.Printf("Unexpected: %s\n", pe.Message)
@@ -223,7 +224,7 @@ if err != nil {
 
 ## Concurrent Usage
 
-All `Plugin` methods are safe for concurrent use from multiple goroutines (internal `sync.RWMutex`):
+All `Plugin` methods are safe for concurrent use from multiple goroutines. Calls do not hold a lock while they run, so they do not wait for each other:
 
 ```go
 var wg sync.WaitGroup
@@ -243,7 +244,9 @@ for i := 0; i < 10; i++ {
 wg.Wait()
 ```
 
-No external synchronization is needed. If the concurrency limit is reached, excess calls return `ErrorCodeConcurrencyLimit` rather than blocking.
+No external synchronization is needed. If the concurrency limit is reached, excess calls return `ErrorCodeTooManyRequests` rather than blocking.
+
+`Close` may be called while calls are in progress on other goroutines. New calls are refused from then on, and `Close` waits up to 5 seconds for those in progress to return before it unloads the library. If they have not returned by then, it leaves the library loaded and logs a warning.
 
 ## Monitoring
 

@@ -27,14 +27,13 @@ For building against rustbridge source instead of the published PyPI package, se
 ### From Bundle (Recommended)
 
 ```python
-from rustbridge import BundleLoader, NativePluginLoader
+from rustbridge import BundleLoader
 
-# Create bundle loader and extract library for current platform
-loader = BundleLoader(verify_signatures=False)
-library_path = loader.extract_library("my-plugin-1.0.0.rbp", "/tmp/plugin")
+# Verifies the bundle's signatures against the publisher's public key, extracts the
+# library for the current platform and loads it
+loader = BundleLoader(trusted_public_key="RWS...")
 
-# Load the plugin
-with NativePluginLoader.load(str(library_path)) as plugin:
+with loader.load("my-plugin-1.0.0.rbp") as plugin:
     response = plugin.call("echo", '{"message": "Hello"}')
     print(response)
 ```
@@ -155,25 +154,18 @@ with NativePluginLoader.load_with_config(plugin_path, config) as plugin:
 ## Logging
 
 ```python
-from rustbridge import LogLevel, NativePluginLoader
+from rustbridge import LogLevel, NativePluginLoader, PluginConfig
 
-def log_callback(level: int, target: str, message: str) -> None:
-    level_name = LogLevel.from_code(level).name
-    print(f"[{level_name}] {target}: {message}")
+# Can run on the plugin's own threads as well as the calling thread, on several at once
+def log_callback(level: LogLevel, target: str, message: str) -> None:
+    print(f"[{level.name}] {target}: {message}")
 
-with NativePluginLoader.load(plugin_path) as plugin:
+config = PluginConfig.defaults().log_level(LogLevel.INFO)
+with NativePluginLoader.load_with_config(plugin_path, config, log_callback) as plugin:
     plugin.call("echo", '{"message": "test"}')
 
     # Change log level dynamically
     plugin.set_log_level(LogLevel.DEBUG)
-```
-
-To use a log callback with configuration:
-
-```python
-config = PluginConfig.defaults().log_level(LogLevel.DEBUG)
-with NativePluginLoader.load_with_config(plugin_path, config, log_callback) as plugin:
-    plugin.call("echo", '{"message": "test"}')
 ```
 
 ## Binary Transport (Advanced)
@@ -336,8 +328,8 @@ class AddResponse:
 def main():
     config = PluginConfig.defaults().log_level(LogLevel.INFO)
 
-    def log_callback(level: int, target: str, message: str) -> None:
-        print(f"[{LogLevel.from_code(level).name}] {message}")
+    def log_callback(level: LogLevel, target: str, message: str) -> None:
+        print(f"[{level.name}] {message}")
 
     with NativePluginLoader.load_with_config(
         "target/release/libcalculator_plugin.so",

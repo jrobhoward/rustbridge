@@ -77,7 +77,7 @@ public class Example {
         // Load the plugin
         try (Plugin plugin = FfmPluginLoader.load(libraryPath.toString())) {
             // Use the plugin...
-            String response = plugin.call("echo", """{"message": "Hello"}""");
+            String response = plugin.call("echo", "{\"message\": \"Hello\"}");
             System.out.println(response);
         }
 
@@ -98,7 +98,7 @@ String pluginPath = "target/release/libmyplugin.so";  // Linux
 // String pluginPath = "target/release/myplugin.dll";  // Windows
 
 try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
-    String response = plugin.call("echo", """{"message": "Hello"}""");
+    String response = plugin.call("echo", "{\"message\": \"Hello\"}");
     System.out.println(response);
 }
 ```
@@ -108,7 +108,7 @@ try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
 ```java
 try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
     // Simple call
-    String response = plugin.call("echo", """{"message": "Hello, World!"}""");
+    String response = plugin.call("echo", "{\"message\": \"Hello, World!\"}");
     System.out.println(response);
     // Output: {"message":"Hello, World!","length":13}
 
@@ -145,67 +145,80 @@ Receive logs from the Rust plugin:
 
 ```java
 import io.github.jrobhoward.rustbridge.LogCallback;
+import java.nio.file.Path;
 
 LogCallback callback = (level, target, message) -> {
     System.out.printf("[%s] %s: %s%n", level, target, message);
 };
 
-try (Plugin plugin = FfmPluginLoader.load(pluginPath, config, callback)) {
+// With a callback, the library path is a Path
+try (Plugin plugin = FfmPluginLoader.load(Path.of(pluginPath), config, callback)) {
     // Logs from Rust will be forwarded to your callback
-    plugin.call("echo", """{"message": "test"}""");
-}
+    plugin.call("echo", "{\"message\": \"test\"}");
 
-// Change log level dynamically
-plugin.setLogLevel(LogLevel.DEBUG);
+    // Change log level dynamically
+    plugin.setLogLevel(LogLevel.DEBUG);
+}
 ```
 
 ## Binary Transport (Advanced)
 
-For performance-critical paths, use binary transport:
+For performance-critical paths, use binary transport. Each request and response is a `#[repr(C)]` struct on the plugin side; on the Java side, extend `BinaryStruct` with the same layout:
 
 ```java
-import java.lang.foreign.*;
+import io.github.jrobhoward.rustbridge.ffm.BinaryStruct;
+import io.github.jrobhoward.rustbridge.ffm.FfmPlugin;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
 public static final int MSG_ECHO = 1;
 
-public static final StructLayout ECHO_REQUEST_LAYOUT = MemoryLayout.structLayout(
-    ValueLayout.JAVA_BYTE.withName("version"),
-    MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_BYTE).withName("_reserved"),
-    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("message"),
-    ValueLayout.JAVA_INT.withName("message_len")
-);
+/** The plugin's #[repr(C)] EchoRequestRaw: version, 3 reserved bytes, message[256], message_len */
+static final class EchoRequestRaw extends BinaryStruct {
+    static final long BYTE_SIZE = 264;
+
+    EchoRequestRaw(Arena arena, String message) {
+        super(arena.allocate(BYTE_SIZE));
+        segment.fill((byte) 0);
+        setByte(0, (byte) 1);                  // version
+        setFixedString(message, 4, 256, 260);  // message and message_len
+    }
+
+    @Override
+    public long byteSize() {
+        return BYTE_SIZE;
+    }
+}
+
+/** The plugin's #[repr(C)] EchoResponseRaw: as the request, then length */
+static final class EchoResponseRaw extends BinaryStruct {
+    EchoResponseRaw(byte[] bytes) {
+        super(MemorySegment.ofArray(bytes));
+    }
+
+    int length() {
+        return getInt(264);
+    }
+
+    @Override
+    public long byteSize() {
+        return 268;
+    }
+}
+
+// Binary calls are on FfmPlugin, the type FfmPluginLoader returns
+FfmPlugin ffmPlugin = (FfmPlugin) plugin;
 
 try (Arena arena = Arena.ofConfined()) {
-    // Allocate request
-    MemorySegment request = arena.allocate(ECHO_REQUEST_LAYOUT);
-    request.set(ValueLayout.JAVA_BYTE, 0, (byte) 1);  // version
+    EchoRequestRaw request = new EchoRequestRaw(arena, "Hello");
 
-    // Set message
-    String msg = "Hello";
-    byte[] msgBytes = msg.getBytes(StandardCharsets.UTF_8);
-    MemorySegment.copy(msgBytes, 0, request, 4, msgBytes.length);
-    request.set(ValueLayout.JAVA_INT, 260, msgBytes.length);
-
-    // Call binary transport
-    MemorySegment response = plugin.callRaw(MSG_ECHO, request, 268);
-
-    // Read response
-    int length = response.get(ValueLayout.JAVA_INT, 264);
-    System.out.println("Length: " + length);
+    // The response is copied into a byte array, and its native memory freed, before this returns
+    EchoResponseRaw response = new EchoResponseRaw(ffmPlugin.callRawBytes(MSG_ECHO, request));
+    System.out.println("Length: " + response.length());
 }
 ```
 
-### Zero-Copy Response
-
-```java
-// For maximum performance
-RawResponse response = plugin.callRawZeroCopy(MSG_ECHO, request);
-try {
-    int length = response.segment().get(ValueLayout.JAVA_INT, 264);
-} finally {
-    response.close();  // Must free native memory
-}
-```
+`callRawBytes` copies the response into a `byte[]` and frees the plugin's memory before it returns, so there is nothing to close. The request's memory must stay valid during the call; `byteSize()` may not be larger than it, or `callRawBytes` throws `IllegalArgumentException`.
 
 ## Error Handling
 
@@ -278,6 +291,7 @@ tasks.withType<JavaExec> {
 ```java
 import io.github.jrobhoward.rustbridge.*;
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
+import java.nio.file.Path;
 
 public class CalculatorExample {
     record AddRequest(long a, long b) {}
@@ -292,7 +306,7 @@ public class CalculatorExample {
         };
 
         try (Plugin plugin = FfmPluginLoader.load(
-                "target/release/libcalculator_plugin.so",
+                Path.of("target/release/libcalculator_plugin.so"),
                 config,
                 logCallback)) {
 
