@@ -175,9 +175,9 @@ One difference from before: a removed handle used to be freed when the last call
 ### Limiter (`rustbridge-ffi/src/limiter.rs`)
 
 - Permits are spread over the same 64 slots. A call takes a permit from its own slot and returns it there, so in steady state it touches no shared line.
-- An empty slot refills from a shared pool in small batches (7 with the default limit). A slot holding more than two batches gives one back. Before refusing, a call takes a permit from any other slot.
+- A call whose slot is empty takes one permit from a shared pool. A slot holding more than two batches (a batch is 7 with the default limit) gives one batch back. Before refusing, a call takes a permit from any other slot.
 - Every permit is always in one place: a slot, the pool, or a call in progress. The limit is never exceeded.
-- A call near the limit can be refused while a permit is moving between a slot and the pool. The semaphore had no such window. Requests are refused, never queued, so the caller already has to handle `TooManyRequests`.
+- A call near the limit can be refused while permits are moving from a slot back to the pool, or while a permit moves to a slot it has already searched. The semaphore had no such window. An empty slot used to refill a whole batch at a time, and the rest of the batch was then in neither place: loom found a call refused with half the permits free. It now takes one. Requests are refused, never queued, so the caller already has to handle `TooManyRequests`.
 
 ### Running JSON calls (`rustbridge-runtime/src/caller.rs`)
 
@@ -256,6 +256,7 @@ Each check was run against code broken on purpose, to see that it fails:
 | The old free condition, before the fix above | loom, TLA+ (`NoLeakAtEnd`) |
 | The limiter grants a stolen permit without taking one | loom (limit exceeded) |
 | A slot giving permits back loses one | loom (permit count) |
+| A slot refills a batch at a time (before the fix above) | loom (refused with permits free) |
 | A nested call does not re-arm the waker | TLA+ (`CallerWaker_NoFix.cfg`: deadlock: the thread parks and no wake comes) |
 
 The TLA+ models are in `docs/models/`: `HandleRegistry.tla` (the reclamation protocol: safety, no leak at the end, termination) and `CallerWaker.tla` (the caller executor's wake protocol with a nested call). Each `.cfg` file next to them is one configuration; on a 16-core machine with kripke (a TLC-compatible checker; TLC itself also works):

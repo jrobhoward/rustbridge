@@ -111,3 +111,42 @@ fn limiter_loom___slot_giving_permits_back_while_another_steals___never_exceeded
         ],
     );
 }
+
+/// Each `(slot, rounds)` thread takes and returns one permit `rounds` times,
+/// and fails the model if it is refused: no thread holds more than one
+/// permit and there are at least as many permits as threads, so one is
+/// always free when a thread asks
+fn run_never_refused(max: usize, slots: usize, threads: &[(usize, usize)]) {
+    assert!(threads.len() <= max);
+    let threads = threads.to_vec();
+    model(move || {
+        let limiter = Arc::new(RequestLimiter::with_slots(max, slots));
+        let handles: Vec<_> = threads
+            .iter()
+            .map(|&(slot, rounds)| {
+                let limiter = limiter.clone();
+                thread::spawn(move || {
+                    for _ in 0..rounds {
+                        assert!(
+                            limiter.try_acquire_on(slot).is_some(),
+                            "refused with a permit free"
+                        );
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().for_each(|h| h.join().unwrap());
+    });
+}
+
+#[test]
+fn limiter_loom___permit_per_thread_on_own_slots___never_refused() {
+    run_never_refused(3, 3, &[(0, 2), (1, 2), (2, 2)]);
+}
+
+#[test]
+fn limiter_loom___empty_slot_with_batch_of_two___never_refused() {
+    // max 4 with one slot makes a batch 2: refilling a batch at a time left
+    // a permit in neither the pool nor the slot, and a third thread refused
+    run_never_refused(4, 1, &[(0, 1), (0, 1), (0, 1)]);
+}

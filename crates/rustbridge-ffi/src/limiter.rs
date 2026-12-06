@@ -17,13 +17,15 @@ struct Slot {
 /// every release), makes calls on several threads contend for one cache line.
 ///
 /// Every permit is in exactly one place: a slot, the pool or a request in
-/// progress, so no more than `max` requests are ever handled at once. A slot
-/// that runs dry refills from the pool, a slot holding too many gives some
-/// back, and a request takes from other slots before it is refused.
+/// progress, so no more than `max` requests are ever handled at once. A
+/// request whose slot is empty takes a permit from the pool, a slot holding
+/// too many gives some back, and a request takes from other slots before it
+/// is refused.
 pub(crate) struct RequestLimiter {
     pool: Slot,
     slots: Box<[Slot]>,
-    /// Permits a slot takes from the pool at a time
+    /// Permits a slot gives back to the pool at a time, once it holds more
+    /// than twice as many
     batch: usize,
 }
 
@@ -63,18 +65,13 @@ impl RequestLimiter {
     /// [`Self::try_acquire`], from a given slot
     pub(crate) fn try_acquire_on(&self, slot: usize) -> Option<Permit<'_>> {
         let own = &self.slots[slot];
-        let granted = if take(&own.free, 1) == 1 {
-            true
-        } else {
-            let got = take(&self.pool.free, self.batch);
-            if got > 0 {
-                own.free.fetch_add(got - 1, Ordering::Release);
-                true
-            } else {
-                // The pool is empty, so free permits can only be in other slots
-                self.slots.iter().any(|other| take(&other.free, 1) == 1)
-            }
-        };
+        // From the pool one permit, not a batch: the rest of a batch would be
+        // in neither the pool nor the slot until added to the slot, and a
+        // request looking then would be refused with permits free
+        let granted = take(&own.free, 1) == 1
+            || take(&self.pool.free, 1) == 1
+            // The pool is empty, so free permits can only be in other slots
+            || self.slots.iter().any(|other| take(&other.free, 1) == 1);
         // Lazily: a Permit built and dropped on refusal would return a permit never taken
         granted.then(|| Permit {
             limiter: self,

@@ -73,7 +73,10 @@ fn run___nested_run_takes_outer_wake___outer_still_completes() {
     let rt = runtime();
     let handle = rt.handle().clone();
     let (tx, mut rx) = tokio::sync::oneshot::channel();
+    // The sender waits for the first poll, so the test does not depend on timing
+    let (polled_tx, polled_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
+        polled_rx.recv().unwrap();
         std::thread::sleep(Duration::from_millis(10));
         tx.send(9).unwrap();
     });
@@ -87,6 +90,7 @@ fn run___nested_run_takes_outer_wake___outer_still_completes() {
                 if first {
                     first = false;
                     assert!(std::pin::Pin::new(&mut rx).poll(cx).is_pending());
+                    polled_tx.send(()).unwrap();
                     // The sender fires during this nested run, waking this thread
                     run(&inner, tokio::time::sleep(Duration::from_millis(50)));
                     return Poll::Pending;
