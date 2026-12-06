@@ -293,6 +293,138 @@ jobs:
           rebar3 eunit
           rebar3 ct
 
+      # The port driver is outside the Cargo workspace, so `cargo test
+      # --workspace` does not reach it. --release reuses rebar3's build.
+      - name: Run port driver tests
+        run: cargo test --release --locked --manifest-path rustbridge-erlang/port-driver/Cargo.toml
+
+  # The `validate` job runs the Go tests on 1.26 without the race detector;
+  # this runs them on every supported release with it. The race detector
+  # checks the call guard, which counts calls with atomics instead of a lock.
+  go:
+    name: Go ${{ matrix.go }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.26', '1.27']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: go
+
+      # The tests skip themselves without it
+      - name: Build the test plugin
+        run: cargo build --release -p hello-plugin
+
+      - name: Set up Go ${{ matrix.go }}
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: rustbridge-go/go.sum
+
+      - name: Run Go tests with the race detector
+        working-directory: rustbridge-go
+        run: go test -race -count=1 ./...
+
+  # The host suites otherwise run on Linux only, where unloading a library has
+  # few visible consequences. On Windows a loaded DLL cannot be deleted, and
+  # Python unloads the library on close only there.
+  hosts-windows:
+    name: Java, C# and Python (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: hosts-windows
+
+      # The tests skip themselves without it
+      - name: Build the test plugin
+        run: cargo build --release -p hello-plugin
+
+      - name: Set up Java 21 + 22 + 25 (multi-release FFM build)
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: |
+            21
+            22
+            25
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Set up .NET 8.0 + 10.0
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0
+            10.0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run Java/Kotlin tests
+        working-directory: rustbridge-java
+        run: ./gradlew.bat check --no-daemon
+
+      - name: Run C# tests
+        working-directory: rustbridge-csharp
+        run: dotnet test
+
+      - name: Run Python tests
+        working-directory: rustbridge-python
+        run: |
+          pip install -e ".[dev]"
+          python -m pytest tests/ --benchmark-disable
+
+  # C#'s call guard counts calls with plain atomics. ARM orders memory more
+  # weakly than x86, so its tests can fail there and pass on the Linux and
+  # Windows x86_64 runners. They need no plugin.
+  csharp-arm:
+    name: C# call guard (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8.0 + 10.0
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0
+            10.0
+
+      - name: Run call guard tests
+        working-directory: rustbridge-csharp
+        run: dotnet test RustBridge.Tests --filter "FullyQualifiedName~CallGuardTests"
+
   # Check for dependency issues and security advisories
   security:
     name: Security Audit
@@ -361,7 +493,8 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
   # Finds undefined behaviour in the code that passes memory to the host, such as
-  # freeing with the wrong layout. Clippy cannot.
+  # freeing with the wrong layout, and data races and reads after free in the
+  # lock-free handle registry and request limiter. Clippy cannot.
   miri:
     name: Miri
     runs-on: ubuntu-latest
@@ -377,8 +510,34 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run FFI buffer tests
-        run: cargo miri test -p rustbridge-ffi --lib -- buffer binary_types
+      - name: Run FFI buffer, registry and limiter tests
+        run: >-
+          cargo miri test -p rustbridge-ffi --lib --
+          buffer binary_types registry::registry_tests limiter::limiter_tests
+
+  # Model-checks the handle registry and request limiter: every interleaving
+  # and memory ordering of small cases (see docs/CALL_SCALING.md).
+  # `rustbridge_loom` swaps in loom's atomics; it is not `loom`, under which
+  # Tokio changes its own code.
+  loom:
+    name: loom
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: --cfg rustbridge_loom
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: loom
+
+      - name: Run loom models
+        run: cargo test -p rustbridge-ffi --lib --release loom
 
   # Fails if the public API has a breaking change since the last release, and the
   # workspace version does not allow for it.

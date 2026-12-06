@@ -56,7 +56,8 @@ fn RequestLimiter___many_threads___never_exceed_max() {
             let (limiter, in_use, peak) = (limiter.clone(), in_use.clone(), peak.clone());
             std::thread::spawn(move || {
                 let mut granted = 0;
-                for _ in 0..20_000 {
+                // Miri runs threads one step at a time, so fewer rounds still interleave
+                for _ in 0..if cfg!(miri) { 100 } else { 20_000 } {
                     if let Some(permit) = limiter.try_acquire() {
                         let now = in_use.fetch_add(1, Ordering::SeqCst) + 1;
                         peak.fetch_max(now, Ordering::SeqCst);
