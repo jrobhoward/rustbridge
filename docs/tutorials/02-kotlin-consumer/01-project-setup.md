@@ -44,12 +44,17 @@ regex-kotlin-app/
 
 ## Copy Your Plugin Bundle
 
-Copy the bundle you created in Chapter 1:
+Rebuild the bundle from Chapter 1, then copy it here:
 
 ```bash
 # From consumers/kotlin/
+(cd $RUSTBRIDGE_WORKSPACE/regex-plugin && cargo build --release && rustbridge pack --no-sign)
 cp $RUSTBRIDGE_WORKSPACE/regex-plugin/target/bundle/regex-plugin-0.1.0.rbp .
 ```
+
+`rustbridge pack` bundles the library that is already in `target/release`. It doesn't build one, so build first.
+Otherwise the bundle can hold an older build of the plugin, and calls fail with `unknown message type: match`. If the
+library is older than the source, `pack` prints `Warning: Release library appears out of date`.
 
 ## Examine build.gradle.kts
 
