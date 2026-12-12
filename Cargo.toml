@@ -65,7 +65,7 @@ clap = { version = "4.5", features = ["derive"] }
 toml = "1.0"
 
 # Utilities
-parking_lot = "0.12"
+parking_lot = "0.13"
 anyprobe = { version = "0.9", default-features = false }
 
 # Archive handling
