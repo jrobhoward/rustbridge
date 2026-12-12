@@ -10,7 +10,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
-## 2026-12-14 — Rust 3.0.0
+## 2026-12-11 — Rust 3.0.0
 
 **Published:** Rust crates 3.0.0 (crates.io), rustbridge-cli 3.0.0, Java/Kotlin 2.0.0 (Maven Central),
 C# 2.0.0 (NuGet), Python 2.0.0 (PyPI), Go rustbridge-go/v0.11.0. Erlang 2.0.0 (not published)
@@ -70,6 +70,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md) for what to change in your plugins 
 - **Rust**: With `max_concurrent_ops`, a call can be refused just under the limit while a permit moves between threads, so slightly fewer calls than the limit may run at once. Calls are refused, not queued, as before
 - **Rust**: `rustbridge-consumer` gives at most 256 loaded plugins a log callback at once. A plugin loaded beyond that works, but its log messages are dropped and a warning is logged
 - **Rust**: Dependencies: `dashmap` and `once_cell` are no longer used, `sha2` is updated to 0.11, and `rustbridge-ffi` no longer depends on Tokio directly
+- **Rust**: The lock files have `serde_json` 1.0.157, for RUSTSEC-2026-0649, -0650 and -0659, and `serde` 1.0.230, as 1.0.229 was yanked. `cargo install --locked rustbridge-cli` builds with the published lock file
 
 ### Added
 - **Rust**: `rustbridge keygen` and the commands that sign bundles take the key's password from the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable if it is set, so keys can be made and bundles signed in CI. Otherwise they prompt for it as before, and stop with an error if there is no terminal to prompt on. On Windows they used to wait for ever
