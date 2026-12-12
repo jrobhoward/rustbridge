@@ -134,3 +134,26 @@ fn Plugin___supported_types___returns_empty_by_default() {
 
     assert!(types.is_empty());
 }
+
+#[test]
+fn PluginContext___transition_to___concurrent_calls___only_one_succeeds() {
+    for _ in 0..2_000 {
+        let ctx = PluginContext::new(PluginConfig::default());
+        let barrier = std::sync::Barrier::new(4);
+
+        let successes = std::thread::scope(|scope| {
+            let attempt = || {
+                barrier.wait();
+                ctx.transition_to(LifecycleState::Starting).is_ok()
+            };
+            let threads: Vec<_> = (0..4).map(|_| scope.spawn(attempt)).collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .filter(|ok| *ok)
+                .count()
+        });
+
+        assert_eq!(successes, 1);
+    }
+}

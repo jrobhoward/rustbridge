@@ -2,6 +2,7 @@ package rustbridge
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 )
 
@@ -60,20 +61,32 @@ func (r *SmallResponseRaw) ValueString() string {
 
 // CallRaw sends a binary request to the plugin and returns the raw response bytes.
 // The caller is responsible for interpreting the response bytes as the correct struct type.
+// requestSize must be the size of the request, which the plugin reads: a negative
+// size, or a nil request with a positive size, is rejected without calling the plugin.
 func (p *Plugin) CallRaw(messageID uint32, request unsafe.Pointer, requestSize int) ([]byte, error) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	if p.closed {
+	if !p.calls.enter() {
 		return nil, errors.New("plugin is closed")
+	}
+	defer p.calls.exit()
+
+	if requestSize < 0 {
+		return nil, &PluginError{Code: ErrorCodeFfiError,
+			Message: fmt.Sprintf("request size %d is negative", requestSize)}
+	}
+	if request == nil && requestSize > 0 {
+		return nil, &PluginError{Code: ErrorCodeFfiError,
+			Message: fmt.Sprintf("request is nil but its size is %d", requestSize)}
 	}
 
 	if !p.lib.hasBinaryTransport() {
 		return nil, &PluginError{Code: ErrorCodeFfiError, Message: "binary transport not supported"}
 	}
 
-	data, errCode := ffiCallRaw(p.lib.fnCallRaw, p.lib.fnResponseFree, p.handle,
+	data, errCode, err := ffiCallRaw(p.lib.fnCallRaw, p.lib.fnResponseFree, p.handle,
 		messageID, request, requestSize)
+	if err != nil {
+		return nil, err
+	}
 
 	if errCode != 0 {
 		msg := "binary call failed"

@@ -1,7 +1,7 @@
 # Chapter 4: Calling from Java
 
 In this chapter, you'll load your JSON plugin from Java using the Foreign Function & Memory (FFM) API available in Java
-22+ (FFM became a final API in Java 22).
+21+ (FFM became a final API in Java 22).
 
 ## What You'll Build
 

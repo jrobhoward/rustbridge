@@ -464,7 +464,7 @@ if [ "$RUN_JAVA_TESTS" = true ] && [ -d "rustbridge-java" ] && [ -f "rustbridge-
 
     cd rustbridge-java
 
-    if ! ./gradlew test; then
+    if ! ./gradlew check; then
         print_error "Java/Kotlin tests failed!"
         exit 1
     fi

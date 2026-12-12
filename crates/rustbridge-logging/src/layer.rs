@@ -9,7 +9,7 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 
 /// Tracing layer that forwards log events to FFI callbacks
-pub struct FfiLoggingLayer {
+pub(crate) struct FfiLoggingLayer {
     manager: &'static LogCallbackManager,
 }
 
@@ -19,11 +19,6 @@ impl FfiLoggingLayer {
         Self {
             manager: LogCallbackManager::global(),
         }
-    }
-
-    /// Create a layer with a specific callback manager
-    pub fn with_manager(manager: &'static LogCallbackManager) -> Self {
-        Self { manager }
     }
 
     /// Convert tracing Level to our LogLevel
@@ -152,32 +147,24 @@ impl MessageVisitor {
 /// plugin initialization. Subsequent calls after the first initialization
 /// are no-ops since the subscriber is global.
 pub fn init_logging() {
-    use once_cell::sync::OnceCell;
-    use tracing_subscriber::filter::LevelFilter;
+    use std::sync::OnceLock;
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::reload;
 
-    // Use OnceCell to ensure we only initialize once
-    static INITIALIZED: OnceCell<()> = OnceCell::new();
+    // Use OnceLock to ensure we only initialize once
+    static INITIALIZED: OnceLock<()> = OnceLock::new();
 
     INITIALIZED.get_or_init(|| {
         let layer = FfiLoggingLayer::new();
 
         // Create a reloadable level filter
-        let initial_level = LogCallbackManager::global().level();
-        let initial_filter = match initial_level {
-            LogLevel::Trace => LevelFilter::TRACE,
-            LogLevel::Debug => LevelFilter::DEBUG,
-            LogLevel::Info => LevelFilter::INFO,
-            LogLevel::Warn => LevelFilter::WARN,
-            LogLevel::Error => LevelFilter::ERROR,
-            LogLevel::Off => LevelFilter::OFF,
-        };
+        let initial_filter =
+            crate::reload::convert_level_to_filter(LogCallbackManager::global().level());
 
         let (filter, reload_handle) = reload::Layer::new(initial_filter);
 
         // Store the reload handle for later use
-        crate::reload::ReloadHandle::global().set_handle(reload_handle);
+        let _ = crate::reload::FILTER.set(reload_handle);
 
         // Create subscriber with reloadable filter first, then FFI layer
         let subscriber = tracing_subscriber::registry().with(filter).with(layer);
@@ -185,13 +172,6 @@ pub fn init_logging() {
         // Set as global default - ignore error if already set
         let _ = tracing::subscriber::set_global_default(subscriber);
     });
-}
-
-/// Initialize logging with a specific log level
-#[allow(dead_code)] // Public API for plugin authors
-pub fn init_logging_with_level(level: LogLevel) {
-    LogCallbackManager::global().set_level(level);
-    init_logging();
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from typing import NamedTuple
 
 from nacl.signing import VerifyKey
 from nacl.exceptions import BadSignatureError
@@ -15,11 +16,33 @@ _ED25519_SIGNATURE_BYTES = 64
 _KEY_ID_BYTES = 8
 _ALGORITHM_ID_BYTES = 2
 
-# Algorithm ID for Ed25519 public key ("Ed" = 0x45, 0x64)
-_ED25519_PUBKEY_ALGORITHM_ID = bytes([0x45, 0x64])
+# Algorithm IDs
+_PUBLIC_KEY_ALGORITHM_ID = b"Ed"
+_SIGNATURE_ALGORITHM_ID = b"ED"  # prehashed with BLAKE2b
+_LEGACY_ALGORITHM_ID = b"Ed"  # not prehashed
 
-# Algorithm ID for Ed25519 signature ("ED" = 0x45, 0x44)
-_ED25519_SIG_ALGORITHM_ID = bytes([0x45, 0x44])
+_UNTRUSTED_COMMENT_PREFIX = "untrusted comment: "
+_TRUSTED_COMMENT_PREFIX = "trusted comment: "
+
+
+class _Signature(NamedTuple):
+    key_id: bytes
+    signature: bytes
+    trusted_comment: str
+    global_signature: bytes
+
+
+def _decode_base64(encoded: str) -> bytes:
+    """Decode standard base64, accepting only the canonical encoding."""
+    decoded = base64.b64decode(encoded, validate=True)
+    if base64.b64encode(decoded).decode() != encoded:
+        raise ValueError("not canonical")
+    return decoded
+
+
+def _has_control_character(text: str) -> bool:
+    """Check for ASCII control characters other than tab."""
+    return any((c < " " and c != "\t") or c == "\x7f" for c in text)
 
 
 class MinisignVerifier:
@@ -67,7 +90,7 @@ class MinisignVerifier:
             ValueError: If the key format is invalid.
         """
         try:
-            decoded = base64.b64decode(public_key_base64.strip())
+            decoded = _decode_base64(public_key_base64.strip())
         except Exception as e:
             raise ValueError(f"Invalid base64 encoding in public key: {e}") from e
 
@@ -79,7 +102,7 @@ class MinisignVerifier:
 
         # Verify algorithm ID
         algorithm_id = decoded[:_ALGORITHM_ID_BYTES]
-        if algorithm_id != _ED25519_PUBKEY_ALGORITHM_ID:
+        if algorithm_id != _PUBLIC_KEY_ALGORITHM_ID:
             raise ValueError(
                 f"Invalid algorithm ID: expected Ed25519, got {algorithm_id.hex()}"
             )
@@ -93,9 +116,9 @@ class MinisignVerifier:
         return public_key, key_id
 
     @staticmethod
-    def _parse_signature(signature_string: str) -> tuple[bytes, bytes, bool]:
+    def _parse_signature(signature_string: str) -> _Signature:
         """
-        Parse a minisign signature from the multi-line format.
+        Parse the contents of a .minisig file.
 
         Format:
             untrusted comment: <comment>
@@ -103,24 +126,26 @@ class MinisignVerifier:
             trusted comment: <comment>
             <base64-encoded global signature>
 
-        We only use the second line (the signature itself).
-
-        Returns:
-            Tuple of (key_id, signature, is_prehashed).
-
         Raises:
             ValueError: If signature parsing fails.
         """
-        lines = signature_string.strip().split("\n")
-        if len(lines) < 2:
-            raise ValueError("Invalid signature format: expected at least 2 lines")
+        text = signature_string.replace("\r\n", "\n").removesuffix("\n")
+        lines = text.split("\n")
+        if len(lines) != 4:
+            raise ValueError("Invalid signature format: expected 4 lines")
+        untrusted_comment, signature_base64, trusted_comment, global_signature_base64 = lines
 
-        # The signature is on the second line
-        signature_base64 = lines[1].strip()
+        if not untrusted_comment.startswith(
+            _UNTRUSTED_COMMENT_PREFIX
+        ) or not trusted_comment.startswith(_TRUSTED_COMMENT_PREFIX):
+            raise ValueError("Invalid signature format: missing comment")
+        if _has_control_character(untrusted_comment + trusted_comment):
+            raise ValueError("Invalid signature format: control character in comment")
 
         try:
-            decoded = base64.b64decode(signature_base64)
-        except Exception as e:
+            decoded = _decode_base64(signature_base64)
+            global_signature = _decode_base64(global_signature_base64)
+        except ValueError as e:
             raise ValueError(f"Invalid base64 encoding in signature: {e}") from e
 
         expected_length = _ALGORITHM_ID_BYTES + _KEY_ID_BYTES + _ED25519_SIGNATURE_BYTES
@@ -128,56 +153,53 @@ class MinisignVerifier:
             raise ValueError(
                 f"Invalid signature length: expected {expected_length}, got {len(decoded)}"
             )
+        if len(global_signature) != _ED25519_SIGNATURE_BYTES:
+            raise ValueError(
+                f"Invalid global signature length: expected {_ED25519_SIGNATURE_BYTES}, "
+                f"got {len(global_signature)}"
+            )
 
-        # Check algorithm ID - "ED" = prehashed, "Ed" = legacy non-prehashed
         algorithm_id = decoded[:_ALGORITHM_ID_BYTES]
-        if algorithm_id == _ED25519_SIG_ALGORITHM_ID:
-            is_prehashed = True  # "ED" - prehashed with BLAKE2b
-        elif algorithm_id == _ED25519_PUBKEY_ALGORITHM_ID:
-            is_prehashed = False  # "Ed" - legacy non-prehashed
-        else:
+        if algorithm_id == _LEGACY_ALGORITHM_ID:
+            raise ValueError("Legacy minisign signatures are not supported")
+        if algorithm_id != _SIGNATURE_ALGORITHM_ID:
             raise ValueError(
                 f"Invalid algorithm ID in signature: expected Ed25519, got {algorithm_id.hex()}"
             )
 
-        # Extract key ID
-        key_id = decoded[_ALGORITHM_ID_BYTES : _ALGORITHM_ID_BYTES + _KEY_ID_BYTES]
-
-        # Extract signature
-        signature = decoded[_ALGORITHM_ID_BYTES + _KEY_ID_BYTES :]
-
-        return key_id, signature, is_prehashed
+        return _Signature(
+            key_id=decoded[_ALGORITHM_ID_BYTES : _ALGORITHM_ID_BYTES + _KEY_ID_BYTES],
+            signature=decoded[_ALGORITHM_ID_BYTES + _KEY_ID_BYTES :],
+            trusted_comment=trusted_comment.removeprefix(_TRUSTED_COMMENT_PREFIX),
+            global_signature=global_signature,
+        )
 
     def verify(self, data: bytes, signature_string: str) -> bool:
         """
-        Verify a minisign signature against data.
+        Verify a minisign signature against data, including its trusted comment.
 
         Args:
             data: The data that was signed.
-            signature_string: The minisign signature (multi-line format).
+            signature_string: The contents of a .minisig file.
 
         Returns:
             True if the signature is valid, False otherwise.
 
         Raises:
-            ValueError: If signature parsing fails.
+            ValueError: If the signature is malformed or has an unsupported type,
+                such as legacy (not prehashed) signatures.
         """
-        sig_key_id, signature, is_prehashed = self._parse_signature(signature_string)
+        sig = self._parse_signature(signature_string)
 
-        # Verify key ID matches
-        if sig_key_id != self._key_id:
+        if sig.key_id != self._key_id:
             return False
 
-        # Minisign "ED" signatures are prehashed - compute BLAKE2b-512 hash first
-        # This matches SIGALG_PREHASHED in the minisign crate
-        if is_prehashed:
-            data_to_verify = hashlib.blake2b(data, digest_size=64).digest()
-        else:
-            data_to_verify = data
-
-        # Verify the signature using Ed25519
+        data_hash = hashlib.blake2b(data, digest_size=64).digest()
+        # The global signature covers the signature and the trusted comment
+        signed_comment = sig.signature + sig.trusted_comment.encode("utf-8")
         try:
-            self._verify_key.verify(data_to_verify, signature)
+            self._verify_key.verify(data_hash, sig.signature)
+            self._verify_key.verify(signed_comment, sig.global_signature)
             return True
         except BadSignatureError:
             return False

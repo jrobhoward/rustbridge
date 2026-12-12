@@ -1,7 +1,9 @@
 """pytest fixtures for rustbridge tests."""
 
 import os
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -49,3 +51,19 @@ def skip_if_no_plugin(hello_plugin_path: Path | None) -> None:
     """Skip test if hello-plugin is not built."""
     if hello_plugin_path is None:
         pytest.skip("hello-plugin not built. Run: cargo build -p hello-plugin --release")
+
+
+@pytest.fixture
+def run_child() -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Return a function that runs a Python script in a new interpreter, for lifetime tests."""
+
+    def run(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-c", script, *args],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    return run

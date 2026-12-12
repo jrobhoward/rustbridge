@@ -1,7 +1,7 @@
 package io.github.jrobhoward.rustbridge;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,7 +24,7 @@ class JsonMapperTest {
     }
 
     @Test
-    void getInstance___ignores_unknown_properties() throws JsonProcessingException {
+    void getInstance___ignores_unknown_properties() throws JacksonException {
         ObjectMapper mapper = JsonMapper.getInstance();
         String json = "{\"known\":\"value\",\"unknown\":\"ignored\"}";
 
@@ -34,7 +34,7 @@ class JsonMapperTest {
     }
 
     @Test
-    void getInstance___serializes_objects() throws JsonProcessingException {
+    void getInstance___serializes_objects() throws JacksonException {
         ObjectMapper mapper = JsonMapper.getInstance();
         TestClass obj = new TestClass();
         obj.known = "test";
@@ -45,7 +45,7 @@ class JsonMapperTest {
     }
 
     @Test
-    void getInstance___deserializes_objects() throws JsonProcessingException {
+    void getInstance___deserializes_objects() throws JacksonException {
         ObjectMapper mapper = JsonMapper.getInstance();
         String json = "{\"known\":\"test\"}";
 
@@ -54,7 +54,34 @@ class JsonMapperTest {
         assertEquals("test", result.known);
     }
 
+    @Test
+    void getInstance___enum_with_toString___serializes_name() throws JacksonException {
+        String json = JsonMapper.getInstance().writeValueAsString(Color.RED);
+
+        assertEquals("\"RED\"", json);
+    }
+
+    @Test
+    void getInstance___null_for_primitive___uses_default() throws JacksonException {
+        Count result = JsonMapper.getInstance().readValue("{\"count\":null}", Count.class);
+
+        assertEquals(0, result.count);
+    }
+
     public static class TestClass {
         public String known;
+    }
+
+    public static class Count {
+        public int count;
+    }
+
+    public enum Color {
+        RED;
+
+        @Override
+        public String toString() {
+            return "a red color";
+        }
     }
 }

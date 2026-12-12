@@ -42,6 +42,7 @@ impl FfiBuffer {
         if self.data.is_null() {
             &[]
         } else {
+            // SAFETY: the caller guarantees that the buffer is valid
             unsafe { std::slice::from_raw_parts(self.data, self.len) }
         }
     }
@@ -79,6 +80,7 @@ impl RbResponse {
         if self.data.is_null() {
             &[]
         } else {
+            // SAFETY: the caller guarantees that the response is valid
             unsafe { std::slice::from_raw_parts(self.data as *const u8, self.len as usize) }
         }
     }

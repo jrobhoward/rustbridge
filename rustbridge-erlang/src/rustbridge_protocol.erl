@@ -42,29 +42,34 @@ encode_load_bundle(Id, Path, ConfigMap, Opts) ->
             V -> Cmd0#{<<"verify_signatures">> => V}
         end,
     Cmd2 =
-        case maps:get(public_key, Opts, undefined) of
+        case maps:get(trusted_public_key, Opts, undefined) of
             undefined -> Cmd1;
-            K -> Cmd1#{<<"public_key">> => to_binary(K)}
+            K -> Cmd1#{<<"trusted_public_key">> => to_binary(K)}
         end,
-    iolist_to_binary(json:encode(Cmd2)).
+    Cmd3 =
+        case maps:get(embedded_key_integrity_only, Opts, undefined) of
+            undefined -> Cmd2;
+            I -> Cmd2#{<<"embedded_key_integrity_only">> => I}
+        end,
+    iolist_to_binary(json:encode(Cmd3)).
 
--spec encode_call(non_neg_integer(), type_tag(), binary()) -> binary().
+-spec encode_call(non_neg_integer(), type_tag(), iodata()) -> binary().
 encode_call(Id, TypeTag, Payload) ->
     Cmd = #{
         <<"type">> => <<"call">>,
         <<"id">> => Id,
         <<"type_tag">> => to_binary(TypeTag),
-        <<"payload">> => Payload
+        <<"payload">> => iolist_to_binary(Payload)
     },
     iolist_to_binary(json:encode(Cmd)).
 
--spec encode_call_raw(non_neg_integer(), non_neg_integer(), binary()) -> binary().
+-spec encode_call_raw(non_neg_integer(), non_neg_integer(), iodata()) -> binary().
 encode_call_raw(Id, MessageId, Data) ->
     Cmd = #{
         <<"type">> => <<"call_raw">>,
         <<"id">> => Id,
         <<"message_id">> => MessageId,
-        <<"data">> => base64:encode(Data)
+        <<"data">> => base64:encode(iolist_to_binary(Data))
     },
     iolist_to_binary(json:encode(Cmd)).
 

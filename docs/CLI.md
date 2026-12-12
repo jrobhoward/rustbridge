@@ -38,7 +38,7 @@ rustbridge new <NAME> [OPTIONS]
 | `-p, --path <PATH>` | Project directory (default: `./<name>`) |
 | `--kotlin` | Also generate Kotlin consumer project (requires Java 21+) |
 | `--java-ffm` | Also generate Java FFM consumer project (requires Java 21+) |
-| `--csharp` | Also generate C# consumer project (requires .NET 8+) |
+| `--csharp` | Also generate C# consumer project (requires .NET 10+) |
 | `--python` | Also generate Python consumer project |
 | `--all` | Generate all consumer projects (Java, Kotlin, C#, Python) |
 
@@ -245,7 +245,7 @@ rustbridge bundle create \
   --sbom sbom.cdx.json:sbom.cdx.json
 ```
 
-**Platform identifiers:** `linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`, `windows-x86_64`, `windows-aarch64`
+**Platform identifiers:** `linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`, `windows-x86_64`, `windows-aarch64`, `freebsd-x86_64`
 
 ### `bundle combine`
 
@@ -367,7 +367,9 @@ rustbridge keygen
 rustbridge keygen --output ./keys/my-signing.key
 ```
 
-The public key is written alongside the secret key with a `.pub` extension. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
+The public key is written alongside the secret key with a `.pub` extension.
+
+`keygen` and the commands that sign ask for the key's password. To make a key or sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead. Without the variable or a terminal, they stop with an error rather than wait for a password. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
 
 ---
 
@@ -422,10 +424,11 @@ rustbridge promote target/bundle/my-plugin-0.1.0-dev.rbp   # Signed release
 cargo build --release
 rustbridge pack --no-sign
 
-# After all platforms complete:
+# After all platforms complete. Signing reads the key's password from
+# RUSTBRIDGE_SIGNING_KEY_PASSWORD (for example, a CI secret) instead of prompting.
 rustbridge bundle combine \
   --output my-plugin-1.0.0.rbp \
-  --sign-key ~/.rustbridge/signing.key \
+  --sign-key "$SIGNING_KEY_PATH" \
   linux-build/my-plugin-*.rbp \
   macos-build/my-plugin-*.rbp \
   windows-build/my-plugin-*.rbp

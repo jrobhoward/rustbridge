@@ -56,6 +56,63 @@ tasks.withType<Test> {
     systemProperty("junit.jupiter.execution.timeout.default", "60s")
 }
 
+// Closing a plugin from its own log callback leaves it running (the plugin refuses to shut down
+// on its own thread), so that test runs in a JVM of its own, where it cannot affect other tests
+val isolatedTest by tasks.registering(Test::class) {
+    description = "Runs the tests that leave a plugin running, each in a JVM of its own."
+    group = "verification"
+    testClassesDirs = tasks.test.get().testClassesDirs
+    classpath = tasks.test.get().classpath
+    filter {
+        includeTestsMatching("io.github.jrobhoward.rustbridge.ffm.FfmPluginCloseFromCallbackTest")
+    }
+}
+
+tasks.test {
+    exclude("**/FfmPluginCloseFromCallbackTest.class")
+    useJUnitPlatform { excludeTags("benchmark") }
+    finalizedBy(isolatedTest)
+}
+
+// Benchmarks compare timings, which are too noisy on shared CI runners to assert on, so they
+// run only when asked for. Not part of check.
+val benchmarkTest by tasks.registering(Test::class) {
+    description = "Runs the tests tagged benchmark."
+    group = "verification"
+    testClassesDirs = tasks.test.get().testClassesDirs
+    classpath = tasks.test.get().classpath
+    useJUnitPlatform { includeTags("benchmark") }
+}
+
+// The tests above run the Java 21 classes. Run the same tests on Java 25 against the packaged
+// JAR, where the Java 22+ classes are used.
+val java25 = JavaLanguageVersion.of(25)
+
+val compileTestJava25 by tasks.registering(JavaCompile::class) {
+    source = sourceSets.test.get().java
+    classpath = sourceSets["java22"].output + sourceSets.test.get().compileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir("classes/java/test25"))
+    javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(java25) })
+}
+
+val testJava25 by tasks.registering(Test::class) {
+    description = "Runs the tests on Java 25 against the packaged JAR."
+    group = "verification"
+    testClassesDirs = files(compileTestJava25)
+    exclude("**/FfmPluginCloseFromCallbackTest.class")
+    useJUnitPlatform { excludeTags("benchmark") }
+    classpath = files(compileTestJava25, tasks.jar) +
+        (sourceSets.test.get().runtimeClasspath - sourceSets.main.get().output - sourceSets.test.get().output)
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(java25) })
+    // Without --enable-preview, and denying native access that has not been allowed, as future
+    // Java versions will do by default
+    setJvmArgs(listOf("--enable-native-access=ALL-UNNAMED", "--illegal-native-access=deny"))
+}
+
+tasks.check {
+    dependsOn(testJava25)
+}
+
 tasks.withType<Javadoc> {
     val opts = options as StandardJavadocDocletOptions
     opts.addStringOption("source", "21")

@@ -1,590 +1,260 @@
 # rustbridge Java Testing Conventions
 
-This document describes the testing conventions for Java code in the rustbridge workspace (primarily `rustbridge-java/rustbridge-ffm`).
+This document describes the testing conventions for the Java modules in `rustbridge-java/`:
+`rustbridge-core` (interfaces, configuration, bundle loading and signature checks) and
+`rustbridge-ffm` (the FFM implementation that loads and calls plugins). The Kotlin extensions are
+covered by [TESTING_KOTLIN.md](./TESTING_KOTLIN.md).
 
 > **Note**: This guide follows the [shared testing conventions](./TESTING.md#cross-language-testing-conventions) used across all rustbridge languages, including the triple-underscore naming pattern and Arrange-Act-Assert structure.
 
-## Code Quality Requirements
+## Checks
 
-### Checkstyle
+No Checkstyle or SpotBugs task is configured. `javac` runs with `-Xlint:all`; on Java 21 the
+`[preview]` warnings for the FFM API are expected.
 
-All Java code must pass Checkstyle validation:
+From `rustbridge-java/`, `./gradlew check` runs every module's tests, including the
+`rustbridge-ffm` tests on Java 25 (see [Two JDKs](#two-jdks)). Run it before code is considered
+ready for review.
 
-```bash
-cd rustbridge-java
-./gradlew checkstyleMain checkstyleTest
-```
+## Where Tests Live
 
-This must run with **zero violations** before code is considered ready for review.
-
-### Use of Assertions in Tests
-
-Unlike production code, tests **may** use assert statements and unchecked casts freely:
-
-```java
-@Test
-public void pluginConfig___fromValidJson___parsesCorrectly() throws IOException {
-    String json = "{\"logLevel\": \"debug\"}";
-
-    PluginConfig config = PluginConfig.fromJson(json);
-
-    assertEquals(config.getLogLevel(), LogLevel.DEBUG);
-}
-```
-
-**Rationale**: Test failures should be visible and obvious. Assertions in tests cause clear failures with backtraces, making debugging easier.
-
-## File Organization
-
-### Test File Structure
-
-Tests are located alongside source files in the `test` directory, mirroring the source structure:
+Tests are in the same package as the code they test, so that they can use package-private hooks
+such as `FfmPlugin.isLibraryLoaded()` and `FfmPlugin.setCloseTimeout(...)`:
 
 ```
-rustbridge-java/rustbridge-ffm/src/
-├── main/
-│   └── java/
-│       └── com/rustbridge/ffm/
-│           ├── Plugin.java
-│           ├── FfmPlugin.java
-│           └── ...
-└── test/
-    └── java/
-        └── com/rustbridge/ffm/
-            ├── PluginTest.java
-            ├── FfmPluginTest.java
-            └── ...
+rustbridge-java/
+├── rustbridge-core/src/
+│   ├── main/java/io/github/jrobhoward/rustbridge/
+│   │   ├── PluginConfig.java
+│   │   ├── MinisignVerifier.java
+│   │   └── ...
+│   └── test/java/io/github/jrobhoward/rustbridge/
+│       ├── PluginConfigTest.java
+│       ├── MinisignVerifierTest.java
+│       ├── PublicApiTest.java
+│       └── ...
+└── rustbridge-ffm/src/
+    ├── main/java/io/github/jrobhoward/rustbridge/ffm/      Java 21 classes (FFM preview API)
+    ├── main/java22/io/github/jrobhoward/rustbridge/ffm/    Java 22+ classes (stable FFM API)
+    └── test/java/io/github/jrobhoward/rustbridge/ffm/
+        ├── CallGuardTest.java
+        ├── FfmPluginCloseTest.java
+        ├── TestPluginLoader.java                           finds the plugin libraries
+        └── ...
 ```
 
-### Test Class Naming
+A class's tests are in `{ClassName}Test.java` (`CallGuard` → `CallGuardTest`). A class for one
+concern that cuts across classes is named for that concern, such as `FfmPluginCloseTest` or
+`SharedCallbackMultiPluginTest`. Test classes and methods are package-private.
 
-Test classes follow the pattern: `{ClassName}Test.java`
+## Test Names
 
-- `Plugin.java` → `PluginTest.java`
-- `FfmPlugin.java` → `FfmPluginTest.java`
-
-## Test Naming Convention
-
-Tests follow a structured naming pattern with **triple underscores** as separators:
+Tests follow the shared pattern, with **triple underscores** as separators:
 
 ```
 subjectUnderTest___condition___expectedResult
 ```
 
-### Components
-
-1. **subjectUnderTest**: The method or component being tested (camelCase)
-2. **condition**: The specific scenario or input condition (camelCase)
-3. **expectedResult**: What should happen (camelCase)
-
-### Examples
+The subject is the method under test, spelled as in the code (`callRawBytes`, `enter`, `close`).
+The condition and the expected result are lowercase words joined by underscores:
 
 ```java
 @Test
-public void pluginConfig___fromEmptyJson___returnsDefaults() { ... }
+void enter___after_close___is_refused_and_not_counted() { ... }
 
 @Test
-public void lifecycleState___activeToStopping___transitionSucceeds() { ... }
-
-@Test
-public void ffiBuffer___fromByteArray___preservesData() { ... }
-
-@Test
-public void plugin___handleUnknownType___returnsError() throws Exception {
-    // ...
-}
+void getEffectiveBuildInfo___variant_no_build_info___falls_back_to_top_level() throws Exception { ... }
 ```
 
-### Guidelines
-
-- Use camelCase for all parts
-- Use triple underscores (`___`) only as separators between components
-- Be specific but concise
-- The test name should read as a specification
-- Method names must be valid Java identifiers (letters, digits, underscores)
+Some older tests use PascalCase for the condition and result
+(`callRawBytes___ConcurrentCalls___AllSucceed`); use lowercase for new ones. Many tests also have
+a `@DisplayName` with a sentence. It is optional; the method name is what must read as a
+specification.
 
 ## Test Body Structure
 
-Tests follow the **Arrange-Act-Assert** pattern, separated by blank lines (no comments):
+Tests follow the **Arrange-Act-Assert** pattern, separated by single blank lines, without
+`// Arrange`, `// Act` or `// Assert` comments:
 
 ```java
 @Test
-public void lifecycleState___installedToStarting___transitionSucceeds() {
-    LifecycleState state = LifecycleState.INSTALLED;
+void enter___before_close___is_counted_until_exit() {
+    CallGuard guard = new CallGuard();
 
-    boolean canTransition = state.canTransitionTo(LifecycleState.STARTING);
+    int slot = guard.enter();
+    long during = guard.inProgress();
+    guard.exit(slot);
 
-    assertTrue(canTransition);
+    assertTrue(slot >= 0);
+    assertEquals(1, during);
+    assertEquals(0, guard.inProgress());
 }
 ```
 
-### Structure
+When the act step has to happen while something else is in progress (a call on another thread,
+for example), record what you need into local variables during the act step and assert on them
+afterwards, as above.
 
-1. **Arrange**: Set up test data and preconditions (first block)
-2. **Act**: Execute the code under test (second block)
-3. **Assert**: Verify the results (third block)
+## Assertions
 
-### Guidelines
-
-- Separate sections with a single blank line
-- Do NOT add `// Arrange`, `// Act`, `// Assert` comments
-- Keep each section focused and minimal
-- For simple tests, sections may be combined if clarity is maintained
-
-## Exception Testing
-
-Test expected exceptions using `assertThrows`:
+Use JUnit Jupiter's assertions (`import static org.junit.jupiter.api.Assertions.*`). `assertThrows`
+returns the exception, so check its message or code rather than only its type:
 
 ```java
 @Test
-public void plugin___handleInvalidMessage___throwsException() {
-    Plugin plugin = new TestPlugin();
-    byte[] invalidPayload = new byte[]{};
+void call___after_close___throws_closed() throws Exception {
+    FfmPlugin plugin = (FfmPlugin) FfmPluginLoader.load(PLUGIN_PATH, PluginConfig.defaults(), null);
+    plugin.close();
 
-    Exception exception = assertThrows(InvalidMessageException.class, () -> {
-        plugin.handleRequest("unknown", invalidPayload);
-    });
+    PluginException error = assertThrows(PluginException.class,
+            () -> plugin.call("echo", "{\"message\": \"after close\"}"));
 
-    assertEquals("Unknown type: unknown", exception.getMessage());
+    assertEquals("Plugin has been closed", error.getMessage());
+    assertEquals(LifecycleState.STOPPED, plugin.getState());
 }
 ```
 
-## Test Fixtures and Setup
+Prefer specific assertions (`assertEquals` with the expected value) over `assertTrue` on a
+condition, and give `assertTrue`/`assertFalse` a message saying what went wrong. Don't use Java's
+`assert` statement.
 
-Use `@BeforeEach` and `@AfterEach` for test setup/teardown:
+## Tests Without the Native Library
 
-```java
-public class FfmPluginTest {
-    private FfmPlugin plugin;
-    private PluginConfig config;
+Test classes that do not call into a plugin directly: `CallGuardTest` creates a `CallGuard`,
+`PluginConfigTest` builds configurations. To test code that takes a `Plugin`, implement the
+interface with a small fake. The build has no mocking library.
 
-    @BeforeEach
-    public void setUp() {
-        config = new PluginConfig.Builder()
-            .logLevel(LogLevel.DEBUG)
-            .build();
-        plugin = new FfmPlugin();
-    }
+## Tests Against hello-plugin
 
-    @AfterEach
-    public void tearDown() {
-        if (plugin != null) {
-            plugin.close();
-        }
-    }
-
-    @Test
-    public void plugin___initialize___succeeds() throws Exception {
-        plugin.initialize(config);
-
-        assertTrue(plugin.isInitialized());
-    }
-}
-```
-
-For class-level setup that runs once, use `@BeforeAll` and `@AfterAll`:
-
-```java
-@BeforeAll
-static void setUpClass() {
-    // One-time setup for all tests in this class
-}
-
-@AfterAll
-static void tearDownClass() {
-    // One-time cleanup for all tests in this class
-}
-```
-
-## Parameterized Tests
-
-Use parameterized tests for testing multiple scenarios:
-
-```java
-@ParameterizedTest
-@ValueSource(strings = {"debug", "info", "warn", "error"})
-public void logLevel___anyValidLevel___parsesCorrectly(String levelStr) {
-    LogLevel level = LogLevel.parse(levelStr);
-
-    assertNotNull(level);
-}
-
-@ParameterizedTest
-@CsvSource({
-    "1, ONE",
-    "2, TWO",
-    "3, THREE"
-})
-public void number___validInput___convertsCorrectly(int input, String expected) {
-    String result = convertNumber(input);
-
-    assertEquals(expected, result);
-}
-```
-
-Add to build.gradle:
-
-```gradle
-testImplementation 'org.junit.jupiter:junit-jupiter-params:5.9.3'
-```
-
-## Test Assertions
-
-Prefer specific assertions over generic ones:
-
-```java
-// Good - specific
-assertEquals(expected, result);
-assertTrue(result instanceof LifecycleState.ACTIVE);
-assertEquals(6, error.getErrorCode());
-
-// Avoid - too generic
-assertNotNull(result);  // Only use when the actual value doesn't matter
-assertTrue(!result.isEmpty());  // Use assertFalse instead
-```
-
-Use JUnit's assertion methods with descriptive messages:
-
-```java
-assertEquals(expected, actual, "Optional failure message");
-assertNotEquals(unexpected, actual, "Optional failure message");
-assertTrue(condition, "Optional failure message");
-assertFalse(condition, "Optional failure message");
-assertThrows(ExceptionType.class, () -> { /* code */ });
-assertNull(value);
-assertNotNull(value);
-```
-
-## Test Utilities
-
-Create test utilities in a `test/common` package when needed:
-
-```java
-// src/test/java/com/rustbridge/test/TestUtils.java
-
-public class TestUtils {
-    public static Plugin createTestPlugin() {
-        return new TestPlugin();
-    }
-
-    public static PluginContext createTestContext() {
-        return new PluginContext(new PluginConfig());
-    }
-}
-
-public class TestPlugin implements Plugin {
-    @Override
-    public void onStart(PluginContext ctx) throws Exception {
-        // Test implementation
-    }
-
-    @Override
-    public byte[] handleRequest(PluginContext ctx, String typeTag, byte[] payload) throws Exception {
-        switch (typeTag) {
-            case "echo":
-                return payload;
-            default:
-                throw new UnknownMessageTypeException(typeTag);
-        }
-    }
-
-    @Override
-    public void onStop(PluginContext ctx) throws Exception {
-        // Cleanup
-    }
-}
-```
-
-## Resource Management Tests
-
-Use try-with-resources for resource management in tests:
-
-```java
-@Test
-public void plugin___withResource___closesCorrectly() throws Exception {
-    try (TestPlugin plugin = new TestPlugin()) {
-        plugin.initialize();
-
-        assertTrue(plugin.isInitialized());
-    }
-
-    assertFalse(plugin.isOpen());
-}
-```
-
-## Mock Objects
-
-Use Mockito for mocking dependencies:
-
-```java
-import static org.mockito.Mockito.*;
-
-@Test
-public void plugin___callWithMockedCallback___returnsCorrectly() throws Exception {
-    PluginCallback mockCallback = mock(PluginCallback.class);
-    FfmPlugin plugin = new FfmPlugin(mockCallback);
-
-    plugin.handleRequest("test", new byte[]{1, 2, 3});
-
-    verify(mockCallback).onSuccess(any());
-}
-
-@Test
-public void plugin___errorInCallback___isHandled() throws Exception {
-    PluginCallback mockCallback = mock(PluginCallback.class);
-    doThrow(new IOException("Test error")).when(mockCallback).onSuccess(any());
-
-    FfmPlugin plugin = new FfmPlugin(mockCallback);
-    assertThrows(IOException.class, () -> {
-        plugin.handleRequest("test", new byte[]{1, 2, 3});
-    });
-}
-```
-
-Add to build.gradle:
-
-```gradle
-testImplementation 'org.mockito:mockito-core:5.3.1'
-testImplementation 'org.mockito:mockito-inline:5.3.1'
-```
-
-## Integration Tests
-
-Integration tests live in `src/integrationTest/java` and test end-to-end flows:
-
-```
-rustbridge-java/rustbridge-ffm/src/
-└── integrationTest/
-    └── java/
-        └── com/rustbridge/ffm/
-            ├── PluginLifecycleIntegrationTest.java
-            └── FfmRoundtripIntegrationTest.java
-```
-
-Integration tests follow the **same naming conventions** as unit tests:
-
-```java
-@Test
-public void plugin___fullLifecycle___startCallStopSucceeds() throws Exception {
-    PluginConfig config = new PluginConfig.Builder()
-        .logLevel(LogLevel.DEBUG)
-        .build();
-    FfmPlugin plugin = new FfmPlugin();
-
-    plugin.initialize(config);
-    plugin.onStart(createTestContext());
-
-    byte[] response = plugin.handleRequest("echo", new byte[]{1, 2, 3});
-
-    plugin.onStop(createTestContext());
-
-    assertArrayEquals(new byte[]{1, 2, 3}, response);
-}
-```
-
-## Annotation Reference
-
-### Test Methods
-
-```java
-@Test                          // Mark a test method
-@DisplayName("Custom name")    // Provide a readable test name
-@Tag("performance")            // Tag for test categorization
-@Disabled                      // Disable a test temporarily
-@Timeout(5, TimeUnit.SECONDS)  // Set test timeout
-```
-
-### Parameterization
-
-```java
-@ParameterizedTest
-@ValueSource(ints = {1, 2, 3})
-@CsvSource({...})
-@MethodSource("methodName")
-```
-
-## Running Tests
+Most `rustbridge-ffm` tests load the example plugin, so build it first, from the repository root:
 
 ```bash
-# Run all tests
-cd rustbridge-java
-./gradlew test
-
-# Run tests for a specific subproject
-./gradlew :rustbridge-ffm:test
-
-# Run a specific test class
-./gradlew test --tests "io.github.jrobhoward.rustbridge.ffm.PluginTest"
-
-# Run a specific test method
-./gradlew test --tests "io.github.jrobhoward.rustbridge.ffm.PluginTest.pluginConfig___fromEmptyJson___returnsDefaults"
-
-# Run with output
-./gradlew test --info
-
-# Run with coverage
-./gradlew test jacocoTestReport
-
-# Run integration tests
-./gradlew integrationTest
+cargo build -p hello-plugin --release
 ```
 
-## Test Coverage
+`TestPluginLoader.findHelloPluginLibrary()` looks for it in `target/release`, then
+`target/debug`, relative to `rustbridge-java/rustbridge-ffm` (where Gradle runs the tests), and
+fails with a message saying how to build it. `TestPluginLoader.findLibrary(name)` finds other
+plugins built in the workspace.
 
-Measure test coverage using Jacoco:
+Load a plugin for each test and close it afterwards, with `@BeforeEach`/`@AfterEach` or
+try-with-resources, so that tests do not depend on each other:
 
-```bash
-cd rustbridge-java
-./gradlew test jacocoTestReport
-```
-
-Coverage goals:
-- Core logic: >85%
-- FFI boundary: >80%
-- Error handling: >80%
-- Overall: >70%
-
-View the HTML report:
-
-```bash
-open rustbridge-ffm/build/reports/jacoco/test/html/index.html
-```
-
-## Dependencies
-
-Add to `build.gradle` for Java test setup:
-
-```gradle
-dependencies {
-    // Testing
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.9.3'
-    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.9.3'
-    testImplementation 'org.mockito:mockito-core:5.3.1'
-    testImplementation 'org.mockito:mockito-inline:5.3.1'
-
-    // Code quality
-    checkstyle 'com.puppycrawl.tools:checkstyle:10.12.3'
+```java
+@BeforeEach
+void loadPlugins() throws PluginException {
+    PluginConfig config = PluginConfig.defaults().workerThreads(4);
+    plugin = FfmPluginLoader.load(PLUGIN_PATH, config, null);
 }
 
-test {
-    useJUnitPlatform()
+@AfterEach
+void closePlugins() {
+    if (plugin != null) {
+        plugin.close();
+        plugin = null;
+    }
 }
 ```
+
+Some classes number their tests with `@Order`; that only orders the output, and each test must
+still pass on its own.
+
+Cast to `FfmPlugin` only when a test needs a package-private hook. Useful requests to
+hello-plugin: `echo`, `test.sleep` (`{"duration_ms": N}`) for a call that stays in progress, and
+the binary benchmark messages.
+
+### Tests with threads
+
+Several tests close a plugin while other threads call it. Don't rely on sleeps alone to order
+threads: start the other thread, wait on a `CountDownLatch` it releases, then sleep briefly so its
+call is inside the plugin. Give every `Future.get` and `join` a timeout, and shut executors down.
+On a slow CI runner (Windows especially), something released by one thread may reach another a
+little later: wait for the state you need rather than asserting it straight after.
+
+### Tests that leave a plugin running
+
+A plugin refuses to shut down on one of its own threads, so a test that closes it from its log
+callback leaves it running. Such tests are in `FfmPluginCloseFromCallbackTest`, which the
+`isolatedTest` task runs in a JVM of its own and the `test` task excludes. Put any other test that
+leaves a plugin or a thread behind there as well.
+
+## Two JDKs
+
+`rustbridge-ffm` is a multi-release JAR: the classes in `src/main/java` use Java 21's preview FFM
+API, and those in `src/main/java22` replace them on Java 22 and later. So the tests run twice:
+
+- `test` (and `isolatedTest`) on Java 21, with `--enable-preview`, against the Java 21 classes
+- `testJava25` on Java 25 against the packaged JAR, so against the Java 22+ classes, without
+  `--enable-preview` and with `--illegal-native-access=deny`, as later Java versions will default to
+
+The same test sources are compiled for both. In tests, use only FFM API that is the same in Java
+21 and 22 (`Arena`, `MemorySegment` reads and writes); for example, not
+`allocateUtf8String` (Java 21) or `allocateFrom` (Java 22). A change to a class in `src/main/java`
+usually needs the same change in `src/main/java22`; `testJava25` catches a missed one.
+
+## Checks Shared With Other Modules
+
+- **`PublicApiTest`** (`rustbridge-core`) fails if a public signature in the core package uses a
+  Jackson type, so that Jackson's next major version does not force a major version of
+  rustbridge. Keep Jackson types out of the public API.
+- **`MinisignVerifierTest`** runs the signature vectors shared by every host's verifier, from
+  `crates/rustbridge-bundle/testdata/minisign_vectors.json`. When a verifier changes, add new
+  cases there rather than only in Java, so that all six verifiers keep accepting and rejecting the
+  same inputs.
 
 ## Test Timeouts
 
-**Always add timeouts to integration tests** to prevent builds from hanging indefinitely. This is especially important for tests involving:
-- Native library loading (FFI)
-- Concurrent operations
-- Resource cleanup / lifecycle management
+Every test in `rustbridge-ffm` and `rustbridge-kotlin` has a 60-second limit by default: their
+`build.gradle.kts` files set `junit.jupiter.execution.timeout.default`. Classes that load a plugin
+also declare `@Timeout(value = 60, unit = TimeUnit.SECONDS)` at class level, so the limit is
+visible in the code. Give a test that should finish much sooner its own `@Timeout`.
 
-### Per-Test Timeout
+## Benchmarks
 
-```java
-import org.junit.jupiter.api.Timeout;
-import java.util.concurrent.TimeUnit;
+Timing assertions are too noisy for shared CI runners, so they are kept out of `test` and
+`check`:
 
-@Test
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-public void plugin___fullLifecycle___completesSuccessfully() {
-    // Test that must complete within 30 seconds
-}
+- Tests tagged `@Tag("benchmark")` (`TransportBenchmarkTest`) run only with the `benchmarkTest`
+  task.
+- JMH benchmarks are in `rustbridge-benchmarks`, which is not published. See
+  [Benchmark Results](./BENCHMARK_RESULTS.md).
+
+## Running Tests
+
+From `rustbridge-java/`:
+
+```bash
+# Every module on Java 21
+./gradlew test
+
+# Every module, plus the rustbridge-ffm tests on Java 25
+./gradlew check
+
+# One module
+./gradlew :rustbridge-ffm:test
+
+# One test class
+./gradlew :rustbridge-ffm:test --tests "io.github.jrobhoward.rustbridge.ffm.FfmPluginCloseTest"
+
+# One test
+./gradlew :rustbridge-ffm:test --tests "*FfmPluginCloseTest.call___after_close___throws_closed"
+
+# The same tests on Java 25
+./gradlew :rustbridge-ffm:testJava25 --tests "*FfmPluginCloseTest*"
+
+# The timing benchmarks
+./gradlew :rustbridge-ffm:benchmarkTest -i
 ```
 
-### Class-Level Timeout
-
-Apply to all tests in a class:
-
-```java
-@Timeout(value = 60, unit = TimeUnit.SECONDS)
-class PluginIntegrationTest {
-    @Test
-    public void testOne() { ... }  // 60s timeout
-
-    @Test
-    public void testTwo() { ... }  // 60s timeout
-}
-```
-
-### Global Timeout via Gradle
-
-Configure default timeout in `build.gradle.kts`:
-
-```kotlin
-tasks.withType<Test> {
-    useJUnitPlatform()
-    systemProperty("junit.jupiter.execution.timeout.default", "60s")
-}
-```
-
-### Timeout Guidelines
-
-| Test Type | Recommended Timeout |
-|-----------|-------------------|
-| Unit tests | 5-10 seconds |
-| Integration tests | 30-60 seconds |
-| Performance/stress tests | 2-5 minutes |
-
-**Rationale**: Tests that hang indefinitely can block CI pipelines and developer workflows. Timeouts provide fail-fast behavior and clear error messages about which tests are problematic.
-
-## Test Isolation
-
-For tests that modify global state or interact with native libraries, isolation prevents interference between tests.
-
-### Process Isolation
-
-Fork a new JVM for each test class:
-
-```kotlin
-// build.gradle.kts
-tasks.withType<Test> {
-    forkEvery = 1  // New JVM per test class
-}
-```
-
-### JUnit @Isolated Annotation (JUnit 5.9+)
-
-Ensure a test runs alone, not concurrently with others:
-
-```java
-import org.junit.jupiter.api.parallel.Isolated;
-
-@Isolated  // Runs without other tests in parallel
-class GlobalStateTest {
-    @Test
-    public void test___modifiesGlobalState___succeeds() { ... }
-}
-```
-
-### Disable Parallel Execution
-
-For test classes that share state:
-
-```java
-import org.junit.jupiter.api.parallel.Execution;
-import org.junit.jupiter.api.parallel.ExecutionMode;
-
-@Execution(ExecutionMode.SAME_THREAD)
-class SequentialTest {
-    // All tests run sequentially in the same thread
-}
-```
-
-### When to Use Isolation
-
-- Tests that load/unload native libraries
-- Tests that modify global configuration
-- Tests with shared callback handlers
-- Tests involving plugin reload cycles
+The build adds `--enable-preview` on Java 21 and `--enable-native-access=ALL-UNNAMED` to the
+test JVM; nothing needs to be passed by hand. The build uses Java 21, 22 and 25 toolchains;
+Gradle uses installed JDKs and downloads any that are missing (the Foojay resolver in
+`settings.gradle.kts`).
 
 ## Best Practices
 
-1. **Test names as specifications**: A test name should read like a sentence describing behavior
-2. **Single responsibility**: Each test should verify one logical outcome
-3. **No side effects**: Tests should be independent and idempotent
-4. **Minimal setup**: Only create what's needed for the test
-5. **Clear assertions**: Use descriptive assertion messages for failures
-6. **Avoid test interdependencies**: Don't rely on other tests running first
-7. **Fail fast**: Stop execution as soon as a condition is unmet
-8. **Test behavior, not implementation**: Focus on what the code does, not how it does it
-9. **Always use timeouts**: Integration tests must have explicit timeouts to prevent hangs
+1. **Test names as specifications**: a test name should read like a sentence describing behavior
+2. **One outcome per test**: each test checks one logical result
+3. **Independent tests**: load and close a plugin in each test; don't rely on test order
+4. **Both source sets**: change `src/main/java` and `src/main/java22` together, and run `check`
+5. **No sleeps as synchronisation**: use latches, and timeouts on every wait

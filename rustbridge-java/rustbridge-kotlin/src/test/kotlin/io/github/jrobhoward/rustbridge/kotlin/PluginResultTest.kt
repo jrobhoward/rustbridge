@@ -3,6 +3,7 @@ package io.github.jrobhoward.rustbridge.kotlin
 import io.github.jrobhoward.rustbridge.PluginException
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Assertions.assertNull
 import java.util.concurrent.TimeUnit
 
 /**

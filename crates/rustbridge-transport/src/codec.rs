@@ -6,6 +6,7 @@ use thiserror::Error;
 
 /// Errors that can occur during encoding/decoding
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum CodecError {
     #[error("serialization error: {0}")]
     Serialization(String),

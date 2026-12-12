@@ -3,7 +3,6 @@ package io.github.jrobhoward.rustbridge.ffm;
 import io.github.jrobhoward.rustbridge.*;
 import org.junit.jupiter.api.*;
 
-import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,29 +53,17 @@ class ResourceLeakTest {
     }
 
     @Test
-    @DisplayName("Plugin objects are GC-eligible after close")
-    void testPluginGcAfterClose() throws PluginException {
-        WeakReference<Plugin> pluginRef;
+    @DisplayName("A closed plugin reports stopped and refuses calls")
+    void testClosedPluginRefusesCalls() throws PluginException {
+        Plugin plugin = FfmPluginLoader.load(PLUGIN_PATH.toString());
+        plugin.call("echo", "{\"message\": \"test\"}");
 
-        {
-            // Load plugin in a local scope
-            try (Plugin plugin = FfmPluginLoader.load(PLUGIN_PATH.toString())) {
-                pluginRef = new WeakReference<>(plugin);
+        plugin.close();
 
-                assertEquals(LifecycleState.ACTIVE, plugin.getState());
-
-                // Use the plugin
-                plugin.call("echo", "{\"message\": \"test\"}");
-                // Plugin closed at end of try block
-            }
-        }
-
-        // Try to GC (not guaranteed, but helps)
-        System.gc();
-        Thread.yield();
-
-        // WeakReference may be null if GC collected it
-        // This is not guaranteed but indicates good cleanup
+        assertEquals(LifecycleState.STOPPED, plugin.getState());
+        PluginException error = assertThrows(PluginException.class,
+                () -> plugin.call("echo", "{\"message\": \"after close\"}"));
+        assertEquals("Plugin has been closed", error.getMessage());
     }
 
     @Test

@@ -66,34 +66,42 @@ Buffer for passing data across the FFI boundary. Follows "Rust allocates, host f
 
 ```c
 typedef void (*LogCallback)(
-    uint8_t level,        // Log level (0=trace, 1=debug, 2=info, 3=warn, 4=error)
-    const char* target,   // Logger target (null-terminated)
-    const char* message,  // Log message (null-terminated)
-    size_t message_len    // Message length (excluding null terminator)
+    uint8_t level,           // Log level (0=trace, 1=debug, 2=info, 3=warn, 4=error)
+    const char* target,      // Logger target (null-terminated)
+    const uint8_t* message,  // Log message, UTF-8, not null-terminated
+    size_t message_len       // Message length in bytes
 );
 ```
 
-Callback function for receiving log messages from the plugin.
+Callback function for receiving log messages from the plugin. Read exactly `message_len` bytes of
+`message`: there is no null terminator after them. Both pointers are valid only during the call.
+
+The callback runs on the thread making a call and on the plugin's own runtime threads, sometimes
+on several at once. All instances of one loaded library share one callback: the one given by the
+most recently started instance that has one. It must not wait for the thread that is closing the
+plugin, or `plugin_shutdown` never returns (see [`plugin_shutdown`](#plugin_shutdown)).
 
 ### RbResponse (Binary Transport)
 
 ```c
 typedef struct {
-    uint8_t* data;       // Pointer to response struct
-    size_t len;          // Response size in bytes
-    size_t capacity;     // Allocation capacity
     uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
 
 Response buffer for binary transport. Must be freed with `rb_response_free()`.
 
+`data` is not necessarily aligned for the response struct: copy the bytes out (for example with `memcpy`) instead of casting the pointer.
+
 ### RbString (Borrowed)
 
 ```c
 typedef struct {
-    uint32_t len;        // Length in bytes (excluding null terminator)
-    const uint8_t* data; // Pointer to null-terminated UTF-8 data
+    uint32_t len;        // Length in bytes (excluding any null terminator)
+    const uint8_t* data; // Pointer to UTF-8 data, not necessarily null-terminated
 } RbString;
 ```
 
@@ -140,7 +148,7 @@ FfiPluginHandle plugin_init(
 Initializes the plugin with configuration and starts its lifecycle.
 
 **Parameters:**
-- `plugin_ptr`: Plugin instance from `plugin_create`
+- `plugin_ptr`: Plugin instance from `plugin_create`. `plugin_init` takes ownership of it, even on failure: do not use it again
 - `config_json`: UTF-8 encoded JSON configuration, or `NULL` for defaults
 - `config_len`: Length of `config_json` in bytes
 - `log_callback`: Function to receive log messages, or `NULL`
@@ -174,8 +182,14 @@ Makes a synchronous JSON request to the plugin.
 **Returns:** `FfiBuffer` containing the response.
 
 **Response Format:**
-- On success: `error_code = 0`, `data` contains JSON response
-- On error: `error_code > 0`, `data` contains error message
+- On success: `error_code = 0`, and `data` holds the response envelope,
+  `{"status":"success","payload":<the handler's JSON response>}`
+- On an error from the plugin (its handler, an unknown type tag, a refused call, a plugin that is
+  not active): `error_code > 0`, and `data` holds an error envelope,
+  `{"status":"error","error_code":<code>,"error_message":"<message>"}`
+- On an error before the plugin is reached (an invalid handle, a null or non-UTF-8 type tag), on a
+  handler response that is not valid JSON (code 5), and on a panic (code 11): `error_code > 0`, and `data`
+  holds the message as plain UTF-8 text
 
 **Notes:**
 - The returned buffer must be freed with `plugin_free_buffer`
@@ -208,12 +222,37 @@ Gracefully shuts down the plugin.
 **Parameters:**
 - `handle`: Plugin handle from `plugin_init`
 
-**Returns:** `true` if shutdown succeeded, `false` on error.
+**Returns:** `true` if the plugin stopped (including when `on_stop` timed out), `false` if
+`on_stop` returned an error, the handle is unknown, or the call was refused (below).
+
+**What it waits for**, in order (`T` is `shutdown_timeout_ms`, 5000 by default):
+1. The plugin's `on_stop`, up to `T`. If it times out, it is cancelled at its next `.await`, the
+   plugin is Stopped, and the result is still `true`. Code that blocks without awaiting cannot be
+   timed out.
+2. Calls in progress on other threads, up to `T`: calls on this instance and on other instances
+   of the same library. They are not cancelled. If they have not returned by then, the instance is
+   freed when the last of them returns.
+3. The plugin's runtime threads to stop. There is no limit here: a runtime thread that never
+   returns, for example from a log callback, keeps this waiting.
+4. Log callbacks that are running, up to 5 seconds, if this instance's callback is removed.
+
+So it returns within about `2 × T + 5` seconds, unless `on_stop` blocks without awaiting or a
+runtime thread never returns. **A log callback must not wait for the thread that is closing the
+plugin** (a UI thread, or a lock held around the close): if it runs on a runtime thread, step 3
+never ends.
+
+**Refused on a plugin thread:** called on one of the plugin's own runtime threads (for example
+from a log callback), it returns `false` at once and the plugin keeps running; the handle stays
+valid and `plugin_get_state` still reports it. Call it again from another thread. See
+[Closing a Plugin from Its Own Callbacks](./PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
 
 **Notes:**
-- Blocks until shutdown completes or times out
-- After shutdown, the handle is invalid
-- Timeout is configurable via `shutdown_timeout_ms` in config
+- Unless the call was refused, the handle is invalid once it returns, whatever the result
+- New calls are refused from the moment shutdown starts
+- Keep the library loaded until this has returned `true` and every call made on the handle has
+  returned. Java/Kotlin, C# and Go wait up to 5 more seconds for calls in progress and otherwise
+  leave the library loaded; Python unloads it only on Windows, when the last call returns; the
+  Rust consumer unloads it when the plugin is dropped, which no call can outlive
 
 ### plugin_set_log_level
 
@@ -309,31 +348,25 @@ All FFI functions have safety requirements that callers must uphold:
 3. **String encoding**: All strings must be valid UTF-8
 4. **Null termination**: `type_tag` must be null-terminated
 5. **Single free**: Buffers must be freed exactly once
-6. **Thread safety**: Calls to the same handle must not overlap (serialize calls or use appropriate synchronization)
+6. **Thread safety**: Calls to the same handle may run at once on any number of threads, and
+   `plugin_shutdown` may run while they do. The library must stay loaded until `plugin_shutdown`
+   has returned `true` and those calls have returned
 
 ## Generating FFI Exports
 
 For Rust plugins, use the `rustbridge_entry!` macro:
 
 ```rust
-use rustbridge_ffi::plugin_entry;
+use rustbridge::prelude::*;
 
 struct MyPlugin;
 impl Plugin for MyPlugin { /* ... */ }
 
 // Generate plugin_create
-plugin_entry!(MyPlugin::default);
+rustbridge_entry!(MyPlugin::default);
 
 // Re-export FFI functions
-pub use rustbridge_ffi::{
-    plugin_init,
-    plugin_call,
-    plugin_free_buffer,
-    plugin_shutdown,
-    plugin_set_log_level,
-    plugin_get_state,
-    plugin_get_rejected_count,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
 ## Related Documentation

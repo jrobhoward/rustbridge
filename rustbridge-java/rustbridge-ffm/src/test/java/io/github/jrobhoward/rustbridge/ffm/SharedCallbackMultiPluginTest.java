@@ -11,20 +11,11 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Test callback safety with multiple plugins.
+ * Test log callbacks shared by several plugin instances of one library.
  * <p>
- * IMPORTANT: Callbacks are cleared when ANY plugin shuts down for safety.
- * This prevents use-after-free crashes when the callback's Arena is closed.
- * <p>
- * The callback function pointer is tied to the Arena that created it.
- * When that Arena is closed (on plugin shutdown), the pointer becomes invalid.
- * Since we can't track which plugin "owns" the current callback, we clear it
- * on any plugin shutdown to prevent crashes.
- * <p>
- * This means:
- * - Callbacks work while at least one plugin with a callback is active
- * - When any plugin shuts down, the callback is cleared (safety feature)
- * - Other active plugins continue to work, but logging stops until a new callback is registered
+ * The callback in use is the one given by the most recently registered instance that has one.
+ * Closing an older instance does not silence it; closing the instance that owns the callback
+ * hands it to the instance before, if that one has a callback.
  */
 @Timeout(value = 60, unit = TimeUnit.SECONDS)  // Prevent tests from hanging indefinitely
 class SharedCallbackMultiPluginTest {
@@ -93,8 +84,8 @@ class SharedCallbackMultiPluginTest {
     }
 
     @Test
-    @DisplayName("Callback is cleared when any plugin shuts down (safety)")
-    void testCallbackClearedOnAnyPluginShutdown() throws PluginException, InterruptedException {
+    @DisplayName("Closing an older instance does not silence the callback of a newer one")
+    void testCallbackSurvivesCloseOfOlderInstance() throws PluginException, InterruptedException {
         List<String> logs = new CopyOnWriteArrayList<>();
 
         LogCallback callback = (level, target, message) -> {
@@ -117,22 +108,16 @@ class SharedCallbackMultiPluginTest {
 
         assertTrue(logs.size() >= 2, "Both plugins should generate logs");
 
-        // Close first plugin - this will clear the callback (safety feature)
-        System.out.println("\n=== Closing First Plugin (clears callback for safety) ===");
+        System.out.println("\n=== Closing First Plugin ===");
         plugin1.close();
         Thread.sleep(100);
         logs.clear();
 
-        // Second plugin still WORKS, but logging is disabled (callback cleared)
         String response = plugin2.call("user.create", "{\"username\": \"charlie\", \"email\": \"charlie@example.com\"}");
         Thread.sleep(100);
 
-        // The call succeeded
         assertTrue(response.contains("user-"), "Plugin call should succeed");
-
-        // But no logs were captured (callback was cleared for safety)
-        System.out.println("Logs after plugin1 shutdown: " + logs.size());
-        System.out.println("(Callback cleared for safety - no logs expected)");
+        assertFalse(logs.isEmpty(), "newer instance's callback stopped receiving logs");
 
         // Plugin 2 is still active and functional
         assertEquals(LifecycleState.ACTIVE, plugin2.getState());
@@ -140,7 +125,7 @@ class SharedCallbackMultiPluginTest {
         // Clean up
         plugin2.close();
 
-        System.out.println("\n✓ SUCCESS: Callback cleared on any plugin shutdown (prevents use-after-free)!");
+        System.out.println("\n✓ SUCCESS: Callback kept while the instance that owns it is open");
     }
 
     @Test

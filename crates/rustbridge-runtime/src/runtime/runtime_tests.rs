@@ -104,52 +104,53 @@ fn AsyncRuntime___is_shutting_down___initially_false() {
     assert!(!runtime.is_shutting_down());
 }
 
-// RuntimeHolder tests
-
 #[test]
-fn RuntimeHolder___new___creates_uninitialized_holder() {
-    let holder = RuntimeHolder::new();
+fn AsyncRuntime___run_on_caller___runs_future_with_runtime_context() {
+    let runtime = AsyncRuntime::with_defaults().unwrap();
 
-    let result = holder.with(|_| ());
+    let result = runtime.run_on_caller(async { tokio::spawn(async { 3 }).await.unwrap() });
 
-    assert!(result.is_err());
+    assert_eq!(result, 3);
 }
 
 #[test]
-fn RuntimeHolder___init___initializes_runtime() {
-    let holder = RuntimeHolder::new();
+fn AsyncRuntime___run_on_caller_from_worker___completes_without_panic() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
 
-    holder.init(RuntimeConfig::default()).unwrap();
-    let result = holder.with(|rt| rt.block_on(async { 42 }));
-
-    assert_eq!(result.unwrap(), 42);
-}
-
-#[test]
-fn RuntimeHolder___init___twice_returns_error() {
-    let holder = RuntimeHolder::new();
-
-    holder.init(RuntimeConfig::default()).unwrap();
-    let result = holder.init(RuntimeConfig::default());
-
-    assert!(result.is_err());
-}
-
-#[test]
-fn RuntimeHolder___shutdown___removes_runtime() {
-    let holder = RuntimeHolder::new();
-    holder.init(RuntimeConfig::default()).unwrap();
-
-    holder
-        .shutdown(std::time::Duration::from_millis(10))
+    let result = runtime
+        .block_on(runtime.spawn(async move {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                inner.run_on_caller(async { 1 })
+            }))
+        }))
         .unwrap();
 
-    assert!(holder.with(|_| ()).is_err());
+    assert_eq!(result.ok(), Some(1));
 }
 
 #[test]
-fn RuntimeHolder___default___creates_uninitialized_holder() {
-    let holder = RuntimeHolder::default();
+fn AsyncRuntime___run_on_caller_from_worker___spawned_task_runs_while_waiting() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
 
-    assert!(holder.with(|_| ()).is_err());
+    let result = runtime
+        .block_on(runtime.spawn(async move {
+            inner.run_on_caller(async { tokio::spawn(async { 5 }).await.unwrap() })
+        }))
+        .unwrap();
+
+    assert_eq!(result, 5);
+}
+
+#[test]
+fn AsyncRuntime___run_on_caller_from_blocking_thread___completes() {
+    let runtime = std::sync::Arc::new(AsyncRuntime::with_defaults().unwrap());
+    let inner = runtime.clone();
+
+    let result = runtime
+        .block_on(runtime.spawn_blocking(move || inner.run_on_caller(async { 2 })))
+        .unwrap();
+
+    assert_eq!(result, 2);
 }

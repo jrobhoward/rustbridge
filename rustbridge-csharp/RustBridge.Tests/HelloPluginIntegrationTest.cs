@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RustBridge.Native;
@@ -41,7 +42,7 @@ public class HelloPluginIntegrationTest : IDisposable
         _plugin?.Dispose();
     }
 
-    private static string? FindHelloPlugin()
+    internal static string? FindHelloPlugin()
     {
         // Search for the hello-plugin library in common locations
         var libraryName = GetLibraryFileName("hello_plugin");
@@ -210,6 +211,7 @@ public class HelloPluginIntegrationTest : IDisposable
             _plugin!.Call("invalid.type.tag", """{"test": true}"""));
 
         Assert.Equal(6, ex.ErrorCode); // UnknownMessageType
+        Assert.Equal("unknown message type: invalid.type.tag", ex.Message);
     }
 
     [SkippableFact]
@@ -221,6 +223,19 @@ public class HelloPluginIntegrationTest : IDisposable
             _plugin!.Call("echo", "{broken json}"));
 
         Assert.Equal(5, ex.ErrorCode); // SerializationError
+    }
+
+    [SkippableFact]
+    public void Call___HandlerPanics___ThrowsWithErrorCode11AndPluginFailed()
+    {
+        SkipIfPluginNotAvailable();
+
+        var ex = Assert.Throws<PluginException>(() =>
+            _plugin!.Call("test.panic", "{}"));
+
+        Assert.Equal(11, ex.ErrorCode); // InternalError
+        Assert.Equal(LifecycleState.Failed, _plugin!.State);
+        Assert.Throws<PluginException>(() => _plugin!.Call("echo", """{"message": "after"}"""));
     }
 
     // ==================== Concurrency Tests ====================
@@ -257,19 +272,18 @@ public class HelloPluginIntegrationTest : IDisposable
     {
         SkipIfPluginNotAvailable();
 
-        var logMessages = new List<(LogLevel Level, string Target, string Message)>();
+        var logMessages = new ConcurrentQueue<string>();
         var libraryPath = FindHelloPlugin()!;
 
         var config = PluginConfig.Defaults().WithLogLevel(LogLevel.Debug);
 
         using var plugin = NativePluginLoader.Load(libraryPath, config,
-            (level, target, message) => logMessages.Add((level, target, message)));
+            (_, _, message) => logMessages.Enqueue(message));
 
-        // Make a call to trigger some logging
         plugin.Call("echo", """{"message": "test"}""");
 
-        // Plugin should have logged something during init or call
-        // (This depends on the plugin's logging behavior)
+        Assert.Contains(logMessages, message => message.Contains("HelloPlugin started successfully"));
+        Assert.Contains(logMessages, message => message.Contains("Handling echo request"));
     }
 
     // ==================== Request/Response Types ====================

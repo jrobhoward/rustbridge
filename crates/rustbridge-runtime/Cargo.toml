@@ -13,8 +13,6 @@ categories = ["development-tools::ffi", "asynchronous"]
 [dependencies]
 rustbridge-core = { workspace = true }
 tokio = { workspace = true }
-thiserror = { workspace = true }
-parking_lot = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

@@ -47,8 +47,9 @@ flowchart TB
     PG --> HM
     HM --> PH
     PH --> AB
-    AB -->|block_on| RT
-    RT --> PL
+    AB -->|enters context| RT
+    AB -->|polls on calling thread| PL
+    RT -.->|spawned tasks| PL
     PL --> LC
     LG -.->|callback| LB
 ```
@@ -60,8 +61,8 @@ flowchart TB
 | Rust | 1.93.1 (Edition 2024) |
 | Java (FFM) | 21+ (22+ recommended) |
 | .NET | 8.0+ |
-| Python | 3.10+ |
-| Go | 1.21+ (Tier 2) |
+| Python | 3.11+ |
+| Go | 1.26+ (Tier 2) |
 | Erlang/OTP | 27+ (Tier 2) |
 
 ## Crate Architecture
@@ -115,10 +116,10 @@ flowchart BT
 | **rustbridge-core** | Core abstractions | `Plugin`, `PluginFactory`, `LifecycleState`, `PluginError`, `PluginConfig` |
 | **rustbridge-transport** | Serialization | `Codec`, `JsonCodec`, `RequestEnvelope`, `ResponseEnvelope` |
 | **rustbridge-runtime** | Async execution | `AsyncRuntime`, `AsyncBridge`, `ShutdownSignal` |
-| **rustbridge-logging** | Log forwarding | `FfiLoggingLayer`, `LogCallbackManager` |
+| **rustbridge-logging** | Log forwarding | `init_logging`, `LogCallbackManager` |
 | **rustbridge-ffi** | C ABI exports | `FfiBuffer`, `PluginHandle`, `RbString`, `RbBytes`, FFI functions |
-| **rustbridge-macros** | Code generation | `#[rustbridge_plugin]`, `#[derive(Message)]`, `rustbridge_entry!` |
-| **rustbridge-cli** | Build tooling | `new`, `bundle create/inspect/extract`, `keygen`, `generate-header` |
+| **rustbridge-macros** | Code generation | `#[derive(Message)]`, `rustbridge_entry!` |
+| **rustbridge-cli** | Build tooling | `new`, `pack`, `promote`, `bundle create/combine/slim/list/extract`, `keygen`, `generate-header` |
 | **rustbridge-bundle** | Bundle handling | `BundleBuilder`, `BundleLoader`, `Manifest`, minisign verification |
 | **rustbridge-consumer** | Rust consumer | `NativePluginLoader`, `NativePlugin`, bundle loading for Rust hosts |
 | **rustbridge** | Facade crate | Re-exports common types for plugin authors |
@@ -167,7 +168,7 @@ sequenceDiagram
 
     H->>F: plugin_call(handle, "user.create", json)
     F->>F: Validate inputs
-    F->>F: Acquire semaphore permit
+    F->>F: Look up handle, acquire request permit
     F->>R: AsyncBridge::call_sync()
     R->>P: handle_request("user.create", payload)
     P->>P: Deserialize, process, serialize
@@ -186,29 +187,28 @@ rustbridge provides built-in protection against memory exhaustion under high con
 
 ### Configuration
 
-The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of concurrent requests:
+The `max_concurrent_ops` field in `PluginConfig` controls the maximum number of concurrent JSON requests (`plugin_call`). Binary calls (`plugin_call_raw`) are not limited or counted:
 
-- **Limited mode (`max_concurrent_ops > 0`)**: Enforces a hard limit on concurrent requests
-- **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced (default: 1000)
+- **Limited mode (`max_concurrent_ops > 0`)**: Enforces a hard limit on concurrent JSON requests (default: 1000)
+- **Unlimited mode (`max_concurrent_ops = 0`)**: No limit enforced
 
 ```rust
-let config = PluginConfig {
-    max_concurrent_ops: 100,  // Allow up to 100 concurrent requests
-    ..Default::default()
-};
+let config = PluginConfig::default().with_max_concurrent_ops(100);
 ```
 
 ### Implementation
 
-The concurrency limit is enforced using a Tokio semaphore in `PluginHandle`:
+The concurrency limit is enforced by a `RequestLimiter` in `PluginHandle` (`rustbridge-ffi/src/limiter.rs`):
 
 ```rust
 pub struct PluginHandle {
     // ... other fields
-    request_limiter: Option<Arc<tokio::sync::Semaphore>>,
+    request_limiter: Option<RequestLimiter>,
     rejected_requests: AtomicU64,
 }
 ```
+
+Permits are spread over per-thread slots, each on its own cache line. A request takes a permit from its thread's slot and returns it there; an empty slot refills from a shared pool, and a request takes from other slots before it is refused. Every permit is always in one place, so the limit is never exceeded. See [Call Scaling](./CALL_SCALING.md).
 
 **Request flow with concurrency limiting:**
 
@@ -243,11 +243,11 @@ Callers should implement retry with backoff or load shedding strategies.
 - Caller decides retry strategy
 - Simpler reasoning about resource usage
 
-**Why semaphore instead of atomic counter:**
-- Tokio semaphore is well-tested and efficient
-- RAII permit automatically releases
-- Handles edge cases (overflow, fairness)
-- Lock-free implementation
+**Why per-thread slots instead of a semaphore or an atomic counter:**
+- Tokio's semaphore takes a mutex on every release: with 16 threads, JSON calls fell to a fifth of the 8-thread rate
+- A single atomic counter is written by every request, so the cache line moves between cores on every call (5-11% slower than no limit with 8-16 threads)
+- Per-thread slots cost the same as no limit
+- Trade-off: a request near the limit can be refused while a permit moves between a slot and the pool
 
 ### Tuning Recommendations
 
@@ -326,8 +326,6 @@ For high-performance scenarios, rustbridge provides zero-copy binary types:
 |------|-----------|---------|
 | `RbString` | Borrowed | UTF-8 string reference (caller-owned) |
 | `RbBytes` | Borrowed | Binary data reference (caller-owned) |
-| `RbStringOwned` | Rust-owned | UTF-8 string (must free) |
-| `RbBytesOwned` | Rust-owned | Binary data (must free) |
 | `RbResponse` | Rust-owned | Binary response struct |
 
 ### Panic Safety
@@ -370,11 +368,11 @@ flowchart TB
     end
 
     FC --> AB
-    AB -->|block_on| RT
+    AB -->|enters context| RT
+    AB -->|polls on calling thread| HR
     RT --> W1 & W2 & W3
-    W1 --> HR
     HR --> AS
-    AS -.->|await| HR
+    AS -.->|spawned tasks, timers, I/O| W1
     HR -.->|result| AB
 ```
 
@@ -389,7 +387,9 @@ impl AsyncBridge {
     where
         F: Future<Output = T>,
     {
-        self.runtime.block_on(future)
+        // Enters the runtime's context and polls the future on this thread,
+        // parking it while the future waits (see "Calls on Many Threads")
+        self.runtime.run_on_caller(future)
     }
 
     // With timeout support
@@ -399,6 +399,16 @@ impl AsyncBridge {
     pub fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>;
 }
 ```
+
+A JSON call's handler runs on the host thread that made the call, inside the runtime's context, so `tokio::spawn`, timers and I/O work in it. Tasks it spawns run on the runtime's workers. On the runtime's own threads, calls use `block_in_place` around Tokio's `block_on`. A worker's other tasks run on another thread meanwhile, so a host's log callback that runs on a worker can call the plugin again.
+
+### Design Decision: Calls on Many Threads
+
+**Problem**: Calls from many host threads to one plugin contended for a few cache lines that every call wrote: the handle map's lock and the handle's reference count, the concurrency semaphore's mutex, and the mutex and reference counts in Tokio's `block_on`. On a 16-core Threadripper, two threads on different dies made fewer calls than one.
+
+**Decision**: The per-call path writes only cache lines that belong to the calling thread. Handles and binary handlers are in immutable tables behind an `AtomicPtr`, replaced on the rare register or remove; calls count themselves in per-thread slots; the limiter keeps its permits in the same slots; and JSON calls are polled on the calling thread after one context enter instead of going through `block_on`. Binary calls now scale almost linearly (86M per second with 16 threads), and JSON calls 9.4x.
+
+**Alternatives rejected**: per-thread caches of the handle, raw pointers as handles, keeping threads inside the runtime context between calls, and a synchronous handler API. They were faster or simpler, but leaked memory, lost validation or changed behaviour. See [Call Scaling](./CALL_SCALING.md) for the measurements, the alternatives and what remains.
 
 ### Design Decision: Mandatory Async
 
@@ -492,14 +502,22 @@ flowchart LR
 
 ### Binary Transport (High-Performance)
 
-For performance-critical paths, plugins can register binary handlers using `#[repr(C)]` structs:
+For performance-critical paths, plugins can register binary handlers that exchange `#[repr(C)]` structs as bytes:
 
 ```rust
-// Register handler with numeric message ID
-register_binary_handler(MSG_ECHO, |request: &EchoRequest| -> EchoResponse {
-    // Direct struct marshaling, no JSON overhead
-});
+use rustbridge::{PluginHandle, PluginResult, register_binary_handler};
+
+// Register handler with numeric message ID, for example in `on_start`
+register_binary_handler(MSG_ECHO, handle_echo_raw);
+
+// Receives the request struct's bytes and returns the response struct's bytes,
+// with no JSON in between
+fn handle_echo_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResult<Vec<u8>> {
+    // ...
+}
 ```
+
+See [Transport](./TRANSPORT.md#registering-binary-handlers) for a complete handler.
 
 ### Design Decision: JSON vs Binary
 
@@ -573,7 +591,7 @@ using var plugin = NativePluginLoader.Load("myplugin.dll");
 var response = plugin.Call("echo", "{\"message\": \"hello\"}");
 ```
 
-### Python Integration (3.10+)
+### Python Integration (3.11+)
 
 Uses `ctypes` for FFI:
 
@@ -610,16 +628,15 @@ fn main() -> ConsumerResult<()> {
 
 Or with bundle loading and signature verification:
 ```rust
-let plugin = NativePluginLoader::load_bundle_with_verification(
+let plugin = NativePluginLoader::load_bundle_with_config(
     "myplugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // log callback
-    true,   // verify signatures
-    None,   // use manifest's public key
+    SignatureCheck::TrustedKey("RWS..."),
 )?;
 ```
 
-### Go Integration (1.21+)
+### Go Integration (1.26+)
 
 Uses CGo with dlopen/dlsym for direct in-process FFI:
 
@@ -638,7 +655,7 @@ defer plugin.Close()
 response, err := plugin.Call("echo", `{"message": "hello"}`)
 ```
 
-Go provides goroutine-safe concurrent access (internal RWMutex), functional options configuration, and `log/slog` adapter for log callbacks.
+Go provides goroutine-safe concurrent access (calls run at once without a lock; `Close` waits for calls in progress before it unloads the library), functional options configuration, and `log/slog` adapter for log callbacks.
 
 ### Erlang Integration (OTP 27+)
 
@@ -761,6 +778,7 @@ my-plugin-1.0.0.rbp (ZIP archive)
 | `darwin-aarch64` | `.dylib` | `lib` |
 | `windows-x86_64` | `.dll` | (none) |
 | `windows-aarch64` | `.dll` | (none) |
+| `freebsd-x86_64` | `.so` | `lib` |
 
 ## Error Handling Strategy
 
@@ -814,26 +832,14 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 | Pattern | Type | Usage |
 |---------|------|-------|
-| `OnceCell<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
+| `OnceLock<T>` | Single-init | Global managers (PluginHandleManager, LogCallbackManager) |
 | `Arc<T>` | Reference counting | Shared plugin instances, runtime handles |
-| `DashMap<K, V>` | Concurrent map | Lock-free handle storage |
+| `AtomicPtr<T>` to an immutable table | Read without a lock | Plugin handles and binary handlers, read on every call |
 | `AtomicU8` | Lock-free state | PluginContext lifecycle state |
 
 ### Callback Safety
 
-Log callbacks are cleared on plugin unregister to prevent use-after-free:
-
-```rust
-impl LogCallbackManager {
-    pub fn unregister_plugin(&self) {
-        let mut guard = self.inner.lock();
-        guard.ref_count -= 1;
-        if guard.ref_count == 0 {
-            guard.callback = None;  // Prevent dangling pointer
-        }
-    }
-}
-```
+The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown joins the plugin's runtime threads, removes the callback if this instance's was the one in use, then waits up to 5 seconds for calls to it that are still running. Joining the runtime threads has no time limit, so a log callback must not wait for the thread that is closing the plugin. [`plugin_shutdown`](./FFI.md#plugin_shutdown) lists everything it waits for.
 
 ## Security Considerations
 
@@ -848,7 +854,7 @@ impl LogCallbackManager {
 
 1. **No raw pointer arithmetic**: Use safe Rust abstractions
 2. **Clear ownership**: "Rust allocates, host frees" pattern
-3. **ASAN/MSAN testing**: Regular sanitizer runs in CI
+3. **Miri**: CI checks the FFI buffer code for undefined behaviour
 
 ## Plugin Development
 
@@ -917,8 +923,10 @@ pub struct MyPluginConfig {
 }
 
 impl PluginFactory for MyPlugin {
-    fn create(config: &PluginConfig) -> PluginResult<Self> {
-        let my_config: MyPluginConfig = config.get("settings")?;
+    fn create_configured(config: &PluginConfig) -> PluginResult<Self> {
+        let my_config: MyPluginConfig = config
+            .get("settings")
+            .ok_or_else(|| PluginError::ConfigError("missing settings".into()))?;
         Ok(MyPlugin::new(my_config))
     }
 }
@@ -933,10 +941,10 @@ rustbridge_entry!(MyPlugin::create);
 rustbridge new my-plugin
 
 # Generate C headers from Rust types
-rustbridge generate-header --input src/messages.rs --output include/messages.h
+rustbridge generate-header --source src/messages.rs --output include/messages.h
 
-# Generate minisign key pair
-rustbridge keygen --output keys/
+# Generate minisign key pair (the public key is written beside it, as signing.pub)
+rustbridge keygen --output keys/signing.key
 
 # Create bundle (single-platform, auto-detected)
 rustbridge pack
@@ -947,11 +955,11 @@ rustbridge bundle create \
     --version 1.0.0 \
     --lib linux-x86_64:target/release/libmyplugin.so \
     --lib darwin-aarch64:target/release/libmyplugin.dylib \
-    --signing-key keys/minisign.key \
+    --sign-key keys/signing.key \
     --output dist/my-plugin-1.0.0.rbp
 
-# Inspect bundle
-rustbridge bundle inspect my-plugin-1.0.0.rbp
+# List a bundle's contents
+rustbridge bundle list my-plugin-1.0.0.rbp
 
 # Extract library for current platform
 rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/
@@ -985,19 +993,19 @@ rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/
 - However, dynamic library unloading is inherently fragile (global state, background threads, third-party library side effects)
 - **Recommendation:** Prefer restarting the process over dynamic reload. See [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) for details
 
-**Multiple Plugin Instances**: Single Plugin Per Process Recommended
+**Multiple Plugin Instances**: One Instance Per Library Recommended
 
-While the framework can technically load multiple plugin instances, they share global logging infrastructure:
+Different plugin libraries loaded into one process are independent: each has its own copy of rustbridge, and so its own logging. Instances of the *same* library (loaded more than once, which the operating system maps to one copy) share its logging infrastructure:
 
-**What's Shared:**
-- Log callback function pointer (global `LogCallbackManager`)
-- Tracing subscriber (process-global via `set_global_default`)
-- Dynamic log level filtering (changes affect all plugins)
+**What's Shared by Instances of One Library:**
+- Log callback function pointer (the library's `LogCallbackManager`)
+- Tracing subscriber (installed once per library via `set_global_default`)
+- Dynamic log level filtering (a change affects every instance of that library)
 
 **Impact:**
-- Multiple plugins will use the same log callback
-- Log level changes in one plugin affect all plugins
-- The last plugin to shut down clears the callback for all plugins
+- Instances of one library use the same log callback
+- Log level changes on one instance affect the others
+- The callback in use is the one of the most recently started instance that has one. When that instance shuts down, the previous instance's callback takes over; closing an instance does not remove a callback another instance still uses
 
 **Recommended Usage:**
 ```java
@@ -1011,9 +1019,15 @@ try (Plugin plugin = FfmPluginLoader.load("libmyplugin.so")) {
 plugin.close();
 Plugin reloaded = FfmPluginLoader.load("libmyplugin.so");  // Works, but test thoroughly
 
-// WORKS BUT SHARES LOGGING: Multiple plugins
+// INDEPENDENT: Different libraries
 try (Plugin p1 = FfmPluginLoader.load("lib1.so");
      Plugin p2 = FfmPluginLoader.load("lib2.so")) {
+    // Each has its own log callback and level
+}
+
+// WORKS BUT SHARES LOGGING: Two instances of one library
+try (Plugin a = FfmPluginLoader.load("libmyplugin.so");
+     Plugin b = FfmPluginLoader.load("libmyplugin.so")) {
     // Both work, but share log callback and level
 }
 

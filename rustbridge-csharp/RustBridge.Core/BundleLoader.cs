@@ -21,8 +21,7 @@ namespace RustBridge;
 /// // Load with signature verification
 /// using var loader = BundleLoader.Create()
 ///     .WithBundlePath("my-plugin-1.0.0.rbp")
-///     .WithSignatureVerification(true)
-///     .WithPublicKey("RWS...") // Optional: override manifest key
+///     .WithTrustedPublicKey("RWS...")
 ///     .Build();
 ///
 /// string libPath = loader.ExtractLibrary();
@@ -39,7 +38,8 @@ public sealed class BundleLoader : IDisposable
 {
     private readonly string _bundlePath;
     private readonly bool _verifySignatures;
-    private readonly string? _publicKeyOverride;
+    private readonly string? _trustedPublicKey;
+    private readonly bool _embeddedKeyIntegrityOnly;
     private readonly ZipArchive _zipArchive;
     private readonly FileStream _fileStream;
     private bool _disposed;
@@ -53,7 +53,8 @@ public sealed class BundleLoader : IDisposable
     {
         _bundlePath = builder.BundlePath ?? throw new InvalidOperationException("bundlePath must be set");
         _verifySignatures = builder.VerifySignatures;
-        _publicKeyOverride = builder.PublicKeyOverride;
+        _trustedPublicKey = builder.TrustedPublicKey;
+        _embeddedKeyIntegrityOnly = builder.EmbeddedKeyIntegrityOnly;
 
         _fileStream = new FileStream(_bundlePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         _zipArchive = new ZipArchive(_fileStream, ZipArchiveMode.Read);
@@ -84,8 +85,8 @@ public sealed class BundleLoader : IDisposable
     /// Extract the library for the current platform to a unique temporary directory.
     /// <para>
     /// The library is extracted to a unique subdirectory under the system temp directory,
-    /// ensuring no conflicts with other extractions. The caller is responsible for cleaning
-    /// up the temporary directory when done.
+    /// ensuring no conflicts with other extractions. It is deleted when the program exits,
+    /// except on Windows if the library is still loaded.
     /// </para>
     /// <para>Uses the default variant (typically "release").</para>
     /// </summary>
@@ -94,12 +95,31 @@ public sealed class BundleLoader : IDisposable
     /// <exception cref="CryptographicException">If signature verification fails (when enabled).</exception>
     public string ExtractLibrary()
     {
-        // Create unique temp directory under system temp path
-        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempDir);
+        var tempDir = CreateTempDirectory();
         var platform = DetectPlatform();
         var variant = GetDefaultVariant(platform);
         return ExtractLibraryInternal(platform, variant, tempDir, failIfExists: false);
+    }
+
+    /// <summary>
+    /// Create a unique directory under the system temp path, which is deleted when the program exits.
+    /// </summary>
+    private static string CreateTempDirectory()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tempDir);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Windows cannot delete a library that is still loaded
+            }
+        };
+        return tempDir;
     }
 
     /// <summary>
@@ -217,8 +237,8 @@ public sealed class BundleLoader : IDisposable
     /// Extract the JNI bridge library for the current platform to a unique temporary directory.
     /// <para>
     /// The library is extracted to a unique subdirectory under the system temp directory,
-    /// ensuring no conflicts with other extractions. The caller is responsible for cleaning
-    /// up the temporary directory when done.
+    /// ensuring no conflicts with other extractions. It is deleted when the program exits,
+    /// except on Windows if the library is still loaded.
     /// </para>
     /// <para>Uses the default variant (typically "release").</para>
     /// </summary>
@@ -227,8 +247,7 @@ public sealed class BundleLoader : IDisposable
     /// <exception cref="CryptographicException">If signature verification fails (when enabled).</exception>
     public string ExtractJniBridge()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempDir);
+        var tempDir = CreateTempDirectory();
         var platform = DetectPlatform();
         var variant = GetJniBridgeDefaultVariant(platform);
         return ExtractJniBridgeInternal(platform, variant, tempDir, failIfExists: false);
@@ -459,6 +478,7 @@ public sealed class BundleLoader : IDisposable
             throw new IOException($"Checksum verification failed for schema {schemaName}");
         }
 
+        Directory.CreateDirectory(outputDir);
         var outputPath = Path.Combine(outputDir, schemaName);
         File.WriteAllBytes(outputPath, schemaData);
 
@@ -524,16 +544,31 @@ public sealed class BundleLoader : IDisposable
             ?? throw new IOException("Failed to parse bundle manifest");
     }
 
-    private void VerifyManifestSignature()
+    /// <summary>
+    /// Get the public key that signatures must match.
+    /// </summary>
+    private string GetVerificationKey()
     {
-        var publicKey = _publicKeyOverride ?? Manifest.PublicKey;
-
-        if (string.IsNullOrEmpty(publicKey))
+        if (!string.IsNullOrEmpty(_trustedPublicKey))
+        {
+            return _trustedPublicKey;
+        }
+        if (!_embeddedKeyIntegrityOnly)
         {
             throw new IOException(
-                "Signature verification enabled but no public key available. " +
-                "Bundle must include public_key in manifest, or provide via WithPublicKey() builder method.");
+                "No trusted public key to verify the bundle's signatures with. Set one with " +
+                "WithTrustedPublicKey(), or turn verification off with WithSignatureVerification(false).");
         }
+        if (string.IsNullOrEmpty(Manifest.PublicKey))
+        {
+            throw new IOException("The bundle does not contain a public key");
+        }
+        return Manifest.PublicKey;
+    }
+
+    private void VerifyManifestSignature()
+    {
+        var publicKey = GetVerificationKey();
 
         // Read manifest data
         var manifestEntry = _zipArchive.GetEntry("manifest.json")!;
@@ -555,12 +590,7 @@ public sealed class BundleLoader : IDisposable
 
     private void VerifyLibrarySignature(string libraryPath, byte[] libraryData)
     {
-        var publicKey = _publicKeyOverride ?? Manifest.PublicKey;
-
-        if (string.IsNullOrEmpty(publicKey))
-        {
-            throw new IOException("No public key available for signature verification");
-        }
+        var publicKey = GetVerificationKey();
 
         // Read signature
         var sigPath = libraryPath + ".minisig";
@@ -630,7 +660,8 @@ public sealed class BundleLoader : IDisposable
     {
         internal string? BundlePath { get; private set; }
         internal bool VerifySignatures { get; private set; } = true; // Secure by default
-        internal string? PublicKeyOverride { get; private set; }
+        internal string? TrustedPublicKey { get; private set; }
+        internal bool EmbeddedKeyIntegrityOnly { get; private set; }
 
         /// <summary>
         /// Set the path to the bundle file.
@@ -644,7 +675,7 @@ public sealed class BundleLoader : IDisposable
         /// <summary>
         /// Enable or disable signature verification.
         /// <para>
-        /// Default: true (verification enabled)
+        /// Default: true (verification enabled), which needs a trusted public key
         /// </para>
         /// <para>
         /// <b>WARNING:</b> Disabling signature verification means
@@ -658,16 +689,29 @@ public sealed class BundleLoader : IDisposable
         }
 
         /// <summary>
-        /// Override the public key from the manifest.
+        /// Set the public key that the bundle's signatures must match.
         /// <para>
-        /// This allows you to provide a trusted public key instead of using
-        /// the key embedded in the manifest. Useful for defense-in-depth.
+        /// Required unless signature verification is turned off. Get the key from the
+        /// plugin's author, not from the bundle.
         /// </para>
         /// </summary>
         /// <param name="publicKey">Minisign public key in base64 format (e.g., "RWS...").</param>
-        public Builder WithPublicKey(string? publicKey)
+        public Builder WithTrustedPublicKey(string? publicKey)
         {
-            PublicKeyOverride = publicKey;
+            TrustedPublicKey = publicKey;
+            return this;
+        }
+
+        /// <summary>
+        /// Without a trusted public key, verify signatures against the key inside the bundle.
+        /// <para>
+        /// <b>WARNING:</b> This detects corruption, but not tampering: anyone can
+        /// change a bundle and sign it again with their own key.
+        /// </para>
+        /// </summary>
+        public Builder WithEmbeddedKeyIntegrityOnly(bool integrityOnly)
+        {
+            EmbeddedKeyIntegrityOnly = integrityOnly;
             return this;
         }
 

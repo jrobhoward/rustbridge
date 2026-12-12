@@ -34,17 +34,17 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 ```
 
 ## Define Binary Structs
 
-Create the binary struct definitions matching the plugin. These mirror the Rust plugin's types:
+Replace `src/main.rs`. The binary structs match the plugin's types:
 
 ```rust
 //! thumbnail-consumer - Binary transport demo
 
-use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePluginLoader};
+use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePluginLoader, SignatureCheck};
 use std::fs;
 use std::io::Write;
 use std::time::Instant;
@@ -130,12 +130,12 @@ impl ThumbnailResponseHeader {
     const VERSION: u8 = 1;
     const SIZE: usize = 20;
 
-    fn from_bytes(data: &[u8]) -> Option<&Self> {
+    fn from_bytes(data: &[u8]) -> Option<Self> {
         if data.len() < Self::SIZE {
             return None;
         }
-        // SAFETY: Validated size, repr(C) struct
-        Some(unsafe { &*(data.as_ptr() as *const Self) })
+        // SAFETY: Validated size, repr(C) struct; read_unaligned needs no alignment
+        Some(unsafe { std::ptr::read_unaligned(data.as_ptr().cast::<Self>()) })
     }
 
     fn format_name(&self) -> &'static str {
@@ -197,7 +197,7 @@ fn parse_response(data: &[u8]) -> Result<(ThumbnailResponseHeader, &[u8]), Consu
     }
 
     let thumbnail_data = &data[ThumbnailResponseHeader::SIZE..expected_size];
-    Ok((*header, thumbnail_data))
+    Ok((header, thumbnail_data))
 }
 
 // ============================================================================
@@ -216,7 +216,7 @@ fn main() -> ConsumerResult<()> {
     println!("Loaded image: {} ({} bytes)\n", image_path, image_data.len());
 
     // Load the plugin
-    let plugin = NativePluginLoader::load_bundle(bundle_path)?;
+    let plugin = NativePluginLoader::load_bundle(bundle_path, SignatureCheck::Skip)?;
 
     // Check if binary transport is available
     if !plugin.has_binary_transport() {
@@ -320,7 +320,7 @@ rustbridge pack --no-sign
 Copy a test image to the consumer directory:
 
 ```bash
-cp test-image.jpg $RUSTBRIDGE_WORKSPACE/thumbnail-rust-consumer/
+cp consumers/test-image.jpg $RUSTBRIDGE_WORKSPACE/thumbnail-rust-consumer/
 ```
 
 Then run the consumer:
@@ -387,21 +387,21 @@ Key points:
 - `_reserved` provides alignment padding
 - `transmute` for zero-copy serialization (careful with endianness!)
 
-### Zero-Copy Parsing
+### Header Parsing
 
-Response parsing uses pointer casting for efficiency:
+Response parsing copies the fixed-size header out of the byte slice:
 
 ```rust
-fn from_bytes(data: &[u8]) -> Option<&Self> {
+fn from_bytes(data: &[u8]) -> Option<Self> {
     if data.len() < Self::SIZE {
         return None;
     }
-    // SAFETY: Validated size, repr(C) struct
-    Some(unsafe { &*(data.as_ptr() as *const Self) })
+    // SAFETY: Validated size, repr(C) struct; read_unaligned needs no alignment
+    Some(unsafe { std::ptr::read_unaligned(data.as_ptr().cast::<Self>()) })
 }
 ```
 
-This avoids copying the header bytes; we just reinterpret the slice.
+A byte slice is not necessarily aligned for the struct, so casting its pointer to `&Self` would be undefined behaviour. The payload after the header is still borrowed, not copied.
 
 ### Memory Ownership
 
@@ -415,7 +415,7 @@ let response = plugin.call_raw(MSG_THUMBNAIL_CREATE, &request)?;
 // Vec<u8> is dropped automatically when it goes out of scope
 ```
 
-Unlike the Java/C#/Python implementations that must call `freeBuffer()`, the Rust consumer receives an owned `Vec<u8>` that's automatically cleaned up.
+As in the Java, C# and Python packages, `call_raw` copies the response and frees the plugin's buffer for you.
 
 ## Error Handling
 
@@ -444,7 +444,7 @@ match plugin.call_raw(MSG_THUMBNAIL_CREATE, &request) {
 Capture plugin logs with a callback:
 
 ```rust
-use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{LogCallbackFn, LogLevel, NativePluginLoader, PluginConfig, SignatureCheck};
 use std::sync::Arc;
 
 let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
@@ -454,20 +454,18 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
         LogLevel::Info => "INFO",
         LogLevel::Warn => "WARN",
         LogLevel::Error => "ERROR",
-        LogLevel::Off => return, // Don't log if level is Off
+        _ => return, // Don't log if level is Off
     };
     println!("[{level_str}] {target}: {message}");
 });
 
-let config = PluginConfig {
-    log_level: LogLevel::Debug,
-    ..PluginConfig::default()
-};
+let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
 let plugin = NativePluginLoader::load_bundle_with_config(
     "thumbnail-plugin-0.1.0.rbp",
     &config,
     Some(log_callback),
+    SignatureCheck::Skip,
 )?;
 ```
 
@@ -480,7 +478,7 @@ Rust-to-Rust binary transport is extremely efficient:
 | Header serialization | ~5 ns (transmute) |
 | Request allocation | ~100 ns (Vec allocation) |
 | FFI call overhead | ~50 ns |
-| Response parsing | ~10 ns (pointer cast) |
+| Response parsing | ~10 ns (header copy) |
 
 The actual image processing dominates; FFI overhead is negligible.
 
@@ -493,7 +491,7 @@ You've now implemented binary transport in Java FFM, Kotlin, C#, Python, and Rus
 - Zero-copy parsing where possible
 - Proper memory management
 
-You've completed the rustbridge tutorial series! Key takeaways:
+Key takeaways:
 
 1. **JSON transport** is flexible and works for most use cases
 2. **Binary transport** provides 7x faster latency and ~25% smaller payloads for binary data
@@ -504,3 +502,5 @@ For more information, see:
 - [docs/TRANSPORT.md](../../TRANSPORT.md) - Transport layer details
 - [docs/ARCHITECTURE.md](../../ARCHITECTURE.md) - System architecture
 - [docs/ERROR_HANDLING.md](../../ERROR_HANDLING.md) - Error handling patterns
+
+[Continue to Chapter 9: Tracing](../09-tracing/README.md)

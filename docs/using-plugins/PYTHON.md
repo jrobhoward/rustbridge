@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Python using ctypes.
 
 ## Prerequisites
 
-- **Python 3.10 or later** - For type hints and modern features
+- **Python 3.11 or later** - For type hints and modern features
   ```bash
-  python --version  # Should be >= 3.10
+  python --version  # Should be >= 3.11
   ```
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 
@@ -27,14 +27,13 @@ For building against rustbridge source instead of the published PyPI package, se
 ### From Bundle (Recommended)
 
 ```python
-from rustbridge import BundleLoader, NativePluginLoader
+from rustbridge import BundleLoader
 
-# Create bundle loader and extract library for current platform
-loader = BundleLoader(verify_signatures=False)
-library_path = loader.extract_library("my-plugin-1.0.0.rbp", "/tmp/plugin")
+# Verifies the bundle's signatures against the publisher's public key, extracts the
+# library for the current platform and loads it
+loader = BundleLoader(trusted_public_key="RWS...")
 
-# Load the plugin
-with NativePluginLoader.load(str(library_path)) as plugin:
+with loader.load("my-plugin-1.0.0.rbp") as plugin:
     response = plugin.call("echo", '{"message": "Hello"}')
     print(response)
 ```
@@ -155,26 +154,38 @@ with NativePluginLoader.load_with_config(plugin_path, config) as plugin:
 ## Logging
 
 ```python
-from rustbridge import LogLevel, NativePluginLoader
+from rustbridge import LogLevel, NativePluginLoader, PluginConfig
 
-def log_callback(level: int, target: str, message: str) -> None:
-    level_name = LogLevel.from_code(level).name
-    print(f"[{level_name}] {target}: {message}")
+# Can run on the plugin's own threads as well as the calling thread, on several at once
+def log_callback(level: LogLevel, target: str, message: str) -> None:
+    print(f"[{level.name}] {target}: {message}")
 
-with NativePluginLoader.load(plugin_path) as plugin:
+config = PluginConfig.defaults().log_level(LogLevel.INFO)
+with NativePluginLoader.load_with_config(plugin_path, config, log_callback) as plugin:
     plugin.call("echo", '{"message": "test"}')
 
     # Change log level dynamically
     plugin.set_log_level(LogLevel.DEBUG)
 ```
 
-To use a log callback with configuration:
+### Log Callback Rules
 
-```python
-config = PluginConfig.defaults().log_level(LogLevel.DEBUG)
-with NativePluginLoader.load_with_config(plugin_path, config, log_callback) as plugin:
-    plugin.call("echo", '{"message": "test"}')
-```
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- An exception it raises, `SystemExit` included, is caught and printed to standard error; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `shutdown()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`shutdown()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdown_timeout_ms` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It
+returns `False` if the plugin refused to stop or failed. On Windows the library is unloaded when
+the last call in progress returns; elsewhere it stays loaded.
 
 ## Binary Transport (Advanced)
 
@@ -188,7 +199,6 @@ from ctypes import Structure, c_uint8, c_uint32, c_char, sizeof
 MSG_ECHO = 1
 
 class EchoRequestRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -197,7 +207,6 @@ class EchoRequestRaw(Structure):
     ]
 
 class EchoResponseRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -338,8 +347,8 @@ class AddResponse:
 def main():
     config = PluginConfig.defaults().log_level(LogLevel.INFO)
 
-    def log_callback(level: int, target: str, message: str) -> None:
-        print(f"[{LogLevel.from_code(level).name}] {message}")
+    def log_callback(level: LogLevel, target: str, message: str) -> None:
+        print(f"[{level.name}] {message}")
 
     with NativePluginLoader.load_with_config(
         "target/release/libcalculator_plugin.so",

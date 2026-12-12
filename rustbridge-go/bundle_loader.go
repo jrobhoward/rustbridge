@@ -15,8 +15,9 @@ import (
 
 // BundleLoader extracts and verifies .rbp plugin bundles.
 type BundleLoader struct {
-	verifySignatures  bool
-	publicKeyOverride string
+	verifySignatures         bool
+	trustedPublicKey         string
+	embeddedKeyIntegrityOnly bool
 }
 
 // BundleOption configures a BundleLoader.
@@ -29,15 +30,26 @@ func WithVerifySignatures(verify bool) BundleOption {
 	}
 }
 
-// WithPublicKeyOverride sets a public key to use instead of the manifest's key.
-func WithPublicKeyOverride(key string) BundleOption {
+// WithTrustedPublicKey sets the minisign public key that the bundle's signatures must match.
+// It is required unless signature verification is turned off. Get the key from the plugin's
+// author, not from the bundle.
+func WithTrustedPublicKey(key string) BundleOption {
 	return func(bl *BundleLoader) {
-		bl.publicKeyOverride = key
+		bl.trustedPublicKey = key
+	}
+}
+
+// WithEmbeddedKeyIntegrityOnly verifies signatures against the key inside the bundle when
+// there is no trusted public key. This detects corruption, but not tampering: anyone can
+// change a bundle and sign it again with their own key.
+func WithEmbeddedKeyIntegrityOnly() BundleOption {
+	return func(bl *BundleLoader) {
+		bl.embeddedKeyIntegrityOnly = true
 	}
 }
 
 // NewBundleLoader creates a new BundleLoader with the given options.
-// Signature verification is enabled by default.
+// Signature verification is enabled by default, and needs WithTrustedPublicKey.
 func NewBundleLoader(opts ...BundleOption) *BundleLoader {
 	bl := &BundleLoader{
 		verifySignatures: true,
@@ -48,11 +60,14 @@ func NewBundleLoader(opts ...BundleOption) *BundleLoader {
 	return bl
 }
 
-// LoadBundle loads a plugin from an .rbp bundle file.
+// LoadBundle loads a plugin from an .rbp bundle file whose signatures match trustedPublicKey,
+// a minisign public key. To load a bundle without verifying it, use
+// NewBundleLoader(WithVerifySignatures(false)).Load(bundlePath).
+//
 // The library is extracted to a temporary directory.
 // The returned Plugin must be closed with Close() when no longer needed.
-func LoadBundle(bundlePath string, opts ...Option) (*Plugin, error) {
-	loader := NewBundleLoader(WithVerifySignatures(false))
+func LoadBundle(bundlePath, trustedPublicKey string, opts ...Option) (*Plugin, error) {
+	loader := NewBundleLoader(WithTrustedPublicKey(trustedPublicKey))
 	return loader.Load(bundlePath, opts...)
 }
 
@@ -115,12 +130,28 @@ func (bl *BundleLoader) GetManifest(bundlePath string) (*BundleManifest, error) 
 	}
 	defer r.Close()
 
-	manifestData, err := readZipEntry(&r.Reader, "manifest.json")
+	return bl.readManifest(&r.Reader)
+}
+
+// readManifest reads the manifest, and verifies its signature if enabled.
+func (bl *BundleLoader) readManifest(z *zip.Reader) (*BundleManifest, error) {
+	manifestData, err := readZipEntry(z, "manifest.json")
 	if err != nil {
 		return nil, err
 	}
 
-	return ParseManifest(manifestData)
+	manifest, err := ParseManifest(manifestData)
+	if err != nil {
+		return nil, err
+	}
+
+	if bl.verifySignatures {
+		if err := bl.verifyManifestSignature(z, manifest, manifestData); err != nil {
+			return nil, err
+		}
+	}
+
+	return manifest, nil
 }
 
 // ListVariants lists available variants for a platform.
@@ -177,22 +208,9 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 	}
 	defer r.Close()
 
-	// Read and parse manifest
-	manifestData, err := readZipEntry(&r.Reader, "manifest.json")
+	manifest, err := bl.readManifest(&r.Reader)
 	if err != nil {
 		return "", err
-	}
-
-	manifest, err := ParseManifest(manifestData)
-	if err != nil {
-		return "", err
-	}
-
-	// Verify manifest signature if enabled
-	if bl.verifySignatures {
-		if err := bl.verifyManifestSignature(&r.Reader, manifest, manifestData); err != nil {
-			return "", err
-		}
 	}
 
 	// Detect platform
@@ -248,13 +266,25 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 	return outputPath, nil
 }
 
-func (bl *BundleLoader) verifyManifestSignature(z *zip.Reader, manifest *BundleManifest, manifestData []byte) error {
-	publicKey := bl.publicKeyOverride
-	if publicKey == "" {
-		publicKey = manifest.PublicKey
+// verificationKey returns the public key that signatures must match.
+func (bl *BundleLoader) verificationKey(manifest *BundleManifest) (string, error) {
+	if bl.trustedPublicKey != "" {
+		return bl.trustedPublicKey, nil
 	}
-	if publicKey == "" {
-		return errors.New("signature verification enabled but no public key available")
+	if !bl.embeddedKeyIntegrityOnly {
+		return "", errors.New("no trusted public key to verify the bundle's signatures with: " +
+			"set one with WithTrustedPublicKey, or turn verification off with WithVerifySignatures(false)")
+	}
+	if manifest.PublicKey == "" {
+		return "", errors.New("the bundle does not contain a public key")
+	}
+	return manifest.PublicKey, nil
+}
+
+func (bl *BundleLoader) verifyManifestSignature(z *zip.Reader, manifest *BundleManifest, manifestData []byte) error {
+	publicKey, err := bl.verificationKey(manifest)
+	if err != nil {
+		return err
 	}
 
 	sigData, err := readZipEntry(z, "manifest.json.minisig")
@@ -279,12 +309,9 @@ func (bl *BundleLoader) verifyManifestSignature(z *zip.Reader, manifest *BundleM
 }
 
 func (bl *BundleLoader) verifyLibrarySignature(z *zip.Reader, manifest *BundleManifest, libraryPath string, libraryData []byte) error {
-	publicKey := bl.publicKeyOverride
-	if publicKey == "" {
-		publicKey = manifest.PublicKey
-	}
-	if publicKey == "" {
-		return errors.New("no public key available for signature verification")
+	publicKey, err := bl.verificationKey(manifest)
+	if err != nil {
+		return err
 	}
 
 	sigPath := libraryPath + ".minisig"

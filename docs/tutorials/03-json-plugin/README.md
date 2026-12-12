@@ -50,7 +50,7 @@ This chapter takes approximately 20-30 minutes to complete.
 
 ## Reference Implementation
 
-The completed plugin is available at [`examples/json-plugin/`](../../../examples/json-plugin/) for reference.
+The completed plugin is in [Section 4](./04-error-handling.md#complete-source-code) for reference.
 
 ## Next Steps
 

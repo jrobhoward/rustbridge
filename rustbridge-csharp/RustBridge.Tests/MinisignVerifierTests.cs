@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace RustBridge.Tests;
 
@@ -122,7 +123,7 @@ public class MinisignVerifierTests
         var exception = Assert.Throws<CryptographicException>(() =>
             verifier.Verify(data, "single line only"));
 
-        Assert.Contains("2 lines", exception.Message);
+        Assert.Contains("4 lines", exception.Message);
     }
 
     [Fact]
@@ -131,7 +132,7 @@ public class MinisignVerifierTests
         var validKey = CreateValidTestKey();
         var verifier = new MinisignVerifier(validKey);
         var data = "test data"u8.ToArray();
-        var signature = "untrusted comment: test\nnot-valid-base64!!!";
+        var signature = CreateTestSignature("not-valid-base64!!!");
 
         Assert.Throws<CryptographicException>(() => verifier.Verify(data, signature));
     }
@@ -143,7 +144,7 @@ public class MinisignVerifierTests
         var verifier = new MinisignVerifier(validKey);
         var data = "test data"u8.ToArray();
         var shortSig = Convert.ToBase64String(new byte[10]);
-        var signature = $"untrusted comment: test\n{shortSig}";
+        var signature = CreateTestSignature(shortSig);
 
         var exception = Assert.Throws<CryptographicException>(() =>
             verifier.Verify(data, signature));
@@ -161,7 +162,7 @@ public class MinisignVerifierTests
         var wrongAlgoSig = new byte[74];
         wrongAlgoSig[0] = 0x00;
         wrongAlgoSig[1] = 0x00;
-        var signature = $"untrusted comment: test\n{Convert.ToBase64String(wrongAlgoSig)}";
+        var signature = CreateTestSignature(Convert.ToBase64String(wrongAlgoSig));
 
         var exception = Assert.Throws<CryptographicException>(() =>
             verifier.Verify(data, signature));
@@ -184,7 +185,7 @@ public class MinisignVerifierTests
         sigBytes[2] = 0xFF;
         sigBytes[3] = 0xFF;
         // Rest is signature (64 bytes)
-        var signature = $"untrusted comment: test\n{Convert.ToBase64String(sigBytes)}";
+        var signature = CreateTestSignature(Convert.ToBase64String(sigBytes));
 
         var result = verifier.Verify(data, signature);
 
@@ -226,6 +227,13 @@ public class MinisignVerifierTests
 
         Assert.Equal(74, totalExpectedBytes);
     }
+
+    /// <summary>
+    /// Creates a .minisig file with the given signature and an all-zero global signature.
+    /// </summary>
+    private static string CreateTestSignature(string signatureBase64) =>
+        $"untrusted comment: test\n{signatureBase64}\n"
+        + $"trusted comment: test\n{Convert.ToBase64String(new byte[64])}\n";
 
     /// <summary>
     /// Creates a valid test key using a real Ed25519 key pair.
@@ -297,4 +305,39 @@ public class MinisignVerifierTests
     }
 
     #endregion
+
+    /// <summary>
+    /// The signature test cases shared by every loader.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SharedVectors))]
+    public void Verify___SharedVector___MatchesExpectedResult(
+        string name, string publicKey, string data, string signature, bool valid)
+    {
+        bool result;
+        try
+        {
+            result = new MinisignVerifier(publicKey).Verify(Encoding.UTF8.GetBytes(data), signature);
+        }
+        catch (Exception e) when (e is ArgumentException or CryptographicException)
+        {
+            result = false;
+        }
+
+        Assert.True(valid == result, name);
+    }
+
+    public static IEnumerable<object[]> SharedVectors()
+    {
+        using var json = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "minisign_vectors.json")));
+        return json.RootElement.EnumerateArray().Select(vector => new object[]
+        {
+            vector.GetProperty("name").GetString()!,
+            vector.GetProperty("public_key").GetString()!,
+            vector.GetProperty("data").GetString()!,
+            vector.GetProperty("signature").GetString()!,
+            vector.GetProperty("valid").GetBoolean(),
+        }).ToList();
+    }
 }

@@ -1,13 +1,13 @@
 //! Tokio runtime management
 
 use crate::shutdown::{ShutdownHandle, ShutdownSignal};
-use parking_lot::Mutex;
 use rustbridge_core::{PluginError, PluginResult};
 use std::sync::Arc;
 use tokio::runtime::{Builder, Runtime};
 
 /// Configuration for the async runtime
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RuntimeConfig {
     /// Number of worker threads (None = number of CPU cores)
     pub worker_threads: Option<usize>,
@@ -53,6 +53,7 @@ impl RuntimeConfig {
 }
 
 /// Manages the Tokio async runtime for a plugin
+#[derive(Debug)]
 pub struct AsyncRuntime {
     runtime: Arc<Runtime>,
     shutdown_handle: ShutdownHandle,
@@ -70,7 +71,8 @@ impl AsyncRuntime {
 
         builder
             .thread_name(&config.thread_name)
-            .max_blocking_threads(config.max_blocking_threads);
+            .max_blocking_threads(config.max_blocking_threads)
+            .on_thread_start(crate::caller::mark_runtime_thread);
 
         if config.enable_io {
             builder.enable_io();
@@ -101,11 +103,6 @@ impl AsyncRuntime {
         &self.config
     }
 
-    /// Get a handle to the underlying Tokio runtime
-    pub fn handle(&self) -> tokio::runtime::Handle {
-        self.runtime.handle().clone()
-    }
-
     /// Get a shutdown signal that can be used to detect shutdown
     pub fn shutdown_signal(&self) -> ShutdownSignal {
         self.shutdown_handle.signal()
@@ -119,6 +116,21 @@ impl AsyncRuntime {
         F: std::future::Future,
     {
         self.runtime.block_on(future)
+    }
+
+    /// Run a future to completion on this thread, with less contention
+    /// between threads than [`Self::block_on`] (see [`crate::caller::run`])
+    pub(crate) fn run_on_caller<F>(&self, future: F) -> F::Output
+    where
+        F: std::future::Future,
+    {
+        if crate::caller::on_runtime_thread() {
+            // Tokio's `block_on` panics on a runtime's own thread. `block_in_place`
+            // moves the thread's other tasks elsewhere while this one waits. The
+            // runtime is multi-threaded, so it does not panic either.
+            return tokio::task::block_in_place(|| self.runtime.block_on(future));
+        }
+        crate::caller::run(self.runtime.handle(), future)
     }
 
     /// Spawn a task on the runtime
@@ -170,63 +182,6 @@ impl Drop for AsyncRuntime {
     fn drop(&mut self) {
         // Ensure shutdown is triggered when runtime is dropped
         self.shutdown_handle.trigger();
-    }
-}
-
-/// Thread-safe wrapper for optional runtime
-#[allow(dead_code)] // Reserved for future use
-pub struct RuntimeHolder {
-    runtime: Mutex<Option<AsyncRuntime>>,
-}
-
-#[allow(dead_code)] // Reserved for future use
-impl RuntimeHolder {
-    /// Create a new empty runtime holder
-    pub fn new() -> Self {
-        Self {
-            runtime: Mutex::new(None),
-        }
-    }
-
-    /// Initialize the runtime
-    pub fn init(&self, config: RuntimeConfig) -> PluginResult<()> {
-        let mut guard = self.runtime.lock();
-        if guard.is_some() {
-            return Err(PluginError::RuntimeError(
-                "Runtime already initialized".to_string(),
-            ));
-        }
-        *guard = Some(AsyncRuntime::new(config)?);
-        Ok(())
-    }
-
-    /// Execute a closure with the runtime
-    pub fn with<F, R>(&self, f: F) -> PluginResult<R>
-    where
-        F: FnOnce(&AsyncRuntime) -> R,
-    {
-        let guard = self.runtime.lock();
-        match guard.as_ref() {
-            Some(rt) => Ok(f(rt)),
-            None => Err(PluginError::RuntimeError(
-                "Runtime not initialized".to_string(),
-            )),
-        }
-    }
-
-    /// Shutdown and remove the runtime
-    pub fn shutdown(&self, timeout: std::time::Duration) -> PluginResult<()> {
-        let mut guard = self.runtime.lock();
-        if let Some(rt) = guard.take() {
-            rt.shutdown(timeout)?;
-        }
-        Ok(())
-    }
-}
-
-impl Default for RuntimeHolder {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

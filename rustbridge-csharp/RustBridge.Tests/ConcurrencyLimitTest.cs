@@ -83,59 +83,92 @@ public class ConcurrencyLimitTest : IDisposable
 
         using var plugin = NativePluginLoader.Load(_pluginPath!, config);
 
-        var blockingSuccessCount = 0;
-        var additionalErrorCount = 0;
-        var lockObj = new object();
+        var blockingTasks = StartCallsHoldingPermits(plugin, concurrencyLimit, 3000);
+        WaitUntilPermitsHeld(plugin);
+        var rejectedBefore = plugin.RejectedRequestCount;
 
-        // Phase 1: Start blocking calls that will hold all permits
-        // These sleep for 3 seconds, holding permits the entire time
-        var blockingTasks = new List<Task>();
-        for (int i = 0; i < concurrencyLimit; i++)
-        {
-            var task = Task.Run(() =>
-            {
-                plugin.Call("test.sleep", """{"duration_ms": 3000}""");
-                lock (lockObj) { blockingSuccessCount++; }
-            });
-            blockingTasks.Add(task);
-        }
-
-        // Phase 2: Wait for blocking calls to acquire permits
-        // Give them time to enter the sleep (500ms is plenty for FFI overhead)
-        await Task.Delay(500);
-
-        // Phase 3: Try additional requests - these should all be rejected
-        // since all permits are held by the blocking calls
-        var additionalTasks = new List<Task>();
+        // Every call made while the permits are held is refused
+        var additionalRefusedCount = 0;
         for (int i = 0; i < additionalRequests; i++)
         {
-            var task = Task.Run(() =>
+            if (IsRefused(plugin))
             {
-                try
-                {
-                    plugin.Call("greet", """{"name": "ShouldFail"}""");
-                }
-                catch (PluginException)
-                {
-                    lock (lockObj) { additionalErrorCount++; }
-                }
-            });
-            additionalTasks.Add(task);
+                additionalRefusedCount++;
+            }
         }
 
-        // Wait for additional requests to complete (they should fail fast)
-        await Task.WhenAll(additionalTasks);
+        Assert.Equal(additionalRequests, additionalRefusedCount);
+        Assert.Equal(rejectedBefore + additionalRequests, plugin.RejectedRequestCount);
 
-        // Verify all additional requests were rejected
-        Assert.Equal(additionalRequests, additionalErrorCount);
-        Assert.Equal(additionalRequests, plugin.RejectedRequestCount);
-
-        Console.WriteLine($"Rejected count: {plugin.RejectedRequestCount}");
-
-        // Wait for blocking tasks to complete
         await Task.WhenAll(blockingTasks);
-        Assert.Equal(concurrencyLimit, blockingSuccessCount);
     }
+
+    /// <summary>
+    /// Start <paramref name="count"/> calls that each hold a permit for <paramref name="holdMs"/>,
+    /// each on a thread of its own: with Task.Run, a busy thread pool can start them late.
+    /// A call refused because <see cref="WaitUntilPermitsHeld"/>'s call held the last permit for
+    /// a moment is made again. The tasks fail if a call fails for any other reason.
+    /// </summary>
+    private static List<Task> StartCallsHoldingPermits(IPlugin plugin, int count, int holdMs)
+    {
+        var request = $$"""{"duration_ms": {{holdMs}}}""";
+        var tasks = new List<Task>();
+        for (int i = 0; i < count; i++)
+        {
+            tasks.Add(Task.Factory.StartNew(() =>
+            {
+                while (true)
+                {
+                    try
+                    {
+                        plugin.Call("test.sleep", request);
+                        return;
+                    }
+                    catch (PluginException e) when (e.ErrorCode == TooManyRequestsErrorCode)
+                    {
+                        Thread.Yield();
+                    }
+                }
+            }, TaskCreationOptions.LongRunning));
+        }
+        return tasks;
+    }
+
+    /// <summary>
+    /// Wait until every permit is held. Only the caller's own calls run besides the ones holding
+    /// permits, and one at a time, so a call refused here can only be refused because they do.
+    /// Take <see cref="IPlugin.RejectedRequestCount"/> after this: the waiting adds to it.
+    /// </summary>
+    private static void WaitUntilPermitsHeld(IPlugin plugin)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (!IsRefused(plugin))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The calls holding permits did not take them within 2 seconds");
+            Thread.Sleep(10);
+        }
+    }
+
+    /// <summary>
+    /// Make a quick call, and report whether the concurrency limit refused it.
+    /// </summary>
+    private static bool IsRefused(IPlugin plugin)
+    {
+        try
+        {
+            plugin.Call("greet", """{"name": "Probe"}""");
+            return false;
+        }
+        catch (PluginException e) when (e.ErrorCode == TooManyRequestsErrorCode)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Error code of a call refused by the concurrency limit (Rust's PluginError::TooManyRequests).
+    /// </summary>
+    private const int TooManyRequestsErrorCode = 13;
 
     [SkippableFact]
     public async Task ConcurrencyLimit___Unlimited___AllSucceed()
@@ -210,54 +243,21 @@ public class ConcurrencyLimitTest : IDisposable
 
         using var plugin = NativePluginLoader.Load(_pluginPath!, config);
 
-        // Phase 1: Start blocking calls that will hold all permits
-        var blockingTasks = new List<Task>();
-        for (int i = 0; i < concurrencyLimit; i++)
-        {
-            var task = Task.Run(() =>
-            {
-                try
-                {
-                    plugin.Call("test.sleep", """{"duration_ms": 2000}""");
-                }
-                catch (PluginException)
-                {
-                    // Unexpected, but don't fail the test
-                }
-            });
-            blockingTasks.Add(task);
-        }
+        var blockingTasks = StartCallsHoldingPermits(plugin, concurrencyLimit, 3000);
+        WaitUntilPermitsHeld(plugin);
+        var rejectedBefore = plugin.RejectedRequestCount;
 
-        // Phase 2: Wait for blocking calls to acquire permits
-        await Task.Delay(500);
-
-        // Phase 3: Try additional requests - these should all be rejected
+        // Refused calls on several threads at once are all counted. Threads of their own, so
+        // that a busy thread pool cannot start them after the permits are released
         var additionalTasks = new List<Task>();
         for (int i = 0; i < additionalRequests; i++)
         {
-            var task = Task.Run(() =>
-            {
-                try
-                {
-                    plugin.Call("greet", """{"name": "ShouldFail"}""");
-                }
-                catch (PluginException)
-                {
-                    // Expected
-                }
-            });
-            additionalTasks.Add(task);
+            additionalTasks.Add(Task.Factory.StartNew(() => IsRefused(plugin), TaskCreationOptions.LongRunning));
         }
-
         await Task.WhenAll(additionalTasks);
 
-        // Verify rejected count is tracked correctly
-        var rejectedCount = plugin.RejectedRequestCount;
-        Assert.Equal(additionalRequests, rejectedCount);
+        Assert.Equal(rejectedBefore + additionalRequests, plugin.RejectedRequestCount);
 
-        Console.WriteLine($"Rejected count: {rejectedCount}");
-
-        // Wait for blocking tasks to complete
         await Task.WhenAll(blockingTasks);
     }
 }

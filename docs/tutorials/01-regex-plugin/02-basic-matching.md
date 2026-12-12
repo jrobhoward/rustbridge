@@ -8,7 +8,7 @@ Edit `Cargo.toml` to add the `regex` crate:
 
 ```toml
 [dependencies]
-rustbridge = "2.0"
+rustbridge = "3.0"
 serde = { version = "1.0", features = ["derive"] }
 
 # Add this line

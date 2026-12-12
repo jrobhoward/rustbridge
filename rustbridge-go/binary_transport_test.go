@@ -93,3 +93,32 @@ func TestCallRaw___CacheHitFlag___TogglesBehavior(t *testing.T) {
 		t.Errorf("flags=1: CacheHit = %d, want 1", respHit.CacheHit)
 	}
 }
+
+func TestCallRaw___NegativeRequestSize___ReturnsFfiError(t *testing.T) {
+	plugin := loadTestPlugin(t)
+	req := NewSmallRequest("test_key", 0)
+
+	_, err := plugin.CallRaw(MsgBenchSmall, unsafe.Pointer(&req), -1)
+
+	pe, ok := IsPluginError(err)
+	if !ok {
+		t.Fatalf("expected PluginError, got %T: %v", err, err)
+	}
+	if pe.Code != ErrorCodeFfiError {
+		t.Errorf("Code = %d, want %d (FfiError)", pe.Code, ErrorCodeFfiError)
+	}
+}
+
+func TestCallRaw___NilRequestWithSize___ReturnsFfiError(t *testing.T) {
+	plugin := loadTestPlugin(t)
+
+	_, err := plugin.CallRaw(MsgBenchSmall, nil, 76)
+
+	pe, ok := IsPluginError(err)
+	if !ok {
+		t.Fatalf("expected PluginError, got %T: %v", err, err)
+	}
+	if pe.Code != ErrorCodeFfiError {
+		t.Errorf("Code = %d, want %d (FfiError)", pe.Code, ErrorCodeFfiError)
+	}
+}

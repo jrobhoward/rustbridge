@@ -9,7 +9,7 @@ This guide covers best practices for managing the rustbridge plugin lifecycle, i
 3. [Plugin Initialization](#plugin-initialization)
 4. [Plugin Operation](#plugin-operation)
 5. [Plugin Shutdown](#plugin-shutdown)
-6. [Plugin Reload](#plugin-reload)
+6. [Plugin Unloading and Reloading](#plugin-unloading-and-reloading)
 7. [Global State Management](#global-state-management)
 8. [Resource Cleanup](#resource-cleanup)
 9. [Common Patterns](#common-patterns)
@@ -39,8 +39,8 @@ stateDiagram-v2
     Starting --> Active: on_start() succeeds
     Starting --> Failed: on_start() fails
     Active --> Stopping: plugin_shutdown()
-    Stopping --> Stopped: on_stop() succeeds
-    Stopping --> Failed: on_stop() fails or timeout
+    Stopping --> Stopped: on_stop() succeeds or times out
+    Stopping --> Failed: on_stop() fails
     Stopped --> [*]
     Failed --> [*]
 ```
@@ -99,17 +99,24 @@ stateDiagram-v2
 **Description**: Plugin is shutting down.
 
 **What happens:**
-- Framework calls `Plugin::on_stop()`
+- New requests are rejected
+- Framework calls `Plugin::on_stop()`, for up to `shutdown_timeout_ms`
 - Plugin releases resources
-- In-flight requests complete or are cancelled
-- Async runtime shuts down
+- `plugin_shutdown` waits up to `shutdown_timeout_ms` more for requests in progress on other
+  threads, including requests to other instances of the same library. They are not cancelled.
+- Async runtime shuts down, and its threads are joined
+- Log callbacks still running are waited for, up to 5 seconds
+
+`plugin_shutdown` therefore returns within about twice `shutdown_timeout_ms` plus 5 seconds,
+unless `on_stop` blocks without awaiting or a runtime thread never returns. A log callback must not wait for the thread that is closing
+the plugin, or the close never returns. See [`plugin_shutdown`](./FFI.md#plugin_shutdown).
 
 **Valid operations:**
 - None - new requests rejected
 
 **Transitions to:**
-- Stopped (if `on_stop()` succeeds within timeout)
-- Failed (if `on_stop()` fails or times out)
+- Stopped (if `on_stop()` succeeds, or does not finish within the timeout)
+- Failed (if `on_stop()` returns an error)
 
 ### 4: Stopped
 **Description**: Plugin has shut down cleanly.
@@ -141,7 +148,7 @@ The `on_start()` method is where you initialize resources:
 
 ```rust
 use async_trait::async_trait;
-use rustbridge_core::{Plugin, PluginContext, PluginResult};
+use rustbridge::{Plugin, PluginContext, PluginResult};
 use sqlx::PgPool;
 use std::sync::Arc;
 use parking_lot::RwLock;
@@ -326,11 +333,37 @@ PluginConfig config = PluginConfig.defaults()
 ```
 
 If `on_stop()` doesn't complete within the timeout:
-- Plugin transitions to Failed state
-- Resources may not be fully cleaned up
+- It is cancelled at its next `.await`, and the plugin transitions to Stopped; `plugin_shutdown`
+  still returns true. The timeout cannot interrupt code that blocks without awaiting.
+- Resources it had not released yet may not be cleaned up
 - Warning is logged
 
+If `on_stop()` returns an error, the plugin transitions to Failed and `plugin_shutdown` returns
+false.
+
 **Make sure your cleanup logic completes quickly.**
+
+### Closing a Plugin from Its Own Callbacks
+
+Log callbacks can run on the plugin's own worker threads. A plugin cannot be shut down from one
+of them: stopping its runtime waits for those threads, and the host would then unload the library
+under the thread that is still running the callback. `plugin_shutdown` refuses on such a thread
+and returns false, and the plugin keeps running. Every host package then leaves the library
+loaded, refuses further calls, and reports it: Java/Kotlin and C# log a warning, Go's `Close`
+returns an error, the Rust consumer's `shutdown` returns an error, and Python's `shutdown` returns
+`False`. The host's state query reports Stopped from then on, because calls are refused.
+
+Nothing was torn down, so closing the plugin again from a thread that is not the plugin's (Java/Kotlin
+`close`, C# `Dispose`, Go `Close`, Python `shutdown`, or the Rust consumer's `shutdown` or drop) stops
+it and unloads the library as usual. Python also tries again at interpreter exit. Until then, the
+plugin and its library stay in memory.
+
+Closing from a log callback that runs on the thread making a call (JSON handlers run on the
+calling thread) does shut the plugin down. Java/Kotlin, C# and Go then wait up to 5 seconds for
+calls in progress, which include the one making that callback, so they leave the library loaded
+and log a warning.
+
+To close a plugin in response to a log message, signal another thread to do it instead.
 
 ## Plugin Unloading and Reloading
 
@@ -362,7 +395,7 @@ rustbridge itself cleans up all framework-managed state during shutdown:
 
 - The plugin handle is removed from the global handle manager
 - FFI log callbacks are deregistered
-- Binary message handlers are cleared (thread-local)
+- Binary message handlers are cleared once the last plugin instance is gone (process-global, shared by all instances)
 - The tracing subscriber's reload handle persists (process-global, safe)
 
 ⚠️ **Known limitations:**
@@ -379,7 +412,7 @@ The `bundle_variant_tests.rs` integration test demonstrates unloading one varian
 ```rust
 // Load release variant, use it, shut down and drop
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "release", &config, None,
+    bundle_path, "release", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "release");
@@ -388,7 +421,7 @@ drop(plugin);
 
 // Load debug variant from the same bundle
 let plugin = NativePluginLoader::load_bundle_variant_with_config(
-    bundle_path, "debug", &config, None,
+    bundle_path, "debug", &config, None, SignatureCheck::Skip,
 )?;
 let response: IdentifyResponse = plugin.call_typed("identify", &IdentifyRequest {})?;
 assert_eq!(response.variant, "debug");
@@ -477,8 +510,8 @@ The framework uses these globals (you don't need to manage them):
 
 1. **HANDLE_MANAGER** - Stores active plugin handles (managed by framework)
 2. **CALLBACK_MANAGER** - Manages FFI log callbacks (managed by framework)
-3. **BINARY_HANDLERS** - Thread-local binary handlers (cleared on shutdown)
-4. **ReloadHandle** - Tracing subscriber reload handle (persists across reloads)
+3. **BINARY_HANDLERS** - Binary handlers shared by all plugin instances (cleared when the last instance is gone)
+4. **FILTER** - Tracing subscriber level filter (persists across reloads)
 
 ## Resource Cleanup
 

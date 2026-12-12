@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_bool, c_char_p, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p, POINTER
+import sys
+from ctypes import c_bool, c_char_p, c_int, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p, POINTER
 from pathlib import Path
 
 from rustbridge.core.plugin_exception import PluginException
@@ -33,7 +34,10 @@ class NativeLibrary:
         except OSError as e:
             raise PluginException(f"Failed to load library {library_path}: {e}") from e
 
-        self._setup_functions()
+        try:
+            self._setup_functions()
+        except AttributeError as e:
+            raise PluginException(f"Not a rustbridge plugin library: {e}") from e
 
     def _setup_functions(self) -> None:
         """Set up function signatures for type safety."""
@@ -129,7 +133,7 @@ class NativeLibrary:
             Handle to the initialized plugin.
         """
         if config_bytes:
-            config_array = (c_uint8 * len(config_bytes))(*config_bytes)
+            config_array = (c_uint8 * len(config_bytes)).from_buffer_copy(config_bytes)
             config_ptr = ctypes.cast(config_array, POINTER(c_uint8))
             config_len = len(config_bytes)
         else:
@@ -156,7 +160,7 @@ class NativeLibrary:
             FfiBuffer containing the response.
         """
         type_tag_bytes = type_tag.encode("utf-8")
-        request_array = (c_uint8 * len(request))(*request)
+        request_array = (c_uint8 * len(request)).from_buffer_copy(request)
         request_ptr = ctypes.cast(request_array, POINTER(c_uint8))
 
         return self._lib.plugin_call(
@@ -170,6 +174,25 @@ class NativeLibrary:
     def plugin_shutdown(self, handle: c_void_p) -> bool:
         """Shutdown a plugin instance."""
         return self._lib.plugin_shutdown(handle)
+
+    def unload(self) -> None:
+        """
+        Unload the library, so that its file can be deleted. Does nothing except on Windows.
+
+        Windows cannot delete a library that is loaded. Nothing in the library may run
+        afterwards, so call this only after the plugin has shut down.
+        """
+        if sys.platform != "win32":
+            return
+        # ctypes cannot unload a library itself. Use a kernel32 of our own, so that setting
+        # argtypes does not change ctypes.windll.kernel32 for the rest of the process
+        kernel32 = ctypes.WinDLL("kernel32")
+        # A 64-bit handle, which ctypes would otherwise pass as a 32-bit int
+        kernel32.FreeLibrary.argtypes = [c_void_p]
+        kernel32.FreeLibrary.restype = c_int
+        # If it fails, the library stays loaded and its file cannot be deleted. That is no
+        # reason to fail the call or close that unloads it
+        kernel32.FreeLibrary(self._lib._handle)
 
     def plugin_set_log_level(self, handle: c_void_p, level: int) -> None:
         """Set the log level for a plugin."""

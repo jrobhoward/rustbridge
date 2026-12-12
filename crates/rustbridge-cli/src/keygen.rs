@@ -2,12 +2,17 @@
 
 use anyhow::{Context, Result};
 use minisign::KeyPair;
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 /// Generate a new minisign key pair.
 ///
 /// Creates a secret key and public key pair for signing plugin bundles.
-/// The secret key is encrypted with a password provided by the user.
+/// The secret key is encrypted with the password in `RUSTBRIDGE_SIGNING_KEY_PASSWORD`,
+/// or else one the user types twice.
 ///
 /// # Arguments
 /// * `output` - Optional output path for the secret key. If None, uses ~/.rustbridge/signing.key
@@ -40,21 +45,11 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     println!("Generating new minisign key pair...");
     println!();
 
-    // Get password from user
-    println!("Enter password to encrypt secret key: ");
-    let password = rpassword::read_password().context("Failed to read password")?;
-
-    if password.is_empty() {
-        anyhow::bail!("Password cannot be empty");
-    }
-
-    println!("Confirm password: ");
-    let password_confirm =
-        rpassword::read_password().context("Failed to read password confirmation")?;
-
-    if password != password_confirm {
-        anyhow::bail!("Passwords do not match");
-    }
+    let password = match crate::password::from_environment() {
+        Some(password) if password.is_empty() => anyhow::bail!("Password cannot be empty"),
+        Some(password) => password,
+        None => ask_new_password()?,
+    };
 
     // Generate key pair
     let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password.clone()))
@@ -62,7 +57,7 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
 
     // Save secret key
     let secret_key_box = sk.to_box(None).context("Failed to encode secret key")?;
-    std::fs::write(&secret_key_path, secret_key_box.to_string())
+    write_secret_key(&secret_key_path, &secret_key_box.to_string())
         .context("Failed to write secret key")?;
 
     // Save public key
@@ -83,3 +78,36 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
 
     Ok(())
 }
+
+/// Ask for a new password twice on the terminal
+fn ask_new_password() -> Result<String> {
+    let password = crate::password::prompt("Enter password to encrypt secret key: ")?;
+    if password.is_empty() {
+        anyhow::bail!("Password cannot be empty");
+    }
+
+    let password_confirm = crate::password::prompt("Confirm password: ")?;
+    if password != password_confirm {
+        anyhow::bail!("Passwords do not match");
+    }
+    Ok(password)
+}
+
+/// Write a secret key to a file that only its owner can read
+fn write_secret_key(path: &Path, contents: &str) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path)?;
+
+    // The mode above has no effect on a file that already exists
+    #[cfg(unix)]
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+
+    file.write_all(contents.as_bytes())
+}
+
+#[cfg(all(test, unix))]
+#[path = "keygen/keygen_tests.rs"]
+mod keygen_tests;

@@ -355,3 +355,130 @@ func TestExtractLibraryToTemp___ValidBundle___ExtractsToTempDir(t *testing.T) {
 		t.Error("extracted content does not match original")
 	}
 }
+
+const (
+	signedBundleKey = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"
+	otherKey        = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0"
+)
+
+// signedBundle returns the path of a signed bundle shared by every loader's tests.
+func signedBundle(t *testing.T) string {
+	t.Helper()
+	path := "../crates/rustbridge-bundle/testdata/signed.rbp"
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skip("shared test data is only in the rustbridge repository")
+	}
+	return path
+}
+
+func TestExtractLibrary___NoTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader()
+
+	_, err := loader.ExtractLibrary(signedBundle(t), t.TempDir())
+
+	if err == nil || !strings.Contains(err.Error(), "WithTrustedPublicKey") {
+		t.Errorf("error = %v, want one that mentions WithTrustedPublicKey", err)
+	}
+}
+
+// The signed bundle also has a file and manifest fields that this version does not know.
+func TestExtractLibrary___TrustedKey___Succeeds(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+	_, err := loader.ExtractLibrary(signedBundle(t), t.TempDir())
+
+	if err != nil {
+		t.Errorf("ExtractLibrary error: %v", err)
+	}
+}
+
+func TestExtractLibrary___OtherTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherKey), WithEmbeddedKeyIntegrityOnly())
+
+	_, err := loader.ExtractLibrary(signedBundle(t), t.TempDir())
+
+	if err == nil {
+		t.Error("expected error for a bundle signed with another key")
+	}
+}
+
+func TestExtractLibrary___EmbeddedKeyIntegrityOnly___Succeeds(t *testing.T) {
+	loader := NewBundleLoader(WithEmbeddedKeyIntegrityOnly())
+
+	_, err := loader.ExtractLibrary(signedBundle(t), t.TempDir())
+
+	if err != nil {
+		t.Errorf("ExtractLibrary error: %v", err)
+	}
+}
+
+func TestGetManifest___OtherTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherKey))
+
+	_, err := loader.GetManifest(signedBundle(t))
+
+	if err == nil {
+		t.Error("expected error for a bundle signed with another key")
+	}
+}
+
+func TestGetManifest___TrustedKey___Succeeds(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+	_, err := loader.GetManifest(signedBundle(t))
+
+	if err != nil {
+		t.Errorf("GetManifest error: %v", err)
+	}
+}
+
+func TestListVariants___OtherTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherKey))
+
+	_, err := loader.ListVariants(signedBundle(t), "linux-x86_64")
+
+	if err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Errorf("error = %v, want a signature error", err)
+	}
+}
+
+func TestLoadBundle___EmptyTrustedKey___ReturnsError(t *testing.T) {
+	_, err := LoadBundle(signedBundle(t), "")
+
+	if err == nil || !strings.Contains(err.Error(), "WithTrustedPublicKey") {
+		t.Errorf("error = %v, want one that mentions WithTrustedPublicKey", err)
+	}
+}
+
+func TestBundleLoaderLoad___ValidBundle___RemovesTempDirOnClose(t *testing.T) {
+	libContent, err := os.ReadFile(findHelloPlugin(t))
+	if err != nil {
+		t.Fatalf("ReadFile error: %v", err)
+	}
+	bundlePath := createTestBundle(t, libContent, CurrentPlatform())
+	loader := NewBundleLoader(WithVerifySignatures(false))
+
+	plugin, err := loader.Load(bundlePath)
+
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	cleanupDir := plugin.cleanupDir
+	if cleanupDir == "" {
+		t.Fatal("bundle plugin has no temp dir to clean up")
+	}
+	if _, err := os.Stat(cleanupDir); err != nil {
+		t.Fatalf("temp dir missing before Close: %v", err)
+	}
+	if state := plugin.State(); state != StateActive {
+		t.Fatalf("State() = %s, want Active", state)
+	}
+
+	if err := plugin.Close(); err != nil {
+		t.Fatalf("Close error: %v", err)
+	}
+
+	if _, err := os.Stat(cleanupDir); !os.IsNotExist(err) {
+		t.Fatalf("temp dir %s still exists after Close (stat error: %v)", cleanupDir, err)
+	}
+}

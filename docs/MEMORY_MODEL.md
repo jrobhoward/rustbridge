@@ -283,10 +283,10 @@ sequenceDiagram
 
 **Code Example:**
 ```rust
-use rustbridge_consumer::{NativePluginLoader, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, ConsumerResult, SignatureCheck};
 
 fn call_plugin() -> ConsumerResult<String> {
-    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp")?;
+    let plugin = NativePluginLoader::load_bundle("my-plugin.rbp", SignatureCheck::Skip)?;
 
     let request = r#"{"message": "Hello"}"#;
 
@@ -327,7 +327,7 @@ sequenceDiagram
 - Go GC manages all Go heap allocations
 - `plugin_free_buffer` called via deferred cleanup in `Call()`
 - Plugin implements `io.Closer` for resource cleanup
-- Thread-safe: internal RWMutex protects concurrent goroutine access
+- Thread-safe: calls from several goroutines run at once without a lock; `Close` waits up to 5 seconds for calls in progress before it unloads the library
 
 ### Erlang (Port)
 
@@ -393,17 +393,20 @@ sequenceDiagram
 
     Rust->>Rust: Create response struct
     Rust->>Rust: Convert to Vec<u8>
-    Rust-->>FFI: FfiBuffer { data: ptr, len, capacity }
-    FFI-->>Host: FfiBuffer
+    Rust-->>FFI: RbResponse { error_code, len, capacity, data: ptr }
+    FFI-->>Host: RbResponse
 
-    Host->>Host: Cast data to response struct pointer
+    Host->>Host: Copy len bytes into its own response struct
     Host->>Host: Read struct fields
-    Host->>Host: Copy needed data
 
-    Host->>FFI: plugin_free_buffer(&buffer)
-    FFI->>Rust: Vec::from_raw_parts(data, len, capacity)
+    Host->>FFI: rb_response_free(&response)
+    FFI->>Rust: Rebuild the Vec<u8> from data and capacity
     Rust->>Rust: Drop Vec (frees memory)
 ```
+
+Every `RbResponse` payload, success or error, is allocated as a `Vec<u8>`. Its alignment is therefore only guaranteed to be 1, whatever struct it holds. Hosts must copy the bytes out before interpreting them and must not cast `data` to a struct pointer. All the provided host loaders copy.
+
+`len` and `capacity` are 32-bit. A response that does not fit is returned as an error (code 11) instead.
 
 ## Callback Memory
 
@@ -412,16 +415,15 @@ Log callbacks require special handling to prevent garbage collection.
 ### Java Callbacks
 
 ```java
-// Java side - prevent GC
-private final LogCallback callback;  // Store reference
+// Pass the callback to the loader. The plugin holds the upcall stub that native code calls in its
+// own arena, so the callback stays reachable until close() has unloaded the library (and for the
+// rest of the process if the plugin refuses to stop). The caller need not keep a reference.
+LogCallback callback = (level, target, message) ->
+        System.out.printf("[%s] %s: %s%n", level, target, message);
 
-// In plugin initialization
-this.callback = (level, target, message) -> {
-    logger.log(level, "[{}] {}", target, message);
-};
-
-// Pass to native code
-plugin.setLogCallback(callback);
+try (Plugin plugin = FfmPluginLoader.load(Path.of(libraryPath), config, callback)) {
+    plugin.call("echo", "{\"message\": \"hi\"}");
+}
 ```
 
 ### C# Callbacks
@@ -453,16 +455,17 @@ public void Dispose()
 class NativePlugin:
     def __init__(self, library_path: str):
         # Store callback reference to prevent GC
-        self._log_callback = CFUNCTYPE(None, c_uint8, c_char_p, c_char_p, c_size_t)(
+        # The message is a pointer and a length, not a null-terminated string
+        self._log_callback = CFUNCTYPE(None, c_uint8, c_char_p, c_void_p, c_size_t)(
             self._on_log
         )
 
         # Pass to native code
         self._lib.plugin_init(..., self._log_callback)
 
-    def _on_log(self, level: int, target: bytes, message: bytes, msg_len: int):
-        # Handle log message
-        pass
+    def _on_log(self, level: int, target: bytes, message: int, msg_len: int):
+        # Copy exactly msg_len bytes: nothing after them is part of the message
+        text = string_at(message, msg_len).decode("utf-8", errors="replace")
 ```
 
 ## Memory Safety Rules

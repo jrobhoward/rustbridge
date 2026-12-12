@@ -2,8 +2,8 @@ package com.example
 
 import io.github.jrobhoward.rustbridge.BundleLoader
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 // Define your request/response types to match your plugin's API
 data class EchoRequest(val message: String)
@@ -28,7 +28,7 @@ fun main(args: Array<String>) {
     // Extract library from bundle and load plugin
     BundleLoader.builder()
         .bundlePath(bundlePath)
-        .verifySignatures(false)  // Set to true in production with proper keys
+        .verifySignatures(false)  // Development only
         .build().use { bundle ->
             val libraryPath = bundle.extractLibrary()
             FfmPluginLoader.load(libraryPath.toString()).use { plugin ->

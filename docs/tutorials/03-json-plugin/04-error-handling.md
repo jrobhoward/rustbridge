@@ -288,11 +288,7 @@ mod tests {
         let response = plugin.handle_request(&ctx, "prettify", &request).await.unwrap();
         let result: PrettifyResponse = serde_json::from_slice(&response).unwrap();
 
-        let expected = r#"{
-  "outer": {
-    "inner": "value"
-  }
-}"#;
+        let expected = "{\n  \"outer\": {\n    \"inner\": \"value\"\n  }\n}";
         assert_eq!(result.result, expected);
     }
 

@@ -19,8 +19,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * - FFM JSON transport
  * - FFM Binary transport
  * <p>
- * Run with: ./gradlew :rustbridge-ffm:test --tests "*TransportBenchmarkTest*" -i
+ * Tagged {@code benchmark}, so {@code test} and {@code testJava25} skip it: timings on shared CI
+ * runners are too noisy to assert on. Run with: ./gradlew :rustbridge-ffm:benchmarkTest -i
  */
+@Tag("benchmark")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class TransportBenchmarkTest {

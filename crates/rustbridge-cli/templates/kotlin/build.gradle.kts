@@ -16,18 +16,18 @@ repositories {
 
 dependencies {
     // rustbridge dependencies
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
 
     // JSON serialization
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
 
     testImplementation(kotlin("test"))
 }
 
 kotlin {
-    // FFM requires Java 21+
-    jvmToolchain(21)
+    // Use the Java that runs Gradle. FFM requires Java 21+
+    jvmToolchain(maxOf(21, JavaVersion.current().majorVersion.toInt()))
 }
 
 // Check if running Java 21 (needs --enable-preview for FFM)
@@ -50,9 +50,11 @@ tasks.test {
 }
 
 tasks.withType<JavaExec> {
-    // --enable-native-access is always required for FFM
+    // --enable-preview on Java 21; --enable-native-access avoids a warning, and Java will require it
     if (needsPreview.get()) {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }

@@ -37,12 +37,16 @@ impl SigningKey {
         password: Option<String>,
         public_key_base64: impl Into<String>,
     ) -> BundleResult<Self> {
-        let secret_key = SecretKeyBox::from_string(secret_key_file)
-            .map_err(|e| BundleError::InvalidSigningKey(format!("invalid key file format: {e}")))?
-            .into_secret_key(password)
-            .map_err(|_| {
-                BundleError::InvalidSigningKey("invalid password or corrupted key file".into())
-            })?;
+        let key_box = SecretKeyBox::from_string(secret_key_file)
+            .map_err(|e| BundleError::InvalidSigningKey(format!("invalid key file format: {e}")))?;
+        // into_secret_key(None) would prompt for a password on the terminal
+        let secret_key = match password {
+            Some(password) => key_box.into_secret_key(Some(password)),
+            None => key_box.into_unencrypted_secret_key(),
+        }
+        .map_err(|_| {
+            BundleError::InvalidSigningKey("invalid password or corrupted key file".into())
+        })?;
         Ok(Self {
             public_key_base64: public_key_base64.into(),
             secret_key,
@@ -55,8 +59,18 @@ impl SigningKey {
         &self.public_key_base64
     }
 
-    pub(crate) fn secret_key(&self) -> &SecretKey {
-        &self.secret_key
+    /// Sign data. Returns the contents of a `.minisig` file.
+    pub(crate) fn sign(&self, data: &[u8]) -> BundleResult<String> {
+        let signature_box = minisign::sign(
+            None, // No public key needed for signing
+            &self.secret_key,
+            data,
+            None, // No trusted comment
+            None, // No untrusted comment
+        )
+        .map_err(|e| BundleError::Io(std::io::Error::other(format!("Failed to sign data: {e}"))))?;
+
+        Ok(signature_box.to_string())
     }
 
     #[cfg(test)]

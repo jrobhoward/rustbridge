@@ -87,7 +87,7 @@ fn FfiLoggingLayer___with_callback___logs_info_and_error() {
     let _guard = GLOBAL_MANAGER_LOCK.lock().unwrap();
 
     let manager = LogCallbackManager::global();
-    manager.set_callback(Some(test_log_callback));
+    let registration = manager.register_plugin(Some(test_log_callback));
     manager.set_level(LogLevel::Info);
 
     let layer = FfiLoggingLayer::new();
@@ -104,7 +104,7 @@ fn FfiLoggingLayer___with_callback___logs_info_and_error() {
     // Info and Error should have been logged, Debug filtered
     assert_eq!(after - before, 2);
 
-    manager.set_callback(None);
+    manager.unregister_plugin(registration);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn FfiLoggingLayer___with_callback___filters_below_level() {
     let _guard = GLOBAL_MANAGER_LOCK.lock().unwrap();
 
     let manager = LogCallbackManager::global();
-    manager.set_callback(Some(test_log_callback));
+    let registration = manager.register_plugin(Some(test_log_callback));
     manager.set_level(LogLevel::Warn);
 
     let layer = FfiLoggingLayer::new();
@@ -128,7 +128,7 @@ fn FfiLoggingLayer___with_callback___filters_below_level() {
 
     assert_eq!(after - before, 1);
 
-    manager.set_callback(None);
+    manager.unregister_plugin(registration);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn FfiLoggingLayer___with_structured_fields___includes_fields_in_message() {
     *CAPTURED_MESSAGE.lock().unwrap() = None;
 
     let manager = LogCallbackManager::global();
-    manager.set_callback(Some(capture_message_callback));
+    let registration = manager.register_plugin(Some(capture_message_callback));
     manager.set_level(LogLevel::Info);
 
     let layer = FfiLoggingLayer::new();
@@ -150,7 +150,7 @@ fn FfiLoggingLayer___with_structured_fields___includes_fields_in_message() {
     });
 
     let captured = CAPTURED_MESSAGE.lock().unwrap().clone();
-    manager.set_callback(None);
+    manager.unregister_plugin(registration);
 
     assert!(captured.is_some(), "Message should have been captured");
     let msg = captured.unwrap();
@@ -175,7 +175,7 @@ fn FfiLoggingLayer___with_multiple_fields___includes_all_fields() {
     *CAPTURED_MESSAGE.lock().unwrap() = None;
 
     let manager = LogCallbackManager::global();
-    manager.set_callback(Some(capture_message_callback));
+    let registration = manager.register_plugin(Some(capture_message_callback));
     manager.set_level(LogLevel::Debug);
 
     let layer = FfiLoggingLayer::new();
@@ -191,7 +191,7 @@ fn FfiLoggingLayer___with_multiple_fields___includes_all_fields() {
     });
 
     let captured = CAPTURED_MESSAGE.lock().unwrap().clone();
-    manager.set_callback(None);
+    manager.unregister_plugin(registration);
 
     assert!(captured.is_some(), "Message should have been captured");
     let msg = captured.unwrap();
@@ -226,7 +226,7 @@ fn FfiLoggingLayer___message_only___no_extra_fields() {
     *CAPTURED_MESSAGE.lock().unwrap() = None;
 
     let manager = LogCallbackManager::global();
-    manager.set_callback(Some(capture_message_callback));
+    let registration = manager.register_plugin(Some(capture_message_callback));
     manager.set_level(LogLevel::Info);
 
     let layer = FfiLoggingLayer::new();
@@ -237,7 +237,7 @@ fn FfiLoggingLayer___message_only___no_extra_fields() {
     });
 
     let captured = CAPTURED_MESSAGE.lock().unwrap().clone();
-    manager.set_callback(None);
+    manager.unregister_plugin(registration);
 
     assert!(captured.is_some(), "Message should have been captured");
     let msg = captured.unwrap();

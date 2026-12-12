@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import platform
 import sys
+from ctypes import string_at
 from pathlib import Path
 from typing import Callable
 
@@ -74,7 +75,12 @@ class NativePluginLoader:
         Args:
             library_path: Path to the shared library.
             config: Plugin configuration.
-            log_callback: Optional callback for log messages.
+            log_callback: Optional callback for log messages. It runs on the thread
+                making a call and on the plugin's own threads, sometimes on several at
+                once. An exception it raises is printed to standard error and ignored. It
+                must not wait for the thread that shuts the plugin down, and a shutdown
+                from one of the plugin's threads is refused. Plugins loaded from the same
+                library file share the most recently given callback.
 
         Returns:
             The loaded plugin.
@@ -82,31 +88,28 @@ class NativePluginLoader:
         Raises:
             PluginException: If loading fails.
         """
+        # Serialise first: plugin_init takes ownership of the plugin object, even on failure
+        config_bytes = config.to_json_bytes()
         library = NativeLibrary(library_path)
 
+        callback_ref = None
+        if log_callback:
+            callback_ref = NativePluginLoader._create_log_callback(log_callback)
+
         try:
-            # Create the plugin instance
             plugin_ptr = library.plugin_create()
             if not plugin_ptr:
                 raise PluginException("plugin_create returned null")
 
-            # Prepare config
-            config_bytes = config.to_json_bytes()
-
-            # Prepare log callback
-            callback_ref = None
-            if log_callback:
-                callback_ref = NativePluginLoader._create_log_callback(log_callback)
-
-            # Initialize the plugin
             handle = library.plugin_init(plugin_ptr, config_bytes, callback_ref)
             if not handle:
                 raise PluginException("plugin_init returned null handle")
-
-            return NativePlugin(library, handle, log_callback, callback_ref)
-
-        except Exception:
+        except BaseException:
+            # Nothing in the library runs any more, so Windows can delete its temporary copy
+            library.unload()
             raise
+
+        return NativePlugin(library, handle, log_callback, callback_ref)
 
     @staticmethod
     def load_by_name(library_name: str) -> NativePlugin:
@@ -171,7 +174,7 @@ class NativePluginLoader:
         """Get the platform-specific library filename."""
         system = platform.system()
 
-        if system == "Linux":
+        if system in ("Linux", "FreeBSD"):
             return f"lib{library_name}.so"
         elif system == "Darwin":
             return f"lib{library_name}.dylib"
@@ -185,15 +188,15 @@ class NativePluginLoader:
         """Create a ctypes-compatible log callback wrapper."""
 
         def wrapper(
-            level: int, target: bytes | None, message: bytes | None, message_len: int
+            level: int, target: bytes | None, message: int | None, message_len: int
         ) -> None:
             try:
                 log_level = LogLevel.from_code(level)
                 target_str = target.decode("utf-8") if target else ""
-                message_str = message[:message_len].decode("utf-8") if message else ""
+                message_str = string_at(message, message_len).decode("utf-8") if message else ""
                 callback(log_level, target_str, message_str)
-            except Exception as e:
-                # Don't let exceptions propagate back to native code
-                print(f"Error in log callback: {e}", file=sys.stderr)
+            except BaseException as e:
+                # Don't let exceptions, SystemExit included, propagate back to native code
+                print(f"Error in log callback: {e!r}", file=sys.stderr)
 
         return LogCallbackFnType(wrapper)

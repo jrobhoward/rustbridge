@@ -18,11 +18,9 @@ Example:
     from ctypes import Structure, c_uint8, c_uint32
 
     class MyRequest(Structure):
-        _pack_ = 1
         _fields_ = [("version", c_uint8), ("data", c_uint8 * 64)]
 
     class MyResponse(Structure):
-        _pack_ = 1
         _fields_ = [("result", c_uint32)]
 
     response = plugin.call_raw(1, MyRequest(...), MyResponse)
@@ -30,7 +28,7 @@ Example:
     # Bundle loading (with signature verification)
     from rustbridge import BundleLoader
 
-    loader = BundleLoader(verify_signatures=True)
+    loader = BundleLoader(trusted_public_key="RWS...")
     with loader.load("my-plugin-1.0.0.rbp") as plugin:
         response = plugin.call("echo", '{"message": "hello"}')
 """
@@ -47,7 +45,7 @@ from rustbridge.native.structures import FfiBuffer
 from rustbridge.native.native_plugin import NativePlugin
 from rustbridge.native.plugin_loader import NativePluginLoader
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = [
     # Core types

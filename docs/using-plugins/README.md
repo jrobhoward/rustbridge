@@ -9,9 +9,9 @@ This guide covers loading and using rustbridge plugins from your application. Ch
 | **Kotlin** | [KOTLIN.md](./KOTLIN.md) | Java 21+ | Idiomatic Kotlin with data classes |
 | **Java** | [JAVA_FFM.md](./JAVA_FFM.md) | Java 21+ | FFM-based loader |
 | **C#** | [CSHARP.md](./CSHARP.md) | .NET 8.0+ | P/Invoke-based loader |
-| **Python** | [PYTHON.md](./PYTHON.md) | Python 3.10+ | ctypes-based loader |
+| **Python** | [PYTHON.md](./PYTHON.md) | Python 3.11+ | ctypes-based loader |
 | **Rust** | [RUST.md](./RUST.md) | Rust 1.93.1+ | `rustbridge-consumer` crate |
-| **Go** | [GO.md](./GO.md) | Go 1.21+ | CGo + dlopen (Tier 2) |
+| **Go** | [GO.md](./GO.md) | Go 1.26+ | CGo + dlopen (Tier 2) |
 | **Erlang** | [ERLANG.md](./ERLANG.md) | Erlang/OTP 27+ | Port-based architecture (Tier 2) |
 
 > **Note**: Rust consumers use the `rustbridge-consumer` crate. Create a new project with `cargo new` and add `rustbridge-consumer` as a dependency. Unlike other languages, Rust consumers should be standalone projects to avoid Cargo workspace conflicts.
@@ -32,7 +32,7 @@ All languages follow the same pattern:
 ```kotlin
 val bundleLoader = BundleLoader.builder()
     .bundlePath("my-plugin-1.0.0.rbp")
-    .verifySignatures(false)  // Set true for production
+    .verifySignatures(false)  // Development only
     .build()
 
 val libraryPath = bundleLoader.extractLibrary()
@@ -75,9 +75,9 @@ plugin.close()
 ### Example (Rust)
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig};
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 
-let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp")?;
+let plugin = NativePluginLoader::load_bundle("my-plugin-1.0.0.rbp", SignatureCheck::Skip)?;  // Development only
 
 let response = plugin.call("echo", r#"{"message": "Hello"}"#)?;
 println!("{}", response);
@@ -123,7 +123,7 @@ A `.rbp` bundle is a ZIP file containing native libraries for multiple platforms
 
 ### Signature Verification
 
-Bundles can be signed for authenticity. Verification is **enabled by default** in production:
+Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher:
 
 ```kotlin
 // Development - skip verification
@@ -132,13 +132,14 @@ BundleLoader.builder()
     .verifySignatures(false)
     .build()
 
-// Production - verify (default)
+// Production - verify
 BundleLoader.builder()
     .bundlePath("plugin.rbp")
-    .verifySignatures(true)
-    .publicKey("RWS...")  // Optional: override manifest key
+    .trustedPublicKey("RWS...")
     .build()
 ```
+
+See [Verifying Signatures](../BUNDLE_FORMAT.md#verifying-signatures) for the other languages.
 
 ### Plugin Configuration
 
@@ -229,19 +230,15 @@ Instead of raw JSON strings, use typed wrappers for safety:
 
 ### Kotlin (Jackson)
 
+`rustbridge-kotlin` serializes requests and responses with Jackson:
+
 ```kotlin
+import io.github.jrobhoward.rustbridge.kotlin.call
+
 data class AddRequest(val a: Long, val b: Long)
 data class AddResponse(val result: Long)
 
-val mapper = jacksonObjectMapper()
-
-inline fun <reified T> Plugin.callTyped(tag: String, request: Any): T {
-    val json = mapper.writeValueAsString(request)
-    val response = call(tag, json)
-    return mapper.readValue(response)
-}
-
-val result = plugin.callTyped<AddResponse>("math.add", AddRequest(10, 20))
+val result: AddResponse = plugin.call("math.add", AddRequest(10, 20))
 println(result.result)  // 30
 ```
 
@@ -298,6 +295,12 @@ print(response.result)  # 30
 **Symptom**: "Manifest signature verification failed"
 **Cause**: Bundle was tampered with or signed with a different key
 **Fix**: Verify bundle source, or use `verifySignatures(false)` for development
+
+### No Trusted Public Key
+
+**Symptom**: "No trusted public key to verify the bundle's signatures with"
+**Cause**: Signature verification is on by default, and needs a key
+**Fix**: Pass the publisher's public key, or turn verification off for development
 
 ### Library Already Exists
 

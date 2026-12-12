@@ -14,7 +14,7 @@ In this chapter, you'll build an image thumbnail generator plugin that uses bina
 |                                                                              |
 |  +------------------------+       +-----------------------------------+      |
 |  | Image File (10 KB)     |       | ThumbnailRequestHeader (24 bytes) |      |
-|  | PNG/JPEG/WebP          |  -->  | + Raw Image Bytes (10 KB)         |      |
+|  | PNG/JPEG               |  -->  | + Raw Image Bytes (10 KB)         |      |
 |  +------------------------+       +-----------------------------------+      |
 |                                              |                               |
 |                                              | plugin.call_raw(100, data)   |
@@ -367,8 +367,9 @@ fn handle_thumbnail_create(_handle: &PluginHandle, request: &[u8]) -> PluginResu
         )));
     }
 
-    // Parse header (safe: validated size, repr(C) struct)
-    let header = unsafe { &*(request.as_ptr() as *const ThumbnailRequestHeader) };
+    // Parse header (safe: validated size, repr(C) struct). The bytes are not
+    // necessarily aligned for the struct, so copy it out instead of casting.
+    let header = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<ThumbnailRequestHeader>()) };
 
     // Validate version
     if header.version != ThumbnailRequestHeader::VERSION {
@@ -499,6 +500,8 @@ rustbridge_entry!(ThumbnailPlugin::new);
 pub use rustbridge::ffi_exports::*;
 ```
 
+The plugin builds the `image` crate without WebP support, so it answers a WebP request with a JPEG and says so in the response's format field. The consumers' format comparisons later in this chapter show the same size for both.
+
 ## Add Dependencies
 
 Update `Cargo.toml` to add the `image` crate:
@@ -509,11 +512,13 @@ name = "thumbnail-plugin"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]  # Standalone project (not part of a parent workspace)
+
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-rustbridge = { version = "2.0" }
+rustbridge = { version = "3.0" }
 serde = { version = "1.0", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
@@ -550,12 +555,14 @@ For testing, create a small test image. You can use any JPEG or PNG file, or cre
 
 ```bash
 # Option 1: Download a sample image
-curl -L -o consumers/test-image.jpg \
-  "https://picsum.photos/800/600.jpg"
+curl -L -o consumers/test-image.jpg "https://picsum.photos/800/600.jpg"
 
 # Option 2: Create a test image with ImageMagick (if installed)
-convert -size 800x600 gradient:blue-red consumers/test-image.jpg
+magick -size 800x600 gradient:blue-red consumers/test-image.jpg    # ImageMagick 7
+# convert -size 800x600 gradient:blue-red consumers/test-image.jpg  # ImageMagick 6, as in Ubuntu 24.04
 ```
+
+> **Windows**: In PowerShell, type `curl.exe`, because `curl` runs PowerShell's own `Invoke-WebRequest`, which takes different options. Use `magick`, not ImageMagick 6's `convert`: on Windows, `convert` runs the system tool that converts a disk to NTFS.
 
 Copy to all consumer directories:
 
@@ -599,8 +606,8 @@ Before starting this chapter:
 - **Language-specific setup**:
   - Java FFM: JDK 21+ (22+ recommended)
   - Kotlin: JDK 21+ (22+ recommended)
-  - C#: .NET 8.0+
-  - Python: Python 3.10+
+  - C#: .NET 10 SDK
+  - Python: Python 3.11+
 
 ## Key Concepts
 
@@ -638,7 +645,7 @@ Binary transport requires careful memory handling:
 
 1. **Validate sizes**: Always check buffer sizes before casting to structs
 2. **Check versions**: Reject unknown versions early
-3. **Rust allocates, host frees**: The plugin allocates response memory; the host must free it
+3. **Rust allocates, host frees**: The plugin allocates response memory; the host must free it (the host packages do this for you)
 4. **Copy immediately**: Copy response data to managed memory before freeing
 
 ## What You'll Learn

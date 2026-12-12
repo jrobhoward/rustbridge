@@ -28,7 +28,9 @@ pub enum Command {
         #[serde(default)]
         verify_signatures: Option<bool>,
         #[serde(default)]
-        public_key: Option<String>,
+        trusted_public_key: Option<String>,
+        #[serde(default)]
+        embedded_key_integrity_only: bool,
     },
 
     /// Make a JSON transport call.
@@ -78,6 +80,14 @@ impl Command {
             | Command::Shutdown { id } => *id,
         }
     }
+}
+
+/// Read the `id` field from a frame that did not parse as a [`Command`].
+///
+/// Returns `None` if the frame is not a JSON object with an unsigned integer `id`.
+pub fn frame_id(frame: &[u8]) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_slice(frame).ok()?;
+    value.get("id")?.as_u64()
 }
 
 /// Response sent from the port driver back to Erlang.
@@ -285,5 +295,25 @@ mod tests {
         assert!(json.contains(r#""level":2"#));
         assert!(json.contains(r#""target":"hello_plugin""#));
         assert!(json.contains(r#""message":"starting up""#));
+    }
+
+    #[test]
+    fn frame_id___unparseable_command___returns_its_id() {
+        let frame = br#"{"type": "call_raw", "id": 12, "message_id": 4294967296, "data": ""}"#;
+
+        let parsed = serde_json::from_slice::<Command>(frame);
+
+        assert!(parsed.is_err());
+        assert_eq!(frame_id(frame), Some(12));
+    }
+
+    #[test]
+    fn frame_id___not_json___returns_none() {
+        assert_eq!(frame_id(b"not json"), None);
+    }
+
+    #[test]
+    fn frame_id___id_not_an_unsigned_integer___returns_none() {
+        assert_eq!(frame_id(br#"{"type": "call", "id": -1}"#), None);
     }
 }

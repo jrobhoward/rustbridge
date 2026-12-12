@@ -38,7 +38,7 @@ fn main() -> ConsumerResult<()> {
 ### Loading from a Bundle
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, PluginConfig, ConsumerResult};
+use rustbridge_consumer::{NativePluginLoader, PluginConfig, ConsumerResult, SignatureCheck};
 
 fn main() -> ConsumerResult<()> {
     let config = PluginConfig::default();
@@ -48,6 +48,7 @@ fn main() -> ConsumerResult<()> {
         "my-plugin-1.0.0.rbp",
         &config,
         None,  // No log callback
+        SignatureCheck::TrustedKey("RWS..."),  // The publisher's public key
     )?;
 
     // Make typed calls with automatic serialization
@@ -60,12 +61,13 @@ fn main() -> ConsumerResult<()> {
 ### With Logging
 
 ```rust
-use rustbridge_consumer::{NativePluginLoader, LogCallbackFn};
-use rustbridge_core::LogLevel;
+use std::sync::Arc;
+
+use rustbridge_consumer::{ConsumerResult, LogCallbackFn, NativePluginLoader, PluginConfig};
 
 fn main() -> ConsumerResult<()> {
-    // Create a log callback
-    let log_callback: LogCallbackFn = Box::new(|level, target, message| {
+    // Create a log callback. It can run on the plugin's threads as well as the calling one
+    let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
         println!("[{level}] {target}: {message}");
     });
 
@@ -85,10 +87,13 @@ fn main() -> ConsumerResult<()> {
 For performance-critical paths, use binary transport:
 
 ```rust
-use rustbridge_consumer::NativePluginLoader;
+use rustbridge_consumer::{ConsumerResult, NativePluginLoader};
 
 fn main() -> ConsumerResult<()> {
     let plugin = NativePluginLoader::load("target/release/libmy_plugin.so")?;
+
+    // The bytes of the request struct the plugin's handler expects
+    let request_bytes: Vec<u8> = vec![0; 76];
 
     // Check if binary transport is available
     if plugin.has_binary_transport() {
@@ -122,7 +127,7 @@ Installed -> Starting -> Active -> Stopping -> Stopped
 All operations return `ConsumerResult<T>` which wraps `ConsumerError`:
 
 ```rust
-use rustbridge_consumer::{ConsumerError, ConsumerResult};
+use rustbridge_consumer::{ConsumerError, ConsumerResult, NativePluginLoader};
 
 fn handle_plugin() -> ConsumerResult<()> {
     let plugin = NativePluginLoader::load("path/to/plugin.so")?;

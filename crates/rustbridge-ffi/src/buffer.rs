@@ -14,6 +14,7 @@ use std::ptr;
 /// The buffer owns its memory. When `plugin_free_buffer` is called, the
 /// memory is deallocated. The host must not use the buffer after freeing it.
 #[repr(C)]
+#[derive(Debug)]
 pub struct FfiBuffer {
     /// Pointer to the data
     pub data: *mut u8,
@@ -88,6 +89,7 @@ impl FfiBuffer {
     ///
     /// The buffer must contain valid data and not have been freed.
     pub unsafe fn as_slice(&self) -> &[u8] {
+        // SAFETY: the caller guarantees that the buffer is valid
         unsafe {
             if self.data.is_null() {
                 &[]
@@ -104,6 +106,7 @@ impl FfiBuffer {
     /// This must only be called once per buffer. After calling, the buffer
     /// is invalid and must not be used.
     pub unsafe fn free(&mut self) {
+        // SAFETY: a non-null buffer with a capacity was made from a Vec, and is freed only once
         unsafe {
             if !self.data.is_null() && self.capacity > 0 {
                 // Reconstruct the Vec and let it drop
@@ -123,7 +126,7 @@ impl Default for FfiBuffer {
 }
 
 // FfiBuffer is not Clone because it owns memory
-// FfiBuffer is Send because it owns its data
+// SAFETY: FfiBuffer owns its data
 unsafe impl Send for FfiBuffer {}
 
 #[cfg(test)]

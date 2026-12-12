@@ -297,7 +297,7 @@ Integration tests follow the **same naming conventions** as unit tests:
 #![allow(non_snake_case)]
 
 use rustbridge_core::prelude::*;
-use rustbridge_ffi::prelude::*;
+use rustbridge_ffi::PluginHandle;
 
 #[tokio::test]
 async fn Plugin___full_lifecycle___start_call_stop_succeeds() {
@@ -564,25 +564,55 @@ fn lock___concurrent_access___no_deadlock() {
 
 **Rationale**: Tests that hang indefinitely can block CI pipelines and developer workflows. Timeouts provide fail-fast behavior and clear error messages about which tests are problematic.
 
+## Checks Before a Release
+
+CI runs Miri and loom. These take longer and are run by hand before a release, on
+Linux x86_64 and on an ARM machine where possible (weak memory ordering finds more). The
+[verification table in CALL_SCALING.md](./CALL_SCALING.md) says what each one checks and what it
+has found.
+
+```bash
+# loom: every interleaving and memory ordering of small cases (also in CI)
+RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release loom
+
+# Miri: undefined behaviour in the buffer, registry and limiter code (also in CI)
+cargo +nightly miri test -p rustbridge-ffi --lib -- \
+  buffer binary_types registry::registry_tests limiter::limiter_tests
+
+# TLA+: the handle registry's reclamation protocol and the caller's wake protocol, with more
+# threads than loom can check, and the log callback shared by a library's instances.
+# Run each .cfg next to its model (TLC works as well as kripke)
+cd docs/models && kripke -workers auto -config HandleRegistry.cfg HandleRegistry.tla
+kripke -workers auto -config LogCallback.cfg LogCallback.tla
+
+# Soak: the whole call path on real threads while plugin instances come and go
+RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture
+
+# ThreadSanitizer: the soak and the shutdown tests
+RB_SOAK_SECS=60 RUSTFLAGS="-Zsanitizer=thread" cargo +nightly test -Zbuild-std \
+  --target x86_64-unknown-linux-gnu -p rustbridge-ffi --release \
+  --test soak_tests --test shutdown_drop_tests --test init_cleanup_tests \
+  --test binary_handler_lifetime_tests --test export_panic_tests -- --nocapture
+```
+
+The soak test's variants (`RB_SOAK_CALLERS`, `RB_SOAK_LOG`, `RB_SOAK_NESTED`) are described at the
+top of `crates/rustbridge-ffi/tests/soak_tests.rs`.
+
 ## CI Testing
 
-Tests run in CI with the following matrix:
-- **OS**: Linux x64, macOS ARM64, Windows x64
-- **Rust**: stable, beta, nightly
-- **Features**: default, all-features
+`.github/workflows/ci.yml` runs on pushes and pull requests to `main` and `develop`, weekly on Monday, and by hand:
 
-Example GitHub Actions workflow:
-```yaml
-test:
-  strategy:
-    matrix:
-      os: [ubuntu-latest, macos-latest, windows-latest]
-      rust: [stable, beta]
-  runs-on: ${{ matrix.os }}
-  steps:
-    - uses: actions/checkout@v4
-    - uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: ${{ matrix.rust }}
-    - run: cargo test --all
-```
+| Job | What it runs |
+|-----|--------------|
+| Validate (Linux) | `./scripts/pre-commit.sh`: format, clippy, and every language's tests (Java 21, 22 and 25, .NET 8 and 10, Python 3.12, Go 1.26, OTP 27) |
+| Test (matrix) | Rust tests, consumer integration tests and clippy on Linux x86_64 and ARM64, macOS ARM64, Windows x86_64 and ARM64 |
+| Python | Python 3.11 to 3.15, and free-threaded 3.15t, on Linux |
+| Erlang | OTP 28 and 29 |
+| Go | Go 1.26 and 1.27, with the race detector |
+| Hosts (Windows) | Java, C# and Python suites on Windows |
+| C# call guard (ARM) | `CallGuardTests` on Linux ARM64 |
+| Security | `cargo deny check`, and advisories for the Erlang port driver |
+| MSRV | `cargo check` with Rust 1.93.1 |
+| Docs | `cargo doc` with warnings denied |
+| Miri, loom | as in [Checks Before a Release](#checks-before-a-release) |
+| Semver | `cargo semver-checks` against the last release |

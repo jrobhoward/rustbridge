@@ -120,6 +120,20 @@ class HelloPluginIntegrationTest {
 
         assertEquals(6, exception.getErrorCode(),
                 "Expected UnknownMessageType(6), got: " + exception.getErrorCode());
+        assertEquals("unknown message type: invalid.type.tag", exception.getMessage());
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("Handler panic fails the call and marks the plugin Failed")
+    void call___handler_panics___throws_and_plugin_is_failed() {
+        PluginException exception = assertThrows(PluginException.class,
+                () -> plugin.call("test.panic", "{}"));
+
+        assertEquals(11, exception.getErrorCode(),
+                "Expected InternalError(11), got: " + exception.getErrorCode());
+        assertEquals(LifecycleState.FAILED, plugin.getState());
+        assertThrows(PluginException.class, () -> plugin.call("echo", "{\"message\": \"after\"}"));
     }
 
     @Test
@@ -283,22 +297,11 @@ class HelloPluginIntegrationTest {
 
         plugin = FfmPluginLoader.load(PLUGIN_PATH, PluginConfig.defaults(), callback);
 
-        // Give time for async initialization
         Thread.sleep(500);
 
-        // Note: Due to test ordering, the global tracing subscriber may already be initialized
-        // from previous tests without a callback. The callback infrastructure is tested
-        // separately in LogCallbackDebugTest. This test verifies that loading with a callback
-        // doesn't cause crashes and the plugin remains functional.
-
-        // Verify plugin is functional
         String response = plugin.call("echo", "{\"message\": \"test\"}");
         assertNotNull(response);
         assertTrue(response.contains("test"));
-
-        // If logs were received (which works when run in isolation), verify they're valid
-        if (logCount.get() > 0) {
-            System.out.println("Received " + logCount.get() + " log messages");
-        }
+        assertTrue(logCount.get() > 0, "the log callback received no messages");
     }
 }

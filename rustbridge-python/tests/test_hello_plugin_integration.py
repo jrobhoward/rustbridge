@@ -47,8 +47,11 @@ class TestHelloPluginIntegration:
         self, skip_if_no_plugin: None, hello_plugin_path: Path
     ) -> None:
         with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
-            with pytest.raises(PluginException, match="unknown message type"):
+            with pytest.raises(PluginException) as error:
                 plugin.call("nonexistent_type", "{}")
+
+            assert error.value.error_code == 6
+            assert error.value.message == "unknown message type: nonexistent_type"
 
     def test_call___multiple_calls___all_succeed(
         self, skip_if_no_plugin: None, hello_plugin_path: Path
@@ -129,11 +132,20 @@ class TestHelloPluginIntegration:
         with NativePluginLoader.load_with_config(
             str(hello_plugin_path), config, log_callback=on_log
         ) as plugin:
-            # Make a call to generate some log output
             plugin.call("echo", '{"message": "test"}')
 
-        # Log callback should have been invoked at least once
-        # (depending on the plugin's logging configuration)
-        # Note: This test may not capture logs if the plugin doesn't log at TRACE level
-        # The test verifies that the callback mechanism works without errors
-        assert isinstance(log_messages, list)
+        messages = [message for _, _, message in log_messages]
+        assert "HelloPlugin started successfully" in messages
+        assert any("Handling echo request" in message for message in messages)
+
+    def test_call___handler_panics___raises_and_plugin_failed(
+        self, skip_if_no_plugin: None, hello_plugin_path: Path
+    ) -> None:
+        with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
+            with pytest.raises(PluginException) as raised:
+                plugin.call("test.panic", "{}")
+
+            assert raised.value.error_code == 11
+            assert plugin.state == LifecycleState.FAILED
+            with pytest.raises(PluginException):
+                plugin.call("echo", '{"message": "after"}')

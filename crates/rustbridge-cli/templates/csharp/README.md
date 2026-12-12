@@ -4,7 +4,7 @@ A minimal .NET project template for consuming rustbridge plugins.
 
 ## Prerequisites
 
-- **.NET 8.0+** - SDK and runtime
+- **.NET 10 SDK**, or change `TargetFramework` in the project file to `net8.0`
 - **A rustbridge plugin** - Your `.rbp` bundle file
 
 ## Quick Start

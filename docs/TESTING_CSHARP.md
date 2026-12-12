@@ -32,21 +32,32 @@ rustbridge-csharp/
 ├── RustBridge.Core/                # Core abstractions
 │   ├── IPlugin.cs
 │   ├── PluginConfig.cs
-│   ├── PluginException.cs
 │   ├── LifecycleState.cs
-│   ├── LogLevel.cs
 │   ├── BundleLoader.cs
-│   └── MinisignVerifier.cs
+│   ├── MinisignVerifier.cs
+│   └── ...
 ├── RustBridge.Native/              # P/Invoke bindings
 │   ├── NativeBindings.cs
 │   ├── NativePlugin.cs
-│   └── NativePluginLoader.cs
+│   ├── NativePluginLoader.cs
+│   ├── CallGuard.cs
+│   └── ...
+├── RustBridge.Benchmarks/          # BenchmarkDotNet benchmarks (not run by dotnet test)
 └── RustBridge.Tests/               # All tests
     ├── LifecycleStateTests.cs
     ├── PluginConfigTests.cs
+    ├── CallGuardTests.cs
     ├── HelloPluginIntegrationTest.cs
-    └── BinaryTransportTest.cs
+    ├── NativePluginLifecycleTests.cs
+    ├── xunit.runner.json           # Runs tests one at a time
+    └── ...
 ```
+
+The test project targets `net8.0` and `net10.0`, so `dotnet test` runs every test on both
+runtimes. Building it needs the .NET 10 SDK; running it also needs the .NET 8 runtime.
+
+Tests run one at a time (`xunit.runner.json` turns off parallel runs): the plugins loaded from one
+library share a log callback, and several tests count calls or time them.
 
 ### Test Class Naming
 
@@ -183,7 +194,8 @@ public class HelloPluginIntegrationTest : IDisposable
 }
 ```
 
-For shared context across multiple test classes, use `IClassFixture<T>`:
+For a plugin shared by every test in a class, xUnit's `IClassFixture<T>` also works; none of the
+current tests uses one, because each test loading its own plugin keeps the tests independent:
 
 ```csharp
 public class PluginFixture : IDisposable
@@ -318,24 +330,22 @@ public async Task Call___ConcurrentCalls___AllSucceed()
 
 ## Test Categories
 
-Use `[Trait]` to categorize tests:
+Classes that load a plugin have a `[Trait("Category", ...)]`: `Integration` for most,
+`BinaryTransport` and `EdgeCase` for those two areas. Tests that need no plugin have no trait.
 
 ```csharp
 [Trait("Category", "Integration")]
 public class HelloPluginIntegrationTest { ... }
-
-[Trait("Category", "Unit")]
-public class LifecycleStateTests { ... }
 ```
 
 Run specific categories:
 
 ```bash
-# Run only integration tests
+# Run only the tests that load a plugin, in the Integration category
 dotnet test --filter "Category=Integration"
 
-# Run only unit tests
-dotnet test --filter "Category=Unit"
+# Run only the tests without a category (no plugin needed)
+dotnet test --filter "Category!=Integration&Category!=BinaryTransport&Category!=EdgeCase"
 ```
 
 ## Resource Management Tests
@@ -376,6 +386,9 @@ dotnet test --filter "FullyQualifiedName~FromCode___ValidCode___ReturnsCorrectSt
 # Run by category
 dotnet test --filter "Category=Integration"
 
+# Run on one runtime only
+dotnet test --framework net8.0
+
 # Run with coverage (requires coverlet)
 dotnet test --collect:"XPlat Code Coverage"
 ```
@@ -388,25 +401,15 @@ Measure test coverage using coverlet (included in test project):
 dotnet test --collect:"XPlat Code Coverage"
 ```
 
-Coverage goals:
-- Core logic: >85%
-- FFI boundary: >80%
-- Error handling: >80%
-- Overall: >70%
+No coverage threshold is enforced.
 
 ## Dependencies
 
-The test project includes:
-
-```xml
-<ItemGroup>
-  <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
-  <PackageReference Include="xunit" Version="2.6.2" />
-  <PackageReference Include="xunit.runner.visualstudio" Version="2.5.4" />
-  <PackageReference Include="Xunit.SkippableFact" Version="1.4.13" />
-  <PackageReference Include="coverlet.collector" Version="6.0.0" />
-</ItemGroup>
-```
+The test project uses `Microsoft.NET.Test.Sdk`, `xunit` (v2), `xunit.runner.visualstudio`,
+`Xunit.SkippableFact` and `coverlet.collector`; the versions are in
+`RustBridge.Tests/RustBridge.Tests.csproj`. It also copies the shared signature vectors from
+`crates/rustbridge-bundle/testdata/`, which `MinisignVerifierTests` runs, as every host's verifier
+does.
 
 ## Integration Test Setup
 
@@ -421,9 +424,9 @@ cd rustbridge-csharp
 dotnet test
 ```
 
-The integration tests automatically search for the plugin in:
-- `../target/release/`
-- `../target/debug/`
+The integration tests look for the plugin in `target/release`, then `target/debug`, under the
+current directory, the test assembly's directory (`bin/Debug/net8.0/`) and the directories four
+and five levels above it, which reach the repository root.
 
 If the plugin isn't found, tests are skipped with a helpful message.
 

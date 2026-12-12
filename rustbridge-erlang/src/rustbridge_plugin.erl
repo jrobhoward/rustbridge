@@ -3,12 +3,14 @@
 
 -include("rustbridge.hrl").
 
+%% Same code the port driver uses for a protocol error.
+-define(PROTOCOL_ERROR, 200).
+
 %% Public API
 -export([
     start_link/2,
     start_link/3,
     start_link/4,
-    start_link_bundle/2,
     start_link_bundle/3,
     start_link_bundle/4,
     call/3,
@@ -27,7 +29,6 @@
 
 -record(state, {
     port :: port() | undefined,
-    next_id = 1 :: pos_integer(),
     pending = #{} :: #{pos_integer() => {pid(), reference()}},
     log_handler :: fun((#log_entry{}) -> ok) | undefined
 }).
@@ -55,47 +56,61 @@ start_link(Name, Path, Config, Opts) ->
     gen_server:start_link({local, Name}, ?MODULE, {path, Path, Config, Opts}, []).
 
 %% @doc Start a plugin from a .rbp bundle.
--spec start_link_bundle(string() | binary(), #plugin_config{} | map()) ->
+%%
+%% Options:
+%% - trusted_public_key: the minisign public key that the bundle's signatures must match.
+%%   Required unless verify_signatures is false. Get it from the plugin's author, not from
+%%   the bundle.
+%% - verify_signatures: set to false to load a bundle without verifying it (default: true).
+%% - embedded_key_integrity_only: set to true to verify against the key inside the bundle when
+%%   there is no trusted_public_key. This detects corruption, but not tampering.
+%% - log_handler: a function that receives log entries.
+-spec start_link_bundle(string() | binary(), #plugin_config{} | map(), map()) ->
     {ok, pid()} | {error, term()}.
-start_link_bundle(BundlePath, Config) ->
-    gen_server:start_link(?MODULE, {bundle, BundlePath, Config, #{}}, []).
+start_link_bundle(BundlePath, Config, Opts) when not is_atom(BundlePath) ->
+    gen_server:start_link(?MODULE, {bundle, BundlePath, Config, Opts}, []).
 
-%% @doc Start a named plugin from a .rbp bundle.
--spec start_link_bundle(atom(), string() | binary(), #plugin_config{} | map()) ->
-    {ok, pid()} | {error, term()}.
-start_link_bundle(Name, BundlePath, Config) ->
-    gen_server:start_link({local, Name}, ?MODULE, {bundle, BundlePath, Config, #{}}, []).
-
-%% @doc Start a named plugin from a .rbp bundle with options.
+%% @doc Start a named plugin from a .rbp bundle. Takes the same options as start_link_bundle/3.
 -spec start_link_bundle(atom(), string() | binary(), #plugin_config{} | map(), map()) ->
     {ok, pid()} | {error, term()}.
 start_link_bundle(Name, BundlePath, Config, Opts) ->
     gen_server:start_link({local, Name}, ?MODULE, {bundle, BundlePath, Config, Opts}, []).
 
 %% @doc Make a JSON transport call to the plugin (5 second timeout).
--spec call(plugin_ref(), type_tag(), binary()) -> call_result().
+-spec call(plugin_ref(), type_tag(), iodata()) -> call_result().
 call(PluginRef, TypeTag, Request) ->
     call(PluginRef, TypeTag, Request, 5000).
 
 %% @doc Make a JSON transport call with explicit timeout.
--spec call(plugin_ref(), type_tag(), binary(), timeout()) -> call_result().
+-spec call(plugin_ref(), type_tag(), iodata(), timeout()) -> call_result().
 call(PluginRef, TypeTag, Request, Timeout) ->
-    gen_server:call(PluginRef, {call, TypeTag, Request}, Timeout).
+    request(PluginRef, Timeout, fun(Id) ->
+        rustbridge_protocol:encode_call(Id, TypeTag, Request)
+    end).
 
 %% @doc Make a binary transport call (5 second timeout).
--spec call_raw(plugin_ref(), non_neg_integer(), binary()) -> raw_result().
+-spec call_raw(plugin_ref(), non_neg_integer(), iodata()) -> raw_result().
 call_raw(PluginRef, MessageId, Data) ->
     call_raw(PluginRef, MessageId, Data, 5000).
 
 %% @doc Make a binary transport call with explicit timeout.
--spec call_raw(plugin_ref(), non_neg_integer(), binary(), timeout()) -> raw_result().
+-spec call_raw(plugin_ref(), non_neg_integer(), iodata(), timeout()) -> raw_result().
 call_raw(PluginRef, MessageId, Data, Timeout) ->
-    gen_server:call(PluginRef, {call_raw, MessageId, Data}, Timeout).
+    case
+        request(PluginRef, Timeout, fun(Id) ->
+            rustbridge_protocol:encode_call_raw(Id, MessageId, Data)
+        end)
+    of
+        {ok, ResponseB64} when is_binary(ResponseB64) ->
+            {ok, base64:decode(ResponseB64)};
+        {error, _} = Err ->
+            Err
+    end.
 
 %% @doc Get the plugin lifecycle state.
 -spec get_state(plugin_ref()) -> {ok, lifecycle_state()} | {error, term()}.
 get_state(PluginRef) ->
-    case gen_server:call(PluginRef, get_state) of
+    case request(PluginRef, 5000, fun rustbridge_protocol:encode_get_state/1) of
         {ok, StateBin} when is_binary(StateBin) ->
             {ok, binary_to_atom(StateBin, utf8)};
         {error, _} = Err ->
@@ -105,12 +120,15 @@ get_state(PluginRef) ->
 %% @doc Get the number of requests rejected due to concurrency limits.
 -spec get_rejected_count(plugin_ref()) -> {ok, non_neg_integer()} | {error, term()}.
 get_rejected_count(PluginRef) ->
-    gen_server:call(PluginRef, get_rejected_count).
+    request(PluginRef, 5000, fun rustbridge_protocol:encode_get_rejected_count/1).
 
 %% @doc Set the plugin log level.
 -spec set_log_level(plugin_ref(), rustbridge_log:level()) -> ok | {error, term()}.
 set_log_level(PluginRef, Level) ->
-    case gen_server:call(PluginRef, {set_log_level, Level}) of
+    EncodeFun = fun(Id) ->
+        rustbridge_protocol:encode_set_log_level(Id, rustbridge_log:to_code(Level))
+    end,
+    case request(PluginRef, 5000, EncodeFun) of
         {ok, _} -> ok;
         {error, _} = Err -> Err
     end.
@@ -118,7 +136,7 @@ set_log_level(PluginRef, Level) ->
 %% @doc Shutdown the plugin gracefully.
 -spec shutdown(plugin_ref()) -> ok | {error, term()}.
 shutdown(PluginRef) ->
-    case gen_server:call(PluginRef, shutdown) of
+    case request(PluginRef, 5000, fun rustbridge_protocol:encode_shutdown/1) of
         {ok, _} -> ok;
         {error, _} = Err -> Err
     end.
@@ -149,7 +167,9 @@ init({path, Path, Config, Opts}) ->
 init({bundle, BundlePath, Config, Opts}) ->
     LogHandler = maps:get(log_handler, Opts, undefined),
     ConfigMap = to_config_map(Config),
-    BundleOpts = maps:with([verify_signatures, public_key], Opts),
+    BundleOpts = maps:with(
+        [verify_signatures, trusted_public_key, embedded_key_integrity_only], Opts
+    ),
     Port = open_driver_port(),
     State = #state{port = Port, log_handler = LogHandler},
     case
@@ -164,43 +184,9 @@ init({bundle, BundlePath, Config, Opts}) ->
             {stop, Reason}
     end.
 
-handle_call({call, TypeTag, Request}, From, State) ->
-    {Id, State1} = next_id(State),
-    Frame = rustbridge_protocol:encode_call(Id, TypeTag, Request),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
-handle_call({call_raw, MessageId, Data}, From, State) ->
-    {Id, State1} = next_id(State),
-    Frame = rustbridge_protocol:encode_call_raw(Id, MessageId, Data),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
-handle_call(get_state, From, State) ->
-    {Id, State1} = next_id(State),
-    Frame = rustbridge_protocol:encode_get_state(Id),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
-handle_call(get_rejected_count, From, State) ->
-    {Id, State1} = next_id(State),
-    Frame = rustbridge_protocol:encode_get_rejected_count(Id),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
-handle_call({set_log_level, Level}, From, State) ->
-    {Id, State1} = next_id(State),
-    LevelCode = rustbridge_log:to_code(Level),
-    Frame = rustbridge_protocol:encode_set_log_level(Id, LevelCode),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
-handle_call(shutdown, From, State) ->
-    {Id, State1} = next_id(State),
-    Frame = rustbridge_protocol:encode_shutdown(Id),
-    send_to_port(State1#state.port, Frame),
-    State2 = add_pending(State1, Id, From),
-    {noreply, State2};
+handle_call({request, Id, Frame}, From, State) ->
+    send_to_port(State#state.port, Frame),
+    {noreply, add_pending(State, Id, From)};
 handle_call(_Request, _From, State) ->
     {reply, {error, unknown_request}, State}.
 
@@ -228,16 +214,20 @@ handle_info(_Info, State) ->
 
 terminate(_Reason, #state{port = undefined}) ->
     ok;
-terminate(_Reason, #state{port = Port, next_id = NextId}) ->
+terminate(_Reason, #state{port = Port}) ->
     %% Best-effort: send shutdown command before closing port
     try
-        ShutdownCmd = rustbridge_protocol:encode_shutdown(NextId),
+        ShutdownCmd = rustbridge_protocol:encode_shutdown(new_request_id()),
         port_command(Port, ShutdownCmd)
     catch
         _:_ -> ok
     end,
-    catch port_close(Port),
-    ok.
+    try
+        port_close(Port),
+        ok
+    catch
+        _:_ -> ok
+    end.
 
 %% ---------------------------------------------------------------------------
 %% Internal helpers
@@ -254,8 +244,31 @@ driver_path() ->
     PrivDir = code:priv_dir(rustbridge),
     filename:join(PrivDir, "rustbridge-port-driver").
 
-next_id(#state{next_id = Id} = State) ->
-    {Id, State#state{next_id = Id + 1}}.
+%% Request ids are unique within the VM, so a caller can put its id in the frame it
+%% encodes and the server never needs to allocate one.
+new_request_id() ->
+    erlang:unique_integer([positive]).
+
+%% Encode a frame in the calling process, then hand it to the server. A request that cannot
+%% be encoded (for example a payload that is not valid UTF-8) is returned as an error
+%% instead of reaching the server.
+request(PluginRef, Timeout, EncodeFun) ->
+    Id = new_request_id(),
+    case encode_request(EncodeFun, Id) of
+        {ok, Frame} ->
+            gen_server:call(PluginRef, {request, Id, Frame}, Timeout);
+        {error, _} = Err ->
+            Err
+    end.
+
+encode_request(EncodeFun, Id) ->
+    try
+        {ok, EncodeFun(Id)}
+    catch
+        error:Reason ->
+            Message = io_lib:format("invalid request: ~p", [Reason]),
+            {error, {?PROTOCOL_ERROR, unicode:characters_to_binary(Message)}}
+    end.
 
 add_pending(#state{pending = Pending} = State, Id, From) ->
     State#state{pending = Pending#{Id => From}}.
@@ -279,25 +292,25 @@ send_to_port(Port, Data) ->
 
 %% Synchronous send-and-wait used only during init.
 send_and_wait(State, EncodeFun) ->
-    {Id, State1} = next_id(State),
+    Id = new_request_id(),
     Frame = EncodeFun(Id),
-    send_to_port(State1#state.port, Frame),
+    send_to_port(State#state.port, Frame),
     receive
-        {Port, {data, RespData}} when Port =:= State1#state.port ->
+        {Port, {data, RespData}} when Port =:= State#state.port ->
             case rustbridge_protocol:decode_message(RespData) of
                 {response, Id, {ok, Data}} ->
-                    {ok, Data, State1};
+                    {ok, Data, State};
                 {response, Id, {error, Reason}} ->
-                    {error, Reason, State1};
+                    {error, Reason, State};
                 {log, LogEntry} ->
-                    handle_log(State1, LogEntry),
+                    handle_log(State, LogEntry),
                     %% Keep waiting for the actual response
-                    wait_for_response(State1, Id)
+                    wait_for_response(State, Id)
             end;
-        {Port, {exit_status, Code}} when Port =:= State1#state.port ->
-            {error, {port_exit, Code}, State1}
+        {Port, {exit_status, Code}} when Port =:= State#state.port ->
+            {error, {port_exit, Code}, State}
     after 30000 ->
-        {error, init_timeout, State1}
+        {error, init_timeout, State}
     end.
 
 wait_for_response(State, Id) ->

@@ -1,33 +1,46 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+# Publish the Rust crates to crates.io.
+#
+#   ./scripts/publish.sh           check everything, ask, then publish
+#   ./scripts/publish.sh --check   only check; publishes nothing
+#
+# See docs/VERSIONING.md for the other packages.
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
-cargo publish -p rustbridge-core
-sleep 30
+fail() {
+    echo "ERROR: $1" >&2
+    exit 1
+}
 
-cargo publish -p rustbridge-bundle
-sleep 30
+case "${1:-}" in
+    "" | --check) ;;
+    *) fail "unknown option: $1" ;;
+esac
 
-cargo publish -p rustbridge-transport
-sleep 30
+version=$(cargo pkgid -p rustbridge | sed 's/.*[#@]//')
 
-cargo publish -p rustbridge-consumer
-sleep 30
+[ "$(git branch --show-current)" = main ] || fail "not on main"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "there are uncommitted changes"
+git fetch --quiet origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main differs from origin/main"
+grep -qE "^## .*Rust ${version//./\\.}([ ,]|$)" CHANGELOG.md || fail "CHANGELOG.md has no release header for Rust $version"
 
-cargo publish -p rustbridge-logging
-sleep 30
+./scripts/pre-commit.sh
+cargo publish --workspace --dry-run
 
-cargo publish -p rustbridge-macros
-sleep 30
+if [ "${1:-}" = --check ]; then
+    echo "Ready to publish Rust $version"
+    exit 0
+fi
 
-cargo publish -p rustbridge-runtime
-sleep 30
+read -rp "Publish Rust $version to crates.io? This can't be undone. Type the version to confirm: " answer
+[ "$answer" = "$version" ] || fail "not confirmed"
 
-cargo publish -p rustbridge-ffi
-sleep 30
+# Cargo publishes the crates in dependency order. An error partway can leave some
+# of them unpublished.
+if ! cargo publish --workspace; then
+    fail "some crates may not be published. Look for $version on crates.io, then publish the rest with: cargo publish -p <crate> -p <crate> ..."
+fi
 
-cargo publish -p rustbridge-cli
-sleep 30
-
-cargo publish -p rustbridge
-
-echo "All crates published successfully!"
+echo "Published Rust $version. Now tag it: git tag v$version && git push origin v$version"

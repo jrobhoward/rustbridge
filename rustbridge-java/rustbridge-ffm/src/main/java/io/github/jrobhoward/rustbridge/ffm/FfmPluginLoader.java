@@ -69,8 +69,18 @@ public class FfmPluginLoader {
     public static @NotNull Plugin load(@NotNull Path libraryPath, @NotNull PluginConfig config, @Nullable LogCallback logCallback)
             throws PluginException {
 
+        // Serialise the config before creating the plugin, so that a config that cannot be
+        // serialised does not leave a plugin object behind
+        byte[] configBytes;
+        try {
+            configBytes = config.toJsonBytes();
+        } catch (RuntimeException e) {
+            throw new PluginException("Failed to load plugin", e);
+        }
+
         // Create plugin-lifetime arena for library symbols and upcall stub (shared for concurrent access)
         Arena pluginArena = Arena.ofShared();
+        boolean loaded = false;
 
         try {
             // Load the native library
@@ -99,8 +109,6 @@ public class FfmPluginLoader {
                 throw new PluginException("plugin_create returned null");
             }
 
-            // Prepare config
-            byte[] configBytes = config.toJsonBytes();
             MemorySegment configSegment = pluginArena.allocate(configBytes.length);
             configSegment.copyFrom(MemorySegment.ofArray(configBytes));
 
@@ -124,14 +132,18 @@ public class FfmPluginLoader {
                 throw new PluginException("plugin_init returned null handle");
             }
 
+            loaded = true;
             return new FfmPlugin(pluginArena, handle, bindings, logCallback);
 
         } catch (PluginException e) {
-            pluginArena.close();
             throw e;
         } catch (Exception e) {
-            pluginArena.close();
             throw new PluginException("Failed to load plugin", e);
+        } finally {
+            // Also runs for an Error, which would otherwise leave the library and upcall open
+            if (!loaded) {
+                pluginArena.close();
+            }
         }
     }
 
@@ -229,9 +241,9 @@ public class FfmPluginLoader {
      * <p>
      * This method is called from native code via the upcall stub.
      * <p>
-     * <b>Exception Handling:</b> Any exceptions thrown by the LogCallback are caught
-     * and logged to stderr rather than propagated back to native code. This is necessary
-     * because allowing Java exceptions to propagate across the FFI boundary would corrupt
+     * <b>Exception Handling:</b> Anything thrown by the LogCallback, including an
+     * {@link Error}, is caught and logged rather than propagated back to native code. This is
+     * necessary because letting a Java throwable propagate across the FFI boundary would corrupt
      * the native call stack and potentially crash the JVM. If you need to handle callback
      * errors, implement error handling within your LogCallback implementation.
      *
@@ -276,9 +288,14 @@ public class FfmPluginLoader {
             // Invoke the Java callback
             callback.log(logLevel, target, message);
 
-        } catch (Exception e) {
-            // Don't let exceptions propagate back to native code
-            log.error("Error in log callback: {}", e.getMessage(), e);
+        } catch (Throwable t) {
+            // Don't let anything propagate back to native code: an Error (such as a failed
+            // assertion or a stack overflow) would end the JVM, which cannot unwind through native frames
+            try {
+                log.error("Error in log callback: {}", t.getMessage(), t);
+            } catch (Throwable logFailure) {
+                // Nowhere left to report it; the plugin keeps running
+            }
         }
     }
 }

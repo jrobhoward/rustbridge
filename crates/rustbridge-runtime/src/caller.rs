@@ -1,0 +1,108 @@
+//! Run a future to completion on the calling thread, inside a runtime's context
+
+use std::cell::Cell;
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::Thread;
+
+/// Wakes the calling thread when the future it waits on can make progress
+struct Notify {
+    thread: Thread,
+    notified: AtomicBool,
+}
+
+impl Wake for Notify {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if !self.notified.swap(true, Ordering::Release) {
+            self.thread.unpark();
+        }
+    }
+}
+
+struct Caller {
+    notify: Arc<Notify>,
+    waker: Waker,
+    /// How many `run` calls are in progress on this thread
+    depth: Cell<usize>,
+}
+
+thread_local! {
+    /// Whether this thread belongs to a runtime (a worker or blocking thread)
+    static RUNTIME_THREAD: Cell<bool> = const { Cell::new(false) };
+
+    static CALLER: Caller = {
+        let notify = Arc::new(Notify {
+            thread: std::thread::current(),
+            notified: AtomicBool::new(false),
+        });
+        Caller {
+            waker: Waker::from(notify.clone()),
+            notify,
+            depth: Cell::new(0),
+        }
+    };
+}
+
+/// Mark the current thread as one of a runtime's own threads
+pub(crate) fn mark_runtime_thread() {
+    RUNTIME_THREAD.with(|t| t.set(true));
+}
+
+/// Whether the current thread is one of a runtime's own threads
+pub(crate) fn on_runtime_thread() -> bool {
+    RUNTIME_THREAD.with(Cell::get)
+}
+
+/// Run `future` to completion on this thread, inside `handle`'s context
+///
+/// Not for a runtime's own threads: parking a worker could stall the futures
+/// it should run. Callers there use `block_in_place` around Tokio's `block_on`.
+///
+/// Tokio's `Runtime::block_on` does the same, but on a multi-thread runtime
+/// it also takes a mutex for a new random seed and sets the current runtime
+/// twice, on every call: calls on several threads contend for both. Entering
+/// the context once keeps `tokio::spawn`, timers and I/O working in the future.
+pub(crate) fn run<F: Future>(handle: &tokio::runtime::Handle, future: F) -> F::Output {
+    let _context = handle.enter();
+    let mut future = pin!(future);
+    CALLER.with(|caller| {
+        caller.depth.set(caller.depth.get() + 1);
+        // Restores the depth even if the future panics
+        let _depth = DepthGuard(caller);
+        let mut cx = Context::from_waker(&caller.waker);
+        loop {
+            if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+                break output;
+            }
+            while !caller.notify.notified.swap(false, Ordering::Acquire) {
+                std::thread::park();
+            }
+        }
+    })
+}
+
+/// Leaves one level of [`run`] when dropped
+struct DepthGuard<'a>(&'a Caller);
+
+impl Drop for DepthGuard<'_> {
+    fn drop(&mut self) {
+        let depth = self.0.depth.get() - 1;
+        self.0.depth.set(depth);
+        if depth > 0 {
+            // A run nested in another future's poll shares this thread's
+            // waker, and may have taken a wake meant for the outer future
+            self.0.notify.notified.store(true, Ordering::Release);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "caller/caller_tests.rs"]
+mod caller_tests;

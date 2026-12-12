@@ -10,6 +10,10 @@ readme = "../../README.md"
 keywords = ["ffi", "plugin", "interop", "stable-abi", "cdylib"]
 categories = ["development-tools::ffi", "api-bindings"]
 
+[features]
+# Probes for tracers such as bpftrace, where calls enter and leave the plugin
+probes = ["rustbridge-ffi/probes"]
+
 [dependencies]
 # Core rustbridge crates
 rustbridge-core = { workspace = true }

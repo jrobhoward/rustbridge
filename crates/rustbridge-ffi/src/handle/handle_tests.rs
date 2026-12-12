@@ -219,14 +219,106 @@ fn PluginHandleManager___default___same_as_new() {
     assert!(manager.get(1).is_none());
 }
 
+fn small_handle() -> PluginHandle {
+    PluginHandle::new(
+        Box::new(TestPlugin),
+        PluginConfig::default().with_worker_threads(1),
+    )
+    .unwrap()
+}
+
+#[test]
+fn PluginHandleManager___remove_without_lookups___drops_table_reference_at_once() {
+    let manager = PluginHandleManager::new();
+    let id = manager.register(small_handle());
+
+    let removed = manager.remove(id).unwrap();
+
+    assert_eq!(Arc::strong_count(&removed), 1);
+}
+
+#[test]
+fn PluginHandleManager___remove_during_lookup___keeps_handle_until_lookup_ends() {
+    let manager = PluginHandleManager::new();
+    let id = manager.register(small_handle());
+    let lookup = manager.lookup(id).unwrap();
+
+    let weak = Arc::downgrade(&manager.remove(id).unwrap());
+    let alive_during = weak.upgrade().is_some();
+    let state_during = lookup.state();
+    drop(lookup);
+
+    assert!(alive_during);
+    assert_eq!(state_during, LifecycleState::Installed);
+    assert!(weak.upgrade().is_none());
+    assert!(manager.get(id).is_none());
+}
+
+#[test]
+fn PluginHandleManager___lookups_during_churn___see_live_handle_and_free_removed_ones() {
+    let manager = Arc::new(PluginHandleManager::new());
+    let stable = manager.register(small_handle());
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let readers: Vec<_> = (0..4)
+        .map(|_| {
+            let manager = manager.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut found = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    let handle = manager.lookup(stable).expect("stable handle is registered");
+                    assert_eq!(handle.state(), LifecycleState::Installed);
+                    found += 1;
+                }
+                found
+            })
+        })
+        .collect();
+
+    let mut removed = Vec::new();
+    for _ in 0..50 {
+        let id = manager.register(small_handle());
+        removed.push(Arc::downgrade(&manager.remove(id).unwrap()));
+    }
+    stop.store(true, Ordering::Relaxed);
+    let lookups: u64 = readers.into_iter().map(|r| r.join().unwrap()).sum();
+    // A final table change frees whatever readers left retired
+    let last = manager.register(small_handle());
+    manager.remove(last);
+
+    assert!(lookups > 0);
+    assert!(removed.iter().all(|weak| weak.upgrade().is_none()));
+    assert!(manager.get(stable).is_some());
+}
+
+#[test]
+fn PluginHandleManager___concurrent_registration___finds_every_handle() {
+    let manager = Arc::new(PluginHandleManager::new());
+    let barrier = Arc::new(std::sync::Barrier::new(8));
+
+    let ids: Vec<u64> = (0..8)
+        .map(|_| {
+            let manager = manager.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let handle = small_handle();
+                barrier.wait();
+                manager.register(handle)
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .collect();
+
+    assert!(ids.iter().all(|&id| manager.get(id).is_some()));
+}
+
 // Concurrency limiting tests
 
 #[test]
 fn concurrency_limit___exceeded___returns_error() {
-    let config = PluginConfig {
-        max_concurrent_ops: 2,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(2);
     let (plugin, gate) = GatedPlugin::new(2);
     let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();
@@ -251,10 +343,7 @@ fn concurrency_limit___exceeded___returns_error() {
 
 #[test]
 fn concurrency_limit___zero___unlimited() {
-    let config = PluginConfig {
-        max_concurrent_ops: 0,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(0);
     let handle = Arc::new(PluginHandle::new(Box::new(TestPlugin), config).unwrap());
     handle.start().unwrap();
 
@@ -278,10 +367,7 @@ fn concurrency_limit___zero___unlimited() {
 
 #[test]
 fn concurrency_limit___permit_released___on_error() {
-    let config = PluginConfig {
-        max_concurrent_ops: 1,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(1);
     let handle = PluginHandle::new(Box::new(TestPlugin), config).unwrap();
     handle.start().unwrap();
 
@@ -299,10 +385,7 @@ fn concurrency_limit___permit_released___on_error() {
 
 #[test]
 fn rejected_request_count___incremented___on_limit_exceeded() {
-    let config = PluginConfig {
-        max_concurrent_ops: 1,
-        ..Default::default()
-    };
+    let config = PluginConfig::default().with_max_concurrent_ops(1);
     let (plugin, gate) = GatedPlugin::new(1);
     let handle = Arc::new(PluginHandle::new(Box::new(plugin), config).unwrap());
     handle.start().unwrap();

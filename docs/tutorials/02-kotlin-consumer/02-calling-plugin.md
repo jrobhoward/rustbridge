@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
     // Extract library from bundle and load plugin
     BundleLoader.builder()
         .bundlePath(bundlePath)
-        .verifySignatures(false)  // Set to true in production
+        .verifySignatures(false)  // Development only
         .build().use { bundle ->
             val libraryPath = bundle.extractLibrary()
             FfmPluginLoader.load(libraryPath.toString()).use { plugin ->
@@ -46,7 +46,7 @@ Output:
 
 ```
 Request: {"pattern": "\\d+", "text": "test123"}
-Response: {"cached":false,"matches":true}
+Response: {"matches":true,"cached":false}
 ```
 
 ## Make Multiple Calls
@@ -112,9 +112,14 @@ var request = """{"pattern": "[invalid", "text": "test"}"""
 Output:
 
 ```
-Exception in thread "main" io.github.jrobhoward.rustbridge.PluginException: {"status":"error","error_code":7,"error_message":"handler error: Invalid regex pattern: regex parse error:\n    [invalid\n    ^\nerror: unclosed character class"}
-        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:89)
-        at com.example.MainKt.main(Main.kt:25)
+First call:
+Exception in thread "main" io.github.jrobhoward.rustbridge.PluginException: handler error: Invalid regex pattern: regex parse error:
+    [invalid
+    ^
+error: unclosed character class
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.parseResultBuffer(FfmPlugin.java:270)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:109)
+        at com.example.MainKt.main(Main.kt:21)
 ```
 
 Remove the invalid `var request` line and uncomment the original.

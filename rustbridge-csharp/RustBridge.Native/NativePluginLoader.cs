@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace RustBridge.Native;
 
@@ -51,6 +52,16 @@ public static class NativePluginLoader
     /// <exception cref="PluginException">If loading fails.</exception>
     public static IPlugin Load(string libraryPath, PluginConfig config, LogCallback? logCallback)
     {
+        // Serialise first: a config that cannot be serialised must not leave a plugin object behind
+        byte[] configBytes;
+        try
+        {
+            configBytes = config.ToJsonBytes();
+        }
+        catch (Exception ex) when (ex is NotSupportedException or JsonException)
+        {
+            throw new PluginException("The plugin config cannot be serialised to JSON: " + ex.Message, ex);
+        }
         var library = NativeLibraryHandle.Load(libraryPath);
         GCHandle? callbackHandle = null;
 
@@ -62,9 +73,6 @@ public static class NativePluginLoader
             {
                 throw new PluginException("plugin_create returned null");
             }
-
-            // Prepare config
-            var configBytes = config.ToJsonBytes();
 
             // Prepare log callback
             IntPtr logCallbackPtr = IntPtr.Zero;

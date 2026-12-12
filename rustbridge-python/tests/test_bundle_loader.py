@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import platform
+import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -308,7 +310,8 @@ class TestBundleLoaderSchemas:
             loader = BundleLoader(verify_signatures=False)
 
             with tempfile.TemporaryDirectory() as dest_dir:
-                result_path = loader.extract_schema(bundle_path, "api.json", dest_dir)
+                new_dir = Path(dest_dir) / "schemas"
+                result_path = loader.extract_schema(bundle_path, "api.json", new_dir)
 
                 assert result_path.exists()
                 assert result_path.name == "api.json"
@@ -482,3 +485,84 @@ class TestBundleLoaderEdgeCases:
                 loader.load(bundle_path)
         finally:
             bundle_path.unlink()
+
+
+# A signed bundle shared by every loader's tests
+SIGNED_BUNDLE = Path(__file__).parents[2] / "crates/rustbridge-bundle/testdata/signed.rbp"
+SIGNED_BUNDLE_KEY = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"
+OTHER_KEY = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0"
+
+
+class TestBundleLoaderSignatures:
+    """Tests for the key that signatures are verified with."""
+
+    def test_extract_library___no_trusted_key___raises_plugin_exception(self, tmp_path: Path) -> None:
+        loader = BundleLoader()
+
+        with pytest.raises(PluginException, match="trusted_public_key"):
+            loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+    # The signed bundle also has a file and manifest fields that this version does not know
+    def test_extract_library___trusted_key___succeeds(self, tmp_path: Path) -> None:
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.exists()
+
+    def test_extract_library___other_trusted_key___raises_plugin_exception(
+        self, tmp_path: Path
+    ) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY, embedded_key_integrity_only=True)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+    def test_extract_library___embedded_key_integrity_only___succeeds(self, tmp_path: Path) -> None:
+        loader = BundleLoader(embedded_key_integrity_only=True)
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.exists()
+
+    def test_extract_library_to_temp___program_exits___deletes_directory(self) -> None:
+        program = (
+            "from rustbridge import BundleLoader\n"
+            "loader = BundleLoader(verify_signatures=False)\n"
+            f"library = loader.extract_library_to_temp({str(SIGNED_BUNDLE)!r})\n"
+            "assert library.exists()\n"
+            "print(library)"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", program], capture_output=True, text=True, check=True
+        )
+
+        assert not Path(result.stdout.strip()).parent.exists()
+
+    def test_get_manifest___other_trusted_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.get_manifest(SIGNED_BUNDLE)
+
+    def test_get_manifest___trusted_key___succeeds(self) -> None:
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        manifest = loader.get_manifest(SIGNED_BUNDLE)
+
+        assert manifest.platforms
+
+    def test_read_schema___other_trusted_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.read_schema(SIGNED_BUNDLE, "messages.json")
+
+    def test_extract_schema___other_trusted_key___raises_plugin_exception(
+        self, tmp_path: Path
+    ) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.extract_schema(SIGNED_BUNDLE, "messages.json", tmp_path)

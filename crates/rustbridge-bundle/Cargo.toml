@@ -17,11 +17,20 @@ thiserror = { workspace = true }
 zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
-minisign = "0.10"
+minisign-verify = "0.3"
+minisign = { version = "0.10", optional = true }
+
+[features]
+# Sign bundles while building them (`SigningKey`, `BundleBuilder::with_signing_key`)
+sign = ["dep:minisign"]
 
 [dev-dependencies]
+minisign = "0.10"
 tempfile = "3.26"
 base64 = "0.23"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true

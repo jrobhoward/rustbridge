@@ -8,7 +8,7 @@ This guide walks you through using rustbridge plugins from Java using the Foreig
   ```bash
   java --version  # Should be >= 21
   ```
-  > **Note:** Java 21 requires `--enable-preview` flag in addition to `--enable-native-access=ALL-UNNAMED`. Java 22+ only needs `--enable-native-access=ALL-UNNAMED`.
+  > **Note:** Java 21 requires `--enable-preview`. Pass `--enable-native-access=ALL-UNNAMED` on every version (see [JVM Arguments](#jvm-arguments)).
 - **Gradle or Maven** - For dependency management
 - **A rustbridge plugin** - Either a `.rbp` bundle or `.so`/`.dylib`/`.dll` file
 
@@ -18,8 +18,8 @@ This guide walks you through using rustbridge plugins from Java using the Foreig
 
 ```kotlin
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
 }
 ```
 
@@ -27,8 +27,8 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0'
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0'
 }
 ```
 
@@ -39,12 +39,12 @@ dependencies {
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-core</artifactId>
-        <version>1.0.0</version>
+        <version>2.0.0</version>
     </dependency>
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-ffm</artifactId>
-        <version>1.0.0</version>
+        <version>2.0.0</version>
     </dependency>
 </dependencies>
 ```
@@ -69,7 +69,7 @@ public class Example {
         // Load bundle and extract library for current platform
         BundleLoader bundleLoader = BundleLoader.builder()
             .bundlePath("my-plugin-1.0.0.rbp")
-            .verifySignatures(false)  // Set true for production
+            .verifySignatures(false)  // Development only
             .build();
 
         Path libraryPath = bundleLoader.extractLibrary();
@@ -77,7 +77,7 @@ public class Example {
         // Load the plugin
         try (Plugin plugin = FfmPluginLoader.load(libraryPath.toString())) {
             // Use the plugin...
-            String response = plugin.call("echo", """{"message": "Hello"}""");
+            String response = plugin.call("echo", "{\"message\": \"Hello\"}");
             System.out.println(response);
         }
 
@@ -98,7 +98,7 @@ String pluginPath = "target/release/libmyplugin.so";  // Linux
 // String pluginPath = "target/release/myplugin.dll";  // Windows
 
 try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
-    String response = plugin.call("echo", """{"message": "Hello"}""");
+    String response = plugin.call("echo", "{\"message\": \"Hello\"}");
     System.out.println(response);
 }
 ```
@@ -108,23 +108,17 @@ try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
 ```java
 try (Plugin plugin = FfmPluginLoader.load(pluginPath)) {
     // Simple call
-    String response = plugin.call("echo", """{"message": "Hello, World!"}""");
+    String response = plugin.call("echo", "{\"message\": \"Hello, World!\"}");
     System.out.println(response);
     // Output: {"message":"Hello, World!","length":13}
 
-    // With Jackson for type-safe serialization
-    ObjectMapper mapper = new ObjectMapper();
-
+    // Typed call
     record EchoRequest(String message) {}
     record EchoResponse(String message, int length) {}
 
-    EchoRequest request = new EchoRequest("Hello");
-    String requestJson = mapper.writeValueAsString(request);
+    EchoResponse typed = plugin.call("echo", new EchoRequest("Hello"), EchoResponse.class);
 
-    String responseJson = plugin.call("echo", requestJson);
-    EchoResponse response = mapper.readValue(responseJson, EchoResponse.class);
-
-    System.out.println("Length: " + response.length());
+    System.out.println("Length: " + typed.length());
 }
 ```
 
@@ -151,67 +145,100 @@ Receive logs from the Rust plugin:
 
 ```java
 import io.github.jrobhoward.rustbridge.LogCallback;
+import java.nio.file.Path;
 
 LogCallback callback = (level, target, message) -> {
     System.out.printf("[%s] %s: %s%n", level, target, message);
 };
 
-try (Plugin plugin = FfmPluginLoader.load(pluginPath, config, callback)) {
+// With a callback, the library path is a Path
+try (Plugin plugin = FfmPluginLoader.load(Path.of(pluginPath), config, callback)) {
     // Logs from Rust will be forwarded to your callback
-    plugin.call("echo", """{"message": "test"}""");
-}
+    plugin.call("echo", "{\"message\": \"test\"}");
 
-// Change log level dynamically
-plugin.setLogLevel(LogLevel.DEBUG);
+    // Change log level dynamically
+    plugin.setLogLevel(LogLevel.DEBUG);
+}
 ```
+
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- Anything it throws, `Error`s included, is caught and logged through SLF4J; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `close()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`close()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other threads before it unloads the library. If they
+have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
+is logged.
 
 ## Binary Transport (Advanced)
 
-For performance-critical paths, use binary transport:
+For performance-critical paths, use binary transport. Each request and response is a `#[repr(C)]` struct on the plugin side; on the Java side, extend `BinaryStruct` with the same layout:
 
 ```java
-import java.lang.foreign.*;
+import io.github.jrobhoward.rustbridge.ffm.BinaryStruct;
+import io.github.jrobhoward.rustbridge.ffm.FfmPlugin;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
 public static final int MSG_ECHO = 1;
 
-public static final StructLayout ECHO_REQUEST_LAYOUT = MemoryLayout.structLayout(
-    ValueLayout.JAVA_BYTE.withName("version"),
-    MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_BYTE).withName("_reserved"),
-    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("message"),
-    ValueLayout.JAVA_INT.withName("message_len")
-);
+/** The plugin's #[repr(C)] EchoRequestRaw: version, 3 reserved bytes, message[256], message_len */
+static final class EchoRequestRaw extends BinaryStruct {
+    static final long BYTE_SIZE = 264;
+
+    EchoRequestRaw(Arena arena, String message) {
+        super(arena.allocate(BYTE_SIZE));
+        segment.fill((byte) 0);
+        setByte(0, (byte) 1);                  // version
+        setFixedString(message, 4, 256, 260);  // message and message_len
+    }
+
+    @Override
+    public long byteSize() {
+        return BYTE_SIZE;
+    }
+}
+
+/** The plugin's #[repr(C)] EchoResponseRaw: as the request, then length */
+static final class EchoResponseRaw extends BinaryStruct {
+    EchoResponseRaw(byte[] bytes) {
+        super(MemorySegment.ofArray(bytes));
+    }
+
+    int length() {
+        return getInt(264);
+    }
+
+    @Override
+    public long byteSize() {
+        return 268;
+    }
+}
+
+// Binary calls are on FfmPlugin, the type FfmPluginLoader returns
+FfmPlugin ffmPlugin = (FfmPlugin) plugin;
 
 try (Arena arena = Arena.ofConfined()) {
-    // Allocate request
-    MemorySegment request = arena.allocate(ECHO_REQUEST_LAYOUT);
-    request.set(ValueLayout.JAVA_BYTE, 0, (byte) 1);  // version
+    EchoRequestRaw request = new EchoRequestRaw(arena, "Hello");
 
-    // Set message
-    String msg = "Hello";
-    byte[] msgBytes = msg.getBytes(StandardCharsets.UTF_8);
-    MemorySegment.copy(msgBytes, 0, request, 4, msgBytes.length);
-    request.set(ValueLayout.JAVA_INT, 260, msgBytes.length);
-
-    // Call binary transport
-    MemorySegment response = plugin.callRaw(MSG_ECHO, request, 268);
-
-    // Read response
-    int length = response.get(ValueLayout.JAVA_INT, 264);
-    System.out.println("Length: " + length);
+    // The response is copied into a byte array, and its native memory freed, before this returns
+    EchoResponseRaw response = new EchoResponseRaw(ffmPlugin.callRawBytes(MSG_ECHO, request));
+    System.out.println("Length: " + response.length());
 }
 ```
 
-### Zero-Copy Response
-
-```java
-// For maximum performance
-RawResponse response = plugin.callRawZeroCopy(MSG_ECHO, request);
-try {
-    int length = response.segment().get(ValueLayout.JAVA_INT, 264);
-} finally {
-    response.close();  // Must free native memory
-}
-```
+`callRawBytes` copies the response into a `byte[]` and frees the plugin's memory before it returns, so there is nothing to close. The request's memory must stay valid during the call; `byteSize()` may not be larger than it, or `callRawBytes` throws `IllegalArgumentException`.
 
 ## Error Handling
 
@@ -249,7 +276,13 @@ if (rejectedCount > 0) {
 
 ## JVM Arguments
 
-For FFM to work, you need to enable native access. Java 21 also requires preview features:
+Java 21 has only a preview of FFM, so it needs `--enable-preview`. Without it, loading fails with
+`UnsupportedClassVersionError: Preview features are not enabled`.
+
+`--enable-native-access=ALL-UNNAMED` allows the library to call native code. Without it, Java 21
+to 25 print a warning ("A restricted method in java.lang.foreign.SymbolLookup has been called")
+and the calls work. With `--illegal-native-access=deny`, which a future Java release will make the
+default, loading fails with `IllegalCallerException`. Pass it on every version.
 
 **Java 21:**
 ```bash
@@ -273,24 +306,39 @@ tasks.withType<JavaExec> {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 ```
 
+### Fat JARs
+
+`rustbridge-ffm` is a multi-release JAR: Java 22 and later use the classes in
+`META-INF/versions/22`. A fat (shaded) JAR must keep `Multi-Release: true` in its manifest.
+Without it, Java 22 and later load the Java 21 classes and fail with
+`UnsupportedClassVersionError ... compiled with preview features that are unsupported`. With the
+Shadow plugin:
+
+```kotlin
+tasks.shadowJar {
+    manifest {
+        attributes("Multi-Release" to "true")
+    }
+}
+```
 
 ## Complete Example
 
 ```java
 import io.github.jrobhoward.rustbridge.*;
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
 
 public class CalculatorExample {
     record AddRequest(long a, long b) {}
     record AddResponse(long result) {}
 
     public static void main(String[] args) throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
-
         PluginConfig config = PluginConfig.defaults()
             .logLevel(LogLevel.INFO);
 
@@ -299,16 +347,13 @@ public class CalculatorExample {
         };
 
         try (Plugin plugin = FfmPluginLoader.load(
-                "target/release/libcalculator_plugin.so",
+                Path.of("target/release/libcalculator_plugin.so"),
                 config,
                 logCallback)) {
 
             // Make typed call
             AddRequest request = new AddRequest(42, 58);
-            String requestJson = mapper.writeValueAsString(request);
-
-            String responseJson = plugin.call("math.add", requestJson);
-            AddResponse response = mapper.readValue(responseJson, AddResponse.class);
+            AddResponse response = plugin.call("math.add", request, AddResponse.class);
 
             System.out.println("42 + 58 = " + response.result());
         }

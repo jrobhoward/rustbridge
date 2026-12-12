@@ -219,37 +219,27 @@ mod manifest_edge_cases {
     use rustbridge_bundle::{Manifest, Platform, PlatformInfo, VariantInfo};
     use std::collections::HashMap;
 
+    fn platform_info(variants: HashMap<String, VariantInfo>) -> PlatformInfo {
+        let mut info = PlatformInfo::default();
+        info.variants = variants;
+        info
+    }
+
     #[test]
     fn validate___unicode_variant_name___rejected() {
         let mut manifest = Manifest::new("test", "1.0.0");
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         variants.insert(
             "débug".to_string(), // Unicode character
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         let result = manifest.validate();
 
@@ -268,31 +258,15 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         variants.insert(
             "🚀fast".to_string(), // Emoji
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         let result = manifest.validate();
 
@@ -306,31 +280,12 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
-        variants.insert(
-            long_name,
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
-        );
+        variants.insert(long_name, VariantInfo::new("lib/test.so", "sha256:abc123"));
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         // Long names with valid characters should be accepted
         let result = manifest.validate();
@@ -343,20 +298,12 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                // Non-hex chars after sha256: prefix - format check only validates prefix
-                checksum: "sha256:gggggggg".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            // Non-hex chars after sha256: prefix - format check only validates prefix
+            VariantInfo::new("lib/test.so", "sha256:gggggggg"),
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         // The manifest validation only checks for sha256: prefix, not hex validity
         // Actual verification happens during extraction
@@ -370,19 +317,11 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "SHA256:abc123".to_string(), // Uppercase prefix
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "SHA256:abc123"), // Uppercase prefix
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         let result = manifest.validate();
 
@@ -396,19 +335,11 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:sha256:abc123"),
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         // This is technically valid as it starts with "sha256:"
         // The checksum verification will fail later if content doesn't match
@@ -422,31 +353,15 @@ mod manifest_edge_cases {
         let mut variants = HashMap::new();
         variants.insert(
             "release".to_string(),
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         variants.insert(
             "---".to_string(), // Only hyphens
-            VariantInfo {
-                library: "lib/test.so".to_string(),
-                checksum: "sha256:abc123".to_string(),
-                build: None,
-                build_info: None,
-                sbom: None,
-                schema_checksum: None,
-                schemas: HashMap::new(),
-            },
+            VariantInfo::new("lib/test.so", "sha256:abc123"),
         );
         manifest
             .platforms
-            .insert("linux-x86_64".to_string(), PlatformInfo { variants });
+            .insert("linux-x86_64".to_string(), platform_info(variants));
 
         let result = manifest.validate();
 
@@ -457,12 +372,9 @@ mod manifest_edge_cases {
     #[test]
     fn validate___empty_variants_map___rejected() {
         let mut manifest = Manifest::new("test", "1.0.0");
-        manifest.platforms.insert(
-            "linux-x86_64".to_string(),
-            PlatformInfo {
-                variants: HashMap::new(),
-            },
-        );
+        manifest
+            .platforms
+            .insert("linux-x86_64".to_string(), PlatformInfo::default());
 
         let result = manifest.validate();
 

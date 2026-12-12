@@ -97,17 +97,6 @@ fn ResponseEnvelope___success_typed___serializes_payload() {
 }
 
 #[test]
-fn ResponseEnvelope___success_raw___parses_json_bytes() {
-    let json_bytes = br#"{"id": 123}"#;
-
-    let resp = ResponseEnvelope::success_raw(json_bytes).unwrap();
-
-    assert!(resp.is_success());
-    let payload: TestResponse = resp.payload_as().unwrap().unwrap();
-    assert_eq!(payload.id, 123);
-}
-
-#[test]
 fn ResponseEnvelope___error___creates_error_response() {
     let resp = ResponseEnvelope::error(404, "Not found");
 

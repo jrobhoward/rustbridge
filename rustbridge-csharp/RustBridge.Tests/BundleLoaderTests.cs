@@ -10,6 +10,11 @@ namespace RustBridge.Tests;
 /// </summary>
 public class BundleLoaderTests : IDisposable
 {
+    // A signed bundle shared by every loader's tests
+    private static readonly string SignedBundle = Path.Combine(AppContext.BaseDirectory, "signed.rbp");
+    private const string SignedBundleKey = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
+    private const string OtherKey = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
+
     private readonly string _tempDir;
 
     public BundleLoaderTests()
@@ -68,9 +73,54 @@ public class BundleLoaderTests : IDisposable
                 .WithBundlePath(bundlePath)
                 .Build());
 
-        Assert.True(
-            exception.Message.Contains("public key", StringComparison.OrdinalIgnoreCase) ||
-            exception.Message.Contains("signature", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("WithTrustedPublicKey()", exception.Message);
+    }
+
+    [Fact]
+    public void Builder___SignedBundleWithoutTrustedKey___ThrowsIOException()
+    {
+        var exception = Assert.Throws<IOException>(() =>
+            BundleLoader.Create().WithBundlePath(SignedBundle).Build());
+
+        Assert.Contains("WithTrustedPublicKey()", exception.Message);
+    }
+
+    // The signed bundle also has a file and manifest fields that this version does not know
+    [Fact]
+    public void ExtractLibrary___TrustedKey___Succeeds()
+    {
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(SignedBundle)
+            .WithTrustedPublicKey(SignedBundleKey)
+            .Build();
+
+        var library = loader.ExtractLibrary();
+
+        Assert.True(File.Exists(library));
+    }
+
+    [Fact]
+    public void Builder___OtherTrustedKey___ThrowsIOException()
+    {
+        Assert.Throws<IOException>(() =>
+            BundleLoader.Create()
+                .WithBundlePath(SignedBundle)
+                .WithTrustedPublicKey(OtherKey)
+                .WithEmbeddedKeyIntegrityOnly(true)
+                .Build());
+    }
+
+    [Fact]
+    public void ExtractLibrary___EmbeddedKeyIntegrityOnly___Succeeds()
+    {
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(SignedBundle)
+            .WithEmbeddedKeyIntegrityOnly(true)
+            .Build();
+
+        var library = loader.ExtractLibrary();
+
+        Assert.True(File.Exists(library));
     }
 
     [Fact]
@@ -227,7 +277,7 @@ public class BundleLoaderTests : IDisposable
             .WithSignatureVerification(false)
             .Build();
 
-        var schemaPath = loader.ExtractSchema("messages.h", _tempDir);
+        var schemaPath = loader.ExtractSchema("messages.h", Path.Combine(_tempDir, "schemas"));
 
         Assert.True(File.Exists(schemaPath));
         var content = File.ReadAllText(schemaPath);
@@ -295,16 +345,15 @@ public class BundleLoaderTests : IDisposable
     }
 
     [Fact]
-    public void Builder___WithPublicKeyOverride___UsesOverride()
+    public void Builder___UnsignedBundleWithTrustedKey___ThrowsIOException()
     {
         var bundlePath = CreateMinimalBundle();
 
-        // Using a public key override should attempt to verify with that key
         var exception = Assert.Throws<IOException>(() =>
             BundleLoader.Create()
                 .WithBundlePath(bundlePath)
                 .WithSignatureVerification(true)
-                .WithPublicKey("RWSinvalidkey")
+                .WithTrustedPublicKey(SignedBundleKey)
                 .Build());
 
         // Should fail because there's no signature file, not because of missing key

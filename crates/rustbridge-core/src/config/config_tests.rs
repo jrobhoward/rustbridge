@@ -211,3 +211,21 @@ fn from_json___deserializes_init_params() {
     let seed_data: Option<bool> = config.get_init_param("seed_data");
     assert_eq!(seed_data, Some(false));
 }
+
+#[test]
+fn PluginConfig___with_setters___set_their_fields() {
+    let config = PluginConfig::default()
+        .with_data(serde_json::json!({"key": "value"}))
+        .with_init_params(serde_json::json!({"seed": true}))
+        .with_worker_threads(4)
+        .with_log_level(LogLevel::Debug)
+        .with_max_concurrent_ops(100)
+        .with_shutdown_timeout_ms(250);
+
+    assert_eq!(config.get::<String>("key").as_deref(), Some("value"));
+    assert_eq!(config.get_init_param::<bool>("seed"), Some(true));
+    assert_eq!(config.worker_threads, Some(4));
+    assert_eq!(config.log_level, LogLevel::Debug);
+    assert_eq!(config.max_concurrent_ops, 100);
+    assert_eq!(config.shutdown_timeout_ms, 250);
+}

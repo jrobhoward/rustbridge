@@ -75,9 +75,10 @@ fn main() {
         let response = match serde_json::from_slice::<Command>(&frame) {
             Ok(command) => handler.dispatch(command),
             Err(e) => {
-                // Can't determine the id from a malformed command, use 0
+                // Answer the caller's id so its request does not wait for a timeout
+                let id = protocol::frame_id(&frame).unwrap_or(0);
                 protocol::Response::error(
-                    0,
+                    id,
                     error::CODE_PROTOCOL_ERROR,
                     format!("failed to parse command: {e}"),
                 )

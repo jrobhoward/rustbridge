@@ -31,7 +31,7 @@ public class Main {
         // Load the bundle and extract the library for this platform
         var bundleLoader = BundleLoader.builder()
             .bundlePath(bundlePath)
-            .verifySignatures(false)  // We'll enable this in Chapter 5
+            .verifySignatures(false)  // Development only
             .build();
 
         var libraryPath = bundleLoader.extractLibrary();
@@ -81,7 +81,7 @@ public class Main {
 Expected output:
 
 ```
-Loaded library from: /tmp/rustbridge-bundles/json-plugin/0.1.0/release/libjson_plugin.so
+Loaded library from: /tmp/rustbridge-1234567890/libjson_plugin.so
 Is valid: true
 Prettified:
 {

@@ -4,7 +4,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ## Prerequisites
 
-- **Kotlin 2.0+** - For Java 21+ support
+- **Kotlin 2.3+**
 - **Java 21+** - Required for FFM
 - **Gradle** - For dependency management
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
@@ -17,7 +17,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.0.0"
+    kotlin("jvm") version "2.3.0"
     application
 }
 
@@ -30,10 +30,10 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:1.0.0")  // Kotlin extensions
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Kotlin extensions
+    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
 
     // Optional: for coroutine support
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
@@ -42,8 +42,8 @@ dependencies {
 }
 
 kotlin {
-    // FFM requires Java 21+
-    jvmToolchain(21)
+    // Use the Java that runs Gradle. FFM requires Java 21+
+    jvmToolchain(maxOf(21, JavaVersion.current().majorVersion.toInt()))
 }
 
 // Check if running Java 21 (needs --enable-preview for FFM)
@@ -64,10 +64,12 @@ tasks.withType<JavaExec> {
         jvmArgs("--enable-preview")
     }
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Gradle reads the program's output as UTF-8, which is not the default on Windows
+    jvmArgs("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
 }
 ```
 
-> **Important**: The `--enable-native-access=ALL-UNNAMED` flag is required for FFM to call native code. Java 21 additionally requires `--enable-preview`. Without these flags, you'll get `IllegalCallerException`.
+> **Important**: Java 21 requires `--enable-preview`; without it, loading fails with `UnsupportedClassVersionError`. `--enable-native-access=ALL-UNNAMED` allows FFM to call native code: without it, Java 21 to 25 print a warning and the calls work, and with `--illegal-native-access=deny` (a future default) loading fails with `IllegalCallerException`. A fat JAR must keep `Multi-Release: true` in its manifest; see [Fat JARs](./JAVA_FFM.md#fat-jars).
 
 ## The rustbridge-kotlin Module
 
@@ -94,7 +96,7 @@ import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 fun main() {
     val bundleLoader = BundleLoader.builder()
         .bundlePath("my-plugin-1.0.0.rbp")
-        .verifySignatures(false)  // Set true for production
+        .verifySignatures(false)  // Development only
         .build()
 
     val libraryPath = bundleLoader.extractLibrary()
@@ -145,8 +147,8 @@ Available type-safe call variants:
 // Typed request and response
 val response: EchoResponse = plugin.call("echo", EchoRequest("Hello"))
 
-// JSON request, typed response
-val response: EchoResponse = plugin.call("echo", """{"message": "Hello"}""")
+// JSON request, typed response (plugin.call with a String is the plain JSON call)
+val response: EchoResponse = plugin.callAs("echo", """{"message": "Hello"}""")
 
 // Typed request, JSON response
 val json: String = plugin.callJson("echo", EchoRequest("Hello"))
@@ -205,15 +207,37 @@ val config = pluginConfig {
 
 ```kotlin
 import io.github.jrobhoward.rustbridge.LogCallback
+import java.nio.file.Path
 
 val callback = LogCallback { level, target, message ->
     println("[$level] $target: $message")
 }
 
-FfmPluginLoader.load(pluginPath, config, callback).use { plugin ->
+// With a callback, the library path is a Path
+FfmPluginLoader.load(Path.of(pluginPath), config, callback).use { plugin ->
     plugin.call("echo", """{"message": "test"}""")
 }
 ```
+
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- Anything it throws, `Error`s included, is caught and logged through SLF4J; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `close()`): the close would never return.
+- Instances loaded from the same library file share one callback: the one given by the most
+  recently loaded instance that has one. When that instance closes, the previous one's callback
+  takes over. A bundle is extracted to a new directory on each load, so instances loaded from
+  bundles each have their own.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`close()` refuses new calls at once and stops the plugin, which takes up to about twice
+`shutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other threads before it unloads the library. If they
+have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
+is logged.
 
 ## Coroutines Integration
 
@@ -246,7 +270,7 @@ runBlocking {
     FfmPluginLoader.load(pluginPath).use { plugin ->
         val results = (1..100).map { i ->
             async(Dispatchers.IO) {
-                plugin.callTyped<EchoResponse>("echo", EchoRequest("Message $i"))
+                plugin.call<EchoRequest, EchoResponse>("echo", EchoRequest("Message $i"))
             }
         }.awaitAll()
 
@@ -293,7 +317,7 @@ result.getOrNull()                           // Returns value or null
 result.getOrThrow()                          // Returns value or throws
 result.getOrElse { EchoResponse("", 0) }     // Returns value or default
 result.map { it.message }                    // Transform success value
-result.recover { "fallback" }               // Recover from error
+result.recover { EchoResponse("fallback", 0) } // Recover from error
 result.onSuccess { println(it) }            // Side effect on success
 result.onError { println(it.message) }      // Side effect on error
 result.toResult()                           // Convert to kotlin.Result
@@ -301,33 +325,50 @@ result.toResult()                           // Convert to kotlin.Result
 
 ## Binary Transport
 
+Each request and response is a `#[repr(C)]` struct on the plugin side; on the Kotlin side, extend `BinaryStruct` with the same layout:
+
 ```kotlin
-import java.lang.foreign.*
-import java.nio.charset.StandardCharsets
+import io.github.jrobhoward.rustbridge.Plugin
+import io.github.jrobhoward.rustbridge.ffm.BinaryStruct
+import io.github.jrobhoward.rustbridge.ffm.FfmPlugin
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
 
 const val MSG_ECHO = 1
 
-val ECHO_REQUEST_LAYOUT: StructLayout = MemoryLayout.structLayout(
-    ValueLayout.JAVA_BYTE.withName("version"),
-    MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_BYTE).withName("_reserved"),
-    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("message"),
-    ValueLayout.JAVA_INT.withName("message_len")
-)
+/** The plugin's #[repr(C)] EchoRequestRaw: version, 3 reserved bytes, message[256], message_len */
+class EchoRequestRaw(arena: Arena, message: String) : BinaryStruct(arena.allocate(BYTE_SIZE)) {
+    init {
+        segment.fill(0)
+        setByte(0, 1)                         // version
+        setFixedString(message, 4, 256, 260)  // message and message_len
+    }
+
+    override fun byteSize(): Long = BYTE_SIZE
+
+    companion object {
+        const val BYTE_SIZE = 264L
+    }
+}
+
+/** The plugin's #[repr(C)] EchoResponseRaw: as the request, then length */
+class EchoResponseRaw(bytes: ByteArray) : BinaryStruct(MemorySegment.ofArray(bytes)) {
+    val length: Int get() = getInt(264)
+
+    override fun byteSize(): Long = 268
+}
 
 fun Plugin.callBinaryEcho(message: String): Int {
+    // Binary calls are on FfmPlugin, the type FfmPluginLoader returns
+    val ffmPlugin = this as FfmPlugin
     Arena.ofConfined().use { arena ->
-        val request = arena.allocate(ECHO_REQUEST_LAYOUT)
-        request.set(ValueLayout.JAVA_BYTE, 0, 1.toByte())  // version
-
-        val msgBytes = message.toByteArray(StandardCharsets.UTF_8)
-        MemorySegment.copy(msgBytes, 0, request, 4, msgBytes.size)
-        request.set(ValueLayout.JAVA_INT, 260, msgBytes.size)
-
-        val response = callRaw(MSG_ECHO, request, 268)
-        return response.get(ValueLayout.JAVA_INT, 264)
+        val request = EchoRequestRaw(arena, message)
+        return EchoResponseRaw(ffmPlugin.callRawBytes(MSG_ECHO, request)).length
     }
 }
 ```
+
+`callRawBytes` copies the response into a `byte[]` and frees the plugin's memory before it returns, so there is nothing to close. The request's memory must stay valid during the call; `byteSize()` may not be larger than it, or `callRawBytes` throws `IllegalArgumentException`.
 
 ## Plugin Lifecycle Helpers
 
@@ -368,6 +409,7 @@ val lazyPlugin by lazyPlugin(pluginPath) {
 import io.github.jrobhoward.rustbridge.*
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
 import io.github.jrobhoward.rustbridge.kotlin.*
+import java.nio.file.Path
 import kotlinx.coroutines.*
 
 data class AddRequest(val a: Long, val b: Long)
@@ -383,7 +425,7 @@ fun main() = runBlocking {
     }
 
     FfmPluginLoader.load(
-        "target/release/libcalculator_plugin.so",
+        Path.of("target/release/libcalculator_plugin.so"),
         config,
         callback
     ).use { plugin ->

@@ -60,6 +60,21 @@ where
     })
 }
 
+/// Catch panics in exports that have no way to return an error buffer
+///
+/// Behaves like [`catch_panic`], but frees the error buffer and returns
+/// `fallback` when a panic is caught.
+pub(crate) fn catch_panic_or<F, R>(handle_id: u64, fallback: R, f: F) -> R
+where
+    F: FnOnce() -> R + panic::UnwindSafe,
+{
+    catch_panic(handle_id, f).unwrap_or_else(|mut error_buffer| {
+        // SAFETY: the buffer was just created by catch_panic and is freed only here
+        unsafe { error_buffer.free() };
+        fallback
+    })
+}
+
 /// Convert a panic payload to a human-readable string
 ///
 /// Handles common panic payload types (&str, String) and provides

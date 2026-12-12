@@ -77,7 +77,7 @@ async fn handle_request(
 
 **Java:**
 ```java
-String request = """{"message": "Hello"}""";
+String request = "{\"message\": \"Hello\"}";
 String response = plugin.call("echo", request);
 // response: {"message":"Hello","length":5}
 ```
@@ -115,6 +115,9 @@ Binary transport uses C-compatible structs for high-performance scenarios.
 - Message structure is fixed and well-defined
 - Calling from C/C++/Java FFM where struct mapping is natural
 - High-frequency calls (>10K ops/s)
+
+Binary calls are not limited by `max_concurrent_ops` and are not counted in the rejected-request
+count: that limit applies to JSON calls only.
 
 ### Defining Binary Messages (Rust)
 
@@ -179,7 +182,7 @@ impl EchoRequestRaw {
 ### Registering Binary Handlers
 
 ```rust
-use rustbridge_ffi::register_binary_handler;
+use rustbridge::{PluginError, PluginHandle, PluginResult, register_binary_handler};
 
 pub fn register_handlers() {
     register_binary_handler(MSG_ECHO, handle_echo_raw);
@@ -191,8 +194,9 @@ fn handle_echo_raw(_handle: &PluginHandle, request: &[u8]) -> PluginResult<Vec<u
         return Err(PluginError::HandlerError("Request too small".into()));
     }
 
-    // Parse request (safe: validated size, repr(C) struct)
-    let req = unsafe { &*(request.as_ptr() as *const EchoRequestRaw) };
+    // Parse request (safe: validated size, repr(C) struct). The bytes are not
+    // necessarily aligned for the struct, so copy it out instead of casting.
+    let req = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<EchoRequestRaw>()) };
 
     // Validate version
     if req.version != EchoRequestRaw::VERSION {
@@ -228,63 +232,90 @@ All in-process FFI languages (Java, C#, Python, Go, Rust) use JSON and binary tr
 ### Java FFM (Java 21+)
 
 ```java
-import java.lang.foreign.*;
+import io.github.jrobhoward.rustbridge.ffm.BinaryStruct;
+import io.github.jrobhoward.rustbridge.ffm.FfmPlugin;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
 
-// Define struct layout
-public static final StructLayout ECHO_REQUEST_LAYOUT = MemoryLayout.structLayout(
-    ValueLayout.JAVA_BYTE.withName("version"),
-    MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_BYTE).withName("_reserved"),
-    MemoryLayout.sequenceLayout(256, ValueLayout.JAVA_BYTE).withName("message"),
-    ValueLayout.JAVA_INT.withName("message_len")
-);
+public static final int MSG_ECHO = 1;
 
-// Create and populate request
+/** The plugin's #[repr(C)] EchoRequestRaw: version, 3 reserved bytes, message[256], message_len */
+static final class EchoRequestRaw extends BinaryStruct {
+    static final long BYTE_SIZE = 264;
+
+    EchoRequestRaw(Arena arena, String message) {
+        super(arena.allocate(BYTE_SIZE));
+        segment.fill((byte) 0);
+        setByte(0, (byte) 1);                  // version
+        setFixedString(message, 4, 256, 260);  // message and message_len
+    }
+
+    @Override
+    public long byteSize() {
+        return BYTE_SIZE;
+    }
+}
+
+/** The plugin's #[repr(C)] EchoResponseRaw: as the request, then length */
+static final class EchoResponseRaw extends BinaryStruct {
+    EchoResponseRaw(byte[] bytes) {
+        super(MemorySegment.ofArray(bytes));
+    }
+
+    int length() {
+        return getInt(264);
+    }
+
+    @Override
+    public long byteSize() {
+        return 268;
+    }
+}
+
+// Binary calls are on FfmPlugin, the type FfmPluginLoader returns
+FfmPlugin ffmPlugin = (FfmPlugin) plugin;
+
 try (Arena arena = Arena.ofConfined()) {
-    MemorySegment request = arena.allocate(ECHO_REQUEST_LAYOUT);
-    request.set(ValueLayout.JAVA_BYTE, 0, (byte) 1);  // version
+    EchoRequestRaw request = new EchoRequestRaw(arena, "Hello");
 
-    // Set message
-    String msg = "Hello";
-    byte[] msgBytes = msg.getBytes(StandardCharsets.UTF_8);
-    MemorySegment.copy(msgBytes, 0, request, 4, msgBytes.length);
-    request.set(ValueLayout.JAVA_INT, 260, msgBytes.length);  // message_len
-
-    // Call binary transport
-    MemorySegment response = plugin.callRaw(MSG_ECHO, request, 268);
-
-    // Read response
-    int length = response.get(ValueLayout.JAVA_INT, 264);
+    // The response is copied into a byte array, and its native memory freed, before this returns
+    EchoResponseRaw response = new EchoResponseRaw(ffmPlugin.callRawBytes(MSG_ECHO, request));
+    System.out.println("Length: " + response.length());
 }
 ```
 
-### Java FFM Zero-Copy
-
-For maximum performance, use zero-copy response handling:
-
-```java
-// Returns RawResponse with direct native memory access
-RawResponse response = plugin.callRawZeroCopy(MSG_ECHO, request);
-try {
-    int length = response.segment().get(ValueLayout.JAVA_INT, 264);
-} finally {
-    response.close();  // Frees native memory
-}
-```
+`callRawBytes` copies the response into a `byte[]` and frees the plugin's memory before it returns, so there is nothing to close. The request's memory must stay valid during the call; `byteSize()` may not be larger than it, or `callRawBytes` throws `IllegalArgumentException`.
 
 ### C# (.NET)
 
 ```csharp
+using System.Runtime.InteropServices;
+using RustBridge;
+
+// Usage
+const int MsgEcho = 1;
+
+var request = new EchoRequestRaw { Version = 1 };
+request.SetMessage("Hello");
+
+var response = plugin.CallRaw<EchoRequestRaw, EchoResponseRaw>(MsgEcho, request);
+
+Console.WriteLine($"Length: {response.Length}");
+
+// Structs matching the plugin's #[repr(C)] types
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
-public unsafe struct EchoRequestRaw
+public unsafe struct EchoRequestRaw : IBinaryStruct
 {
     public byte Version;
     private fixed byte _reserved[3];
     private fixed byte _message[256];
     public uint MessageLen;
 
+    public int ByteSize => 264;
+
     public void SetMessage(string msg)
     {
-        var bytes = Encoding.UTF8.GetBytes(msg);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(msg);
         var len = Math.Min(bytes.Length, 256);
         fixed (byte* ptr = _message)
         {
@@ -294,11 +325,17 @@ public unsafe struct EchoRequestRaw
     }
 }
 
-// Usage
-var request = new EchoRequestRaw { Version = 1 };
-request.SetMessage("Hello");
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+public unsafe struct EchoResponseRaw : IBinaryStruct
+{
+    public byte Version;
+    private fixed byte _reserved[3];
+    private fixed byte _message[256];
+    public uint MessageLen;
+    public uint Length;
 
-var response = plugin.CallRaw(MSG_ECHO, ref request, 268);
+    public int ByteSize => 268;
+}
 ```
 
 ### Python (ctypes)
@@ -307,7 +344,6 @@ var response = plugin.CallRaw(MSG_ECHO, ref request, 268);
 from ctypes import Structure, c_uint8, c_uint32, c_char, sizeof
 
 class EchoRequestRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -316,7 +352,6 @@ class EchoRequestRaw(Structure):
     ]
 
 class EchoResponseRaw(Structure):
-    _pack_ = 1
     _fields_ = [
         ("version", c_uint8),
         ("_reserved", c_uint8 * 3),
@@ -387,9 +422,10 @@ fn call_binary(plugin: &rustbridge_consumer::NativePlugin) -> ConsumerResult<()>
     // Call binary transport
     let response = plugin.call_raw(MSG_ECHO, request_bytes)?;
 
-    // Parse response
-    let result: &EchoResponseRaw = unsafe {
-        &*(response.as_ptr() as *const EchoResponseRaw)
+    // Parse response (the bytes are not necessarily aligned, so copy the struct out)
+    assert!(response.len() >= std::mem::size_of::<EchoResponseRaw>());
+    let result = unsafe {
+        std::ptr::read_unaligned(response.as_ptr().cast::<EchoResponseRaw>())
     };
     println!("Length: {}", result.length);
 
@@ -505,10 +541,13 @@ fn handle_request(request: &[u8]) -> PluginResult<Vec<u8>> {
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 2 | InvalidRequest (bad size/version) |
-| 4 | HandlerNotFound (unknown message ID) |
-| 5 | HandlerError (processing failed) |
-| 11 | InternalError (panic caught) |
+| 1 | Invalid handle, or plugin not active |
+| 6 | Unknown message ID |
+| 7 | Handler returned a `HandlerError`, such as for a bad size or version |
+| 11 | Panic caught, or response too large |
+
+A handler that returns another `PluginError` gives that error's code. See
+[FFI.md](./FFI.md#error-codes) for the full list.
 
 ### Response Structure
 
@@ -516,12 +555,14 @@ Binary responses use `RbResponse` wrapper:
 
 ```c
 typedef struct {
-    uint8_t* data;      // Pointer to response struct
-    size_t len;         // Response size
-    size_t capacity;    // Allocation capacity
-    uint32_t error_code; // 0 = success
+    uint32_t error_code; // 0 = success, non-zero = error
+    uint32_t len;        // Response size in bytes
+    uint32_t capacity;   // Allocation capacity
+    void* data;          // Response struct bytes (or error message)
 } RbResponse;
 ```
+
+`data` is not necessarily aligned for the response struct, so copy the bytes out before interpreting them. All the provided host loaders do this.
 
 ## Migration Checklist
 
@@ -532,7 +573,7 @@ When migrating a JSON endpoint to binary:
 - [ ] Implement and register binary handler
 - [ ] Generate C header with CLI
 - [ ] Create Java/C#/Python struct wrappers
-- [ ] Update client code to use `callRaw()`
+- [ ] Update client code to use the binary call (`callRawBytes` in Java/Kotlin, `CallRaw` in C#, `call_raw` in Python and Rust, `CallRaw` in Go)
 - [ ] Benchmark to verify improvement
 
 ## Performance Tips

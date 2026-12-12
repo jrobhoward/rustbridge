@@ -22,8 +22,8 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:1.0.0")       // Java 21+
-    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:1.0.0")  // Optional: Kotlin extensions
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")       // Java 21+
+    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Optional: Kotlin extensions
 }
 ```
 
@@ -33,7 +33,7 @@ Or for Maven:
 <dependency>
     <groupId>io.github.jrobhoward.rustbridge</groupId>
     <artifactId>rustbridge-ffm</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -66,7 +66,7 @@ Or manually in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
 ```
 
 **Note**: Rust consumers must be created as separate projects with `cargo new` to avoid Cargo workspace conflicts.
@@ -74,17 +74,24 @@ rustbridge-consumer = "2.0"
 ### Go
 
 ```bash
-go get github.com/jrobhoward/rustbridge-go
+go get github.com/jrobhoward/rustbridge/rustbridge-go
 ```
 
 ### Erlang
 
-Add as a git dependency in `rebar.config` (not yet published to hex.pm):
+Not published to Hex ([why](./VERSIONING.md#erlang)). Clone this repository, and link the Erlang package into your project's `_checkouts` directory:
+
+```bash
+git clone https://github.com/jrobhoward/rustbridge.git
+cd my-project
+mkdir -p _checkouts
+ln -s /path/to/rustbridge/rustbridge-erlang _checkouts/rustbridge
+```
+
+Then add it to `rebar.config`:
 
 ```erlang
-{deps, [
-    {rustbridge, {git, "https://github.com/jrobhoward/rustbridge.git", {branch, "main"}}}
-]}.
+{deps, [rustbridge]}.
 ```
 
 ## Building from Source

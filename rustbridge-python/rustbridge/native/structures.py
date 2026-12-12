@@ -1,6 +1,17 @@
 """ctypes structures for FFI interop."""
 
-from ctypes import CFUNCTYPE, POINTER, Structure, c_char_p, c_size_t, c_uint8, c_uint32, c_uint64
+from ctypes import (
+    CFUNCTYPE,
+    POINTER,
+    Structure,
+    c_char_p,
+    c_size_t,
+    c_uint8,
+    c_uint32,
+    c_uint64,
+    c_void_p,
+    string_at,
+)
 
 
 class FfiBuffer(Structure):
@@ -44,7 +55,7 @@ class FfiBuffer(Structure):
         if self.is_empty():
             return b""
         # Create bytes from the pointer and length
-        return bytes(self.data[: self.len])
+        return string_at(self.data, self.len)
 
     def get_string(self, encoding: str = "utf-8") -> str:
         """
@@ -99,7 +110,7 @@ class RbResponse(Structure):
         """Get the response data as bytes."""
         if not self.data or self.len == 0:
             return b""
-        return bytes(self.data[: self.len])
+        return string_at(self.data, self.len)
 
     def get_error_message(self) -> str:
         """Get error message if this is an error response."""
@@ -109,5 +120,6 @@ class RbResponse(Structure):
 
 
 # Log callback function type
-# void (*)(uint8_t level, const char* target, const char* message, size_t message_len)
-LogCallbackFnType = CFUNCTYPE(None, c_uint8, c_char_p, c_char_p, c_size_t)
+# void (*)(uint8_t level, const char* target, const uint8_t* message, size_t message_len)
+# The message is not null-terminated, so it must not be c_char_p
+LogCallbackFnType = CFUNCTYPE(None, c_uint8, c_char_p, c_void_p, c_size_t)

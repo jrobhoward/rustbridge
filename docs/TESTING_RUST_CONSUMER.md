@@ -73,7 +73,7 @@ Integration tests should:
 
 ```rust
 #[test]
-#[ignore]  // Requires hello-plugin to be built
+#[ignore = "requires hello-plugin to be built"]
 fn integration___hello_plugin___echo_roundtrip() {
     let plugin = NativePluginLoader::load(
         "../../target/release/libhello_plugin.so"
@@ -91,11 +91,12 @@ Tests are organized in each module file:
 
 ```
 src/
-├── error.rs          # ConsumerError tests
-├── ffi_bindings.rs   # FfiBuffer and RbResponse tests
-├── loader.rs         # NativePluginLoader tests
-├── plugin.rs         # NativePlugin tests
-└── lib.rs            # Module exports
+├── error.rs              # ConsumerError tests
+├── ffi_bindings.rs       # FfiBuffer and RbResponse tests
+├── loader.rs             # NativePluginLoader tests
+├── log_callback_tests.rs # Log callback slot tests (for log_callback.rs)
+├── plugin.rs             # NativePlugin tests
+└── lib.rs                # Module exports
 ```
 
 ## Mocking
@@ -105,30 +106,35 @@ Since the consumer crate deals with dynamic library loading, most tests are:
 2. **Error path tests** - Verify error handling for invalid inputs
 3. **Integration tests** - Test with real plugins (marked `#[ignore]`)
 
-For callback testing, use `Arc<AtomicBool>` to verify callbacks are invoked:
+To test a log callback, load a plugin with one and count what it receives. Each plugin has its own callback, given to `load_with_config`:
 
 ```rust
 #[test]
-fn ffi_log_callback___with_callback___invokes_callback() {
+#[ignore = "requires hello-plugin to be built"]
+fn NativePluginLoader___load_with_config___with_log_callback___receives_logs() {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let called = Arc::new(AtomicBool::new(false));
-    let called_clone = called.clone();
-
-    let callback: LogCallbackFn = Arc::new(move |level, target, message| {
-        assert_eq!(level, LogLevel::Info);
-        called_clone.store(true, Ordering::SeqCst);
+    let log_count = Arc::new(AtomicUsize::new(0));
+    let log_count_clone = log_count.clone();
+    let callback: LogCallbackFn = Arc::new(move |_level, _target, _message| {
+        log_count_clone.fetch_add(1, Ordering::SeqCst);
     });
+    let config = PluginConfig::default().with_log_level(LogLevel::Debug);
+    let plugin = NativePluginLoader::load_with_config(
+        "../../target/release/libhello_plugin.so",
+        &config,
+        Some(callback),
+    )
+    .unwrap();
 
-    set_log_callback(Some(callback));
+    plugin.call("echo", r#"{"message":"log test"}"#).unwrap();
 
-    // Invoke the callback...
-
-    assert!(called.load(Ordering::SeqCst));
-    set_log_callback(None);  // Clean up
+    assert!(log_count.load(Ordering::SeqCst) > 0);
 }
 ```
+
+The callback can run on the plugin's own threads as well as the calling thread, so count with atomics or a `Mutex`, not a `Cell`.
 
 ## Test Dependencies
 

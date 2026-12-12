@@ -1,4 +1,4 @@
-# Section 3: Python Consumer
+# Section 2: Python Consumer
 
 In this section, you'll implement synchronized plugin access in Python using `queue.Queue` and `concurrent.futures`.
 
@@ -31,7 +31,7 @@ pip install rustbridge
 Copy the bundle and verify it works:
 
 ```bash
-cp ../../sync-demo-0.1.0.rbp .
+cp ../../target/bundle/sync-demo-0.1.0.rbp .
 python main.py
 ```
 
@@ -48,18 +48,39 @@ Look at `main.py`:
 
 ```python
 import json
+from dataclasses import dataclass
 from rustbridge.core import BundleLoader
 
-bundle_path = "sync-demo-0.1.0.rbp"
 
-loader = BundleLoader(verify_signatures=False)
-with loader.load(bundle_path) as plugin:
-    request = {"message": "Hello from Python!"}
-    response_json = plugin.call("echo", json.dumps(request))
-    response = json.loads(response_json)
+@dataclass
+class EchoRequest:
+    message: str
 
-    print(f"Response: {response['message']}")
-    print(f"Length: {response['length']}")
+
+@dataclass
+class EchoResponse:
+    message: str
+    length: int
+
+
+def main():
+    bundle_path = "sync-demo-0.1.0.rbp"
+
+    loader = BundleLoader(verify_signatures=False)
+    with loader.load(bundle_path) as plugin:
+        request = EchoRequest(message="Hello from Python!")
+        request_json = json.dumps({"message": request.message})
+
+        response_json = plugin.call("echo", request_json)
+        response_dict = json.loads(response_json)
+        response = EchoResponse(**response_dict)
+
+        print(f"Response: {response.message}")
+        print(f"Length: {response.length}")
+
+
+if __name__ == "__main__":
+    main()
 ```
 
 Key points:
@@ -358,7 +379,7 @@ if __name__ == "__main__":
 python main.py
 ```
 
-Expected output:
+Expected output, from one run. The order of the calls and the queue counts change from run to run. On Windows, each sleep lasts until the next tick of the system timer, so the times are 10-20% longer:
 
 ```
 === Synchronized Plugin Demo (Python) ===
@@ -428,6 +449,8 @@ completion.set_exception(e)
 Errors are propagated through the `Future`:
 
 ```python
+from rustbridge.core.plugin_exception import PluginException
+
 try:
     response = sync_plugin.call("invalid.tag", "{}")
 except PluginException as e:
@@ -443,12 +466,11 @@ except PluginException as e:
 
 ## Summary
 
-You've now implemented the synchronized plugin access pattern in all three languages:
+You've now implemented the synchronized plugin access pattern in two languages:
 
 | Language | Queue Type | Future Type | Key Classes |
 |----------|-----------|-------------|-------------|
 | C# | `BlockingCollection<T>` | `Task<T>` | `TaskCompletionSource` |
-| Java | `ArrayBlockingQueue` | `CompletableFuture<T>` | `Thread` |
 | Python | `queue.Queue` | `Future` | `threading.Thread` |
 
 The pattern is consistent across languages:
@@ -458,6 +480,10 @@ The pattern is consistent across languages:
 4. Graceful shutdown with queue draining
 
 ## Next Steps
+
+Continue to the Rust implementation.
+
+[Continue to Section 3: Rust Consumer →](./03-rust-consumer.md)
 
 You now have production-ready patterns for serialized plugin access. Consider:
 

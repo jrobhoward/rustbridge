@@ -16,10 +16,7 @@ use std::thread;
 /// Create a PluginConfig with minimal resource usage for tests.
 /// Uses 1 worker thread to minimize resource consumption when creating many handles.
 fn test_config() -> PluginConfig {
-    PluginConfig {
-        worker_threads: Some(1),
-        ..Default::default()
-    }
+    PluginConfig::default().with_worker_threads(1)
 }
 
 /// Minimal test plugin

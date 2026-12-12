@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use minisign::SecretKeyBox;
 use rustbridge_bundle::{BundleBuilder, BundleLoader, Manifest, Platform, SigningKey};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use yansi::{Condition, Paint, Style};
@@ -63,13 +63,12 @@ pub fn create(
 
     // Generate and add C header if requested
     if let Some(header_spec) = generate_header {
-        let parts: Vec<&str> = header_spec.splitn(2, ':').collect();
-        if parts.len() != 2 {
-            anyhow::bail!(
-                "Invalid generate-header format: {header_spec}. Expected SOURCE:HEADER_NAME"
-            );
-        }
-        let (source_file, header_name) = (parts[0], parts[1]);
+        let (source_file, header_name) =
+            crate::spec::split_source(&header_spec).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Invalid generate-header format: {header_spec}. Expected SOURCE:HEADER_NAME"
+                )
+            })?;
 
         println!("  Generating C header: {source_file} -> schema/{header_name}");
 
@@ -91,13 +90,12 @@ pub fn create(
 
     // Generate and add JSON Schema if requested
     if let Some(schema_spec) = generate_schema {
-        let parts: Vec<&str> = schema_spec.splitn(2, ':').collect();
-        if parts.len() != 2 {
-            anyhow::bail!(
-                "Invalid generate-schema format: {schema_spec}. Expected SOURCE:SCHEMA_NAME"
-            );
-        }
-        let (source_file, schema_name) = (parts[0], parts[1]);
+        let (source_file, schema_name) =
+            crate::spec::split_source(&schema_spec).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Invalid generate-schema format: {schema_spec}. Expected SOURCE:SCHEMA_NAME"
+                )
+            })?;
 
         println!("  Generating JSON Schema: {source_file} -> schema/{schema_name}");
 
@@ -148,10 +146,7 @@ pub fn create(
 
     // Add SBOM files
     if !sbom_files.is_empty() {
-        let mut sbom = rustbridge_bundle::Sbom {
-            cyclonedx: None,
-            spdx: None,
-        };
+        let mut sbom = rustbridge_bundle::Sbom::default();
 
         for (source, archive_name) in sbom_files {
             println!("  Adding SBOM: {source} -> sbom/{archive_name}");
@@ -189,10 +184,8 @@ pub fn create(
     } else if !custom_metadata.is_empty() {
         // Even with --no-metadata, allow custom metadata
         let custom: HashMap<String, String> = custom_metadata.iter().cloned().collect();
-        let build_info = rustbridge_bundle::BuildInfo {
-            custom: Some(custom),
-            ..Default::default()
-        };
+        let mut build_info = rustbridge_bundle::BuildInfo::default();
+        build_info.custom = Some(custom);
         builder = builder.with_build_info(build_info);
         for (key, value) in custom_metadata {
             println!("  Custom metadata: {key}={value}");
@@ -236,16 +229,19 @@ pub fn combine(
         loaders.push(loader);
     }
 
+    let schemas = loaders
+        .iter_mut()
+        .map(read_schemas)
+        .collect::<Result<Vec<_>>>()?;
+
     // Get reference manifest from first bundle
     let first_manifest = loaders[0].manifest();
 
-    // Check schema checksums
-    let first_checksum = first_manifest.get_schema_checksum();
-    for (i, loader) in loaders.iter().enumerate().skip(1) {
-        let this_checksum = loader.manifest().get_schema_checksum();
-        if first_checksum != this_checksum {
+    // Check that the schemas are the same
+    for (i, other) in schemas.iter().enumerate().skip(1) {
+        if *other != schemas[0] {
             let msg = format!(
-                "Schema checksum mismatch between {} and {}",
+                "Schema mismatch between {} and {}",
                 bundle_paths[0], bundle_paths[i]
             );
             match schema_mismatch_mode {
@@ -264,10 +260,11 @@ pub fn combine(
     manifest.plugin.license = first_manifest.plugin.license.clone();
     manifest.plugin.repository = first_manifest.plugin.repository.clone();
 
-    // Copy schema checksum from first bundle
-    if let Some(checksum) = first_manifest.get_schema_checksum() {
-        manifest.set_schema_checksum(checksum.to_string());
-    }
+    // The schemas, notices and license come from the first bundle
+    manifest.schema_checksum = first_manifest.schema_checksum.clone();
+    manifest.schemas = first_manifest.schemas.clone();
+    manifest.notices = first_manifest.notices.clone();
+    manifest.license_file = first_manifest.license_file.clone();
 
     let mut builder = BundleBuilder::new(manifest);
 
@@ -378,7 +375,18 @@ pub fn combine(
         if let Some(bi) = entry.source_build_info {
             builder.set_variant_build_info(platform, &entry.variant_name, bi)?;
         }
-        if let Some(sbom) = entry.source_sbom {
+        if let Some(mut sbom) = entry.source_sbom {
+            // SBOMs of different bundles can have the same file name
+            for path in [&mut sbom.cyclonedx, &mut sbom.spdx].into_iter().flatten() {
+                let contents = loaders[entry.bundle_idx].read_file(path)?;
+                let file_name = path.rsplit('/').next().unwrap_or(path);
+                let new_path = format!(
+                    "sbom/{}/{}/{file_name}",
+                    entry.platform_str, entry.variant_name
+                );
+                builder = builder.add_bytes(&new_path, contents);
+                *path = new_path;
+            }
             builder.set_variant_sbom(platform, &entry.variant_name, sbom)?;
         }
         if let Some(sc) = entry.source_schema_checksum {
@@ -439,6 +447,22 @@ pub fn combine(
     Ok(())
 }
 
+/// Read all schema files of a bundle, to compare them with those of another
+///
+/// Line endings are normalized, because Git can check out the same file with
+/// different ones on Windows.
+fn read_schemas(loader: &mut BundleLoader) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut schemas = BTreeMap::new();
+    for file in loader.list_files() {
+        if file.starts_with("schema/") {
+            let mut contents = loader.read_file(&file)?;
+            contents.retain(|byte| *byte != b'\r');
+            schemas.insert(file, contents);
+        }
+    }
+    Ok(schemas)
+}
+
 /// Create a slimmed bundle with a subset of platforms/variants.
 pub fn slim(
     input_path: &str,
@@ -468,9 +492,11 @@ pub fn slim(
     // Preserve source bundle_version (don't downgrade "1.1" to "1.0")
     manifest.bundle_version = source_manifest.bundle_version.clone();
 
-    // Copy schema checksum if present
-    if let Some(checksum) = source_manifest.get_schema_checksum() {
-        manifest.set_schema_checksum(checksum.to_string());
+    manifest.schema_checksum = source_manifest.schema_checksum.clone();
+    manifest.schemas = source_manifest.schemas.clone();
+    manifest.license_file = source_manifest.license_file.clone();
+    if !exclude_docs {
+        manifest.notices = source_manifest.notices.clone();
     }
 
     // Copy top-level build_info if present
@@ -653,10 +679,10 @@ pub fn list(bundle_path: &str, show_build: bool, show_variants: bool) -> Result<
     }
 
     println!("\nPlatforms:");
-    for (platform, info) in &manifest.platforms {
+    for (platform, info) in BTreeMap::from_iter(&manifest.platforms) {
         println!("  {platform}:");
         if show_variants {
-            for (variant_name, variant_info) in &info.variants {
+            for (variant_name, variant_info) in BTreeMap::from_iter(&info.variants) {
                 println!("    Variant: {variant_name}");
                 println!("      Library: {}", variant_info.library);
                 println!("      Checksum: {}", variant_info.checksum);
@@ -687,7 +713,8 @@ pub fn list(bundle_path: &str, show_build: bool, show_variants: bool) -> Result<
             }
         } else {
             // Just show variant names
-            let variant_names: Vec<&str> = info.variants.keys().map(|s| s.as_str()).collect();
+            let mut variant_names: Vec<&str> = info.variants.keys().map(|s| s.as_str()).collect();
+            variant_names.sort_unstable();
             println!("    Variants: {}", variant_names.join(", "));
         }
     }
@@ -759,24 +786,37 @@ fn collect_build_info() -> rustbridge_bundle::BuildInfo {
         Some("local".to_string())
     };
 
-    // Get rustc version if available
-    let compiler = std::process::Command::new("rustc")
-        .arg("--version")
+    let rustc_version = std::process::Command::new("rustc")
+        .arg("-vV")
         .output()
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|v| v.trim().to_string());
+        .unwrap_or_default();
+    let (compiler, host) = parse_rustc_version(&rustc_version);
 
-    BuildInfo {
-        built_at: Some(chrono_lite_now()),
-        built_by,
-        host: None,
-        compiler,
-        rustbridge_version: Some(env!("CARGO_PKG_VERSION").to_string()),
-        git: collect_git_info(),
-        custom: None,
-    }
+    let mut build_info = BuildInfo::default();
+    build_info.built_at = Some(chrono_lite_now());
+    build_info.built_by = built_by;
+    build_info.compiler = compiler;
+    build_info.host = host;
+    build_info.rustbridge_version = Some(env!("CARGO_PKG_VERSION").to_string());
+    build_info.git = collect_git_info();
+    build_info
+}
+
+/// Read the compiler version and host triple from the output of `rustc -vV`.
+fn parse_rustc_version(output: &str) -> (Option<String>, Option<String>) {
+    let mut lines = output.lines();
+    let compiler = lines
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(String::from);
+    let host = lines
+        .find_map(|line| line.strip_prefix("host:"))
+        .map(|host| host.trim().to_string());
+    (compiler, host)
 }
 
 /// Collect git information.
@@ -798,12 +838,7 @@ fn collect_git_info() -> Option<rustbridge_bundle::GitInfo> {
         .trim()
         .to_string();
 
-    let mut git_info = GitInfo {
-        commit,
-        branch: None,
-        tag: None,
-        dirty: None,
-    };
+    let mut git_info = GitInfo::new(commit);
 
     // Get branch name
     if let Ok(output) = std::process::Command::new("git")
@@ -897,7 +932,7 @@ fn chrono_lite_now() -> String {
 
 /// Load a signing key from a file.
 ///
-/// Prompts the user for the password to decrypt the key.
+/// Takes the password to decrypt the key from `RUSTBRIDGE_SIGNING_KEY_PASSWORD`, or else prompts for it.
 fn load_signing_key(key_path: &str) -> Result<SigningKey> {
     // Read the secret key file
     let key_str = fs::read_to_string(key_path).context("Failed to read key file")?;
@@ -919,14 +954,22 @@ fn load_signing_key(key_path: &str) -> Result<SigningKey> {
         .trim()
         .to_string();
 
-    // Prompt for password
-    println!("Enter password for signing key: ");
-    let password = rpassword::read_password().context("Failed to read password")?;
+    let password = match crate::password::from_environment() {
+        Some(password) => password,
+        None => crate::password::prompt(&format!(
+            "Enter password for signing key (or set {}): ",
+            crate::password::PASSWORD_VARIABLE
+        ))?,
+    };
 
     // Decrypt the key
     SigningKey::from_minisign(&key_str, Some(password), public_key)
         .map_err(|_| anyhow::anyhow!("Invalid password or corrupted key file"))
 }
+
+#[cfg(test)]
+#[path = "bundle/bundle_tests.rs"]
+mod bundle_tests;
 
 #[cfg(test)]
 mod tests {

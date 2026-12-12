@@ -7,6 +7,7 @@ pub type PluginResult<T> = Result<T, PluginError>;
 
 /// Error type for plugin operations
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum PluginError {
     /// Plugin is not in a valid state for the requested operation
     #[error("invalid lifecycle state: expected {expected}, got {actual}")]

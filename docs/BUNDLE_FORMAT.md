@@ -346,7 +346,7 @@ rustbridge bundle create \
 
 ## Schema Checksum
 
-The `schema_checksum` field contains a combined hash of all schema files, used to verify schema compatibility when combining bundles:
+The `schema_checksum` field contains a combined hash of all schema files, for comparing the schemas of bundles:
 
 ```json
 {
@@ -379,7 +379,7 @@ This checksum is computed by hashing the concatenation of all schema file checks
 | `schema_checksum` | string | Combined hash of schema files |
 | `notices` | string | Path to third-party license notices file |
 | `license_file` | string | Path to the plugin's own license file |
-| `public_key` | string | Minisign public key for signature verification |
+| `public_key` | string | Minisign public key the bundle was signed with (not proof of who signed it, see [Trust Model](#trust-model)) |
 | `api` | object | API metadata including message definitions |
 | `schemas` | object | Schema file references |
 | `bridges` | object | Bridge libraries |
@@ -398,6 +398,9 @@ Platform keys follow the pattern: `{os}-{arch}`
 | macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` | M1/M2/M3 Macs |
 | Windows x64 | `windows-x86_64` | `{name}.dll` | No `lib` prefix |
 | Windows ARM64 | `windows-aarch64` | `{name}.dll` | Surface Pro X, etc. |
+| FreeBSD x86_64 | `freebsd-x86_64` | `lib{name}.so` | Rust and Python hosts only, not tested in CI |
+
+Loaders ignore platforms that they don't know. Before Rust 3.0 and Erlang 2.0, those hosts refuse to open a bundle that has one, so leave FreeBSD out of bundles for them.
 
 ### Library Naming Conventions
 
@@ -423,7 +426,7 @@ String platformKey = String.format("%s-%s",
 
 ## Code Signing (Optional)
 
-Bundles support code signing using [minisign](https://jedisct1.github.io/minisign/) for authenticity verification.
+Bundles support code signing using [minisign](https://jedisct1.github.io/minisign/) to show who made a bundle and that it has not been changed.
 
 ### Signature Files
 
@@ -442,13 +445,23 @@ When signing is used, the `public_key` field in the manifest contains the minisi
 }
 ```
 
-### Verification Modes
+### Trust Model
 
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| **Strict** | All signatures must be present and valid | Production |
-| **Warn** | Log warnings if signatures missing | Development |
-| **Skip** | Ignore signatures entirely | Testing |
+To know who made a bundle, the host must verify it with a public key it got from
+somewhere other than the bundle, such as the publisher's website or the host's own
+configuration.
+
+The `public_key` in the manifest cannot be used for this. Anyone can change a bundle,
+sign it with their own key and put that key in the manifest. Verifying against it only
+detects accidental corruption.
+
+The Rust loader makes the choice explicit with `SignatureCheck`:
+
+| Value | Accepts |
+|-------|---------|
+| `TrustedKey(key)` | Bundles signed with `key` |
+| `EmbeddedKeyIntegrityOnly` | Bundles signed with any key, if they are not corrupted |
+| `Skip` | Any bundle, signed or not |
 
 ### Creating Signed Bundles
 
@@ -467,20 +480,33 @@ rustbridge bundle create \
 
 ### Verifying Signatures
 
-```python
-# Python - verification enabled by default
-plugin = BundleLoader.load("my-plugin-1.0.0.rbp")
+The Java, Kotlin, C#, Python, Go and Erlang loaders verify signatures by default, and need a
+trusted public key to do it. Without one, loading fails. See the [Trust Model](#trust-model).
 
-# Disable verification (testing only)
-plugin = BundleLoader.load("my-plugin-1.0.0.rbp", verify_signatures=False)
+| Language | Trusted key | No verification (testing only) | Key inside the bundle (integrity only) |
+|----------|-------------|--------------------------------|----------------------------------------|
+| Java/Kotlin | `.trustedPublicKey("RWS...")` | `.verifySignatures(false)` | `.embeddedKeyIntegrityOnly(true)` |
+| C# | `.WithTrustedPublicKey("RWS...")` | `.WithSignatureVerification(false)` | `.WithEmbeddedKeyIntegrityOnly(true)` |
+| Python | `trusted_public_key="RWS..."` | `verify_signatures=False` | `embedded_key_integrity_only=True` |
+| Go | `WithTrustedPublicKey("RWS...")` | `WithVerifySignatures(false)` | `WithEmbeddedKeyIntegrityOnly()` |
+| Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` | `embedded_key_integrity_only => true` |
+
+In Rust, `load_bundle` and the other bundle functions take a `SignatureCheck`.
+
+```python
+from rustbridge import BundleLoader
+
+loader = BundleLoader(trusted_public_key="RWS...")
+plugin = loader.load("my-plugin-1.0.0.rbp")
 ```
 
 ```java
-// Java - verification enabled by default
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp");
-
-// Disable verification (testing only)
-Plugin plugin = BundleLoader.load("my-plugin-1.0.0.rbp", false);
+try (var loader = BundleLoader.builder()
+        .bundlePath("my-plugin-1.0.0.rbp")
+        .trustedPublicKey("RWS...")
+        .build()) {
+    Path library = loader.extractLibrary();
+}
 ```
 
 ## Schema Embedding
@@ -656,7 +682,7 @@ rustbridge bundle combine \
   linux-only.rbp macos-only.rbp windows-only.rbp
 ```
 
-Schema validation is enforced by default (error if `schema_checksum` differs):
+By default, combining fails if the schema files differ:
 
 ```bash
 # Warn instead of error
@@ -697,21 +723,24 @@ rustbridge bundle info --json my-plugin-1.0.0.rbp
 
 ### Default Behavior
 
-All loaders automatically select the `release` variant:
+All loaders automatically select the `release` variant. These examples use a Python, Java or C#
+`loader` set up with a trusted key, as in [Verifying Signatures](#verifying-signatures):
 
 ```python
 # Python
-plugin = BundleLoader.load("plugin.rbp")
+plugin = loader.load("plugin.rbp")
 ```
 
 ```java
 // Java
-Plugin plugin = BundleLoader.load("plugin.rbp");
+Path library = loader.extractLibrary();
+Plugin plugin = FfmPluginLoader.load(library.toString());
 ```
 
 ```csharp
 // C#
-var plugin = BundleLoader.Load("plugin.rbp");
+var library = loader.ExtractLibrary();
+using var plugin = NativePluginLoader.Load(library);
 ```
 
 ### Selecting a Variant
@@ -720,30 +749,30 @@ To load a specific variant (e.g., debug):
 
 ```python
 # Python
-plugin = BundleLoader.load("plugin.rbp", variant="debug")
+plugin = loader.load_variant_with_config("plugin.rbp", "debug", PluginConfig.defaults())
 ```
 
 ```java
 // Java
-Plugin plugin = BundleLoader.load("plugin.rbp", "debug");
+Path library = loader.extractLibrary("linux-x86_64", "debug", outputDir);
 ```
 
 ```csharp
 // C#
-var plugin = BundleLoader.Load("plugin.rbp", variant: "debug");
+var library = loader.ExtractLibrary("linux-x86_64", "debug", outputDir);
 ```
 
 ### Listing Available Variants
 
 ```python
 # Python
-variants = BundleLoader.list_variants("plugin.rbp", "linux-x86_64")
+variants = loader.list_variants("plugin.rbp", "linux-x86_64")
 # Returns: ["release", "debug"]
 ```
 
 ```java
 // Java
-List<String> variants = BundleLoader.listVariants("plugin.rbp", "linux-x86_64");
+List<String> variants = loader.listVariants("linux-x86_64");
 ```
 
 ## For Non-Rust Developers

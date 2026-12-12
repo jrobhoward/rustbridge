@@ -136,6 +136,16 @@ fn HelloPlugin___supported_types___includes_all_handlers() {
     assert!(types.contains(&"bench.small"));
     assert!(types.contains(&"bench.medium"));
     assert!(types.contains(&"bench.large"));
+    assert!(types.contains(&"test.panic"));
+}
+
+#[tokio::test]
+#[should_panic(expected = "test.panic was called")]
+async fn HelloPlugin___panic_request___panics() {
+    let plugin = HelloPlugin::new();
+    let ctx = create_test_context();
+
+    let _ = plugin.handle_request(&ctx, "test.panic", b"{}").await;
 }
 
 // ============================================================================

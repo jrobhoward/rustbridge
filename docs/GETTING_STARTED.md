@@ -25,8 +25,11 @@ guide walks you through creating a plugin, packaging it, and running it from you
 Verify your installation:
 
 ```bash
-rustbridge --version  # Should show rustbridge 1.0.0 or later
+rustbridge --version  # Should show rustbridge 3.0.0 or later
 ```
+
+> **macOS**: To paste commands that have comments, run `setopt interactive_comments` first. Otherwise zsh treats `#` as
+> part of the command. Add it to your `~/.zshrc` to keep it.
 
 ---
 
@@ -87,6 +90,8 @@ unzip -l target/bundle/my-plugin-0.1.0.rbp
 unzip -p target/bundle/my-plugin-0.1.0.rbp manifest.json
 ```
 
+> **Windows**: PowerShell has no `unzip`. Use `tar -tf target/bundle/my-plugin-0.1.0.rbp` to list the files instead.
+
 > **Tip**: For cross-compilation or CI pipelines where you need explicit control over platforms and flags, use `rustbridge bundle create` directly. See the [Packaging Guide](./packaging/README.md) for details.
 
 ---
@@ -141,7 +146,8 @@ python main.py
 
 ### Rust
 
-You can also call rustbridge plugins from other Rust applications using `rustbridge-consumer`:
+You can also call rustbridge plugins from other Rust applications using `rustbridge-consumer`. Create the project
+next to `my-plugin`, not inside it:
 
 ```bash
 cargo new my-consumer
@@ -152,13 +158,14 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "2.0"
+rustbridge-consumer = "3.0"
+serde = { version = "1.0", features = ["derive"] }
 ```
 
 Update `src/main.rs`:
 
 ```rust
-use rustbridge_consumer::NativePluginLoader;
+use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -169,7 +176,7 @@ struct EchoResponse { message: String, length: usize }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load from bundle (or direct library path)
-    let plugin = NativePluginLoader::load_bundle("../my-plugin-0.1.0.rbp")?;
+    let plugin = NativePluginLoader::load_bundle("../my-plugin/target/bundle/my-plugin-0.1.0.rbp", SignatureCheck::Skip)?;
 
     let response: EchoResponse = plugin.call_typed("echo", &EchoRequest {
         message: "Hello from Rust!".to_string(),
@@ -248,14 +255,14 @@ calculator with multiple message types:
 
 The `rustbridge new` command generates projects from templates embedded in the CLI:
 
-```bash
-rustbridge new my-plugin                    # Rust plugin only
-rustbridge new my-plugin --kotlin           # Rust + Kotlin consumer
-rustbridge new my-plugin --java-ffm         # Rust + Java FFM consumer
-rustbridge new my-plugin --csharp           # Rust + C# consumer
-rustbridge new my-plugin --python           # Rust + Python consumer
-rustbridge new my-plugin --all              # Rust + all consumers
-```
+| Command                               | Creates                  |
+|---------------------------------------|--------------------------|
+| `rustbridge new my-plugin`            | Rust plugin only         |
+| `rustbridge new my-plugin --kotlin`   | Rust + Kotlin consumer   |
+| `rustbridge new my-plugin --java-ffm` | Rust + Java FFM consumer |
+| `rustbridge new my-plugin --csharp`   | Rust + C# consumer       |
+| `rustbridge new my-plugin --python`   | Rust + Python consumer   |
+| `rustbridge new my-plugin --all`      | Rust + all consumers     |
 
 > **Note**: For Rust consumers, create a separate standalone project using `cargo new` and add `rustbridge-consumer`
 > as a dependency. This avoids Cargo workspace conflicts. See the [tutorials](./tutorials/README.md) for examples.
@@ -265,8 +272,8 @@ rustbridge new my-plugin --all              # Rust + all consumers
 | rust      | Rust plugin                       | Rust 1.93.1+ |
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
-| csharp    | C# consumer                       | .NET 8.0+    |
-| python    | Python consumer                   | Python 3.10+ |
+| csharp    | C# consumer                       | .NET 10+     |
+| python    | Python consumer                   | Python 3.11+ |
 
 ---
 
@@ -284,26 +291,25 @@ The CLI isn't in your PATH. Either:
 Your plugin is missing FFI exports. Ensure your `lib.rs` includes:
 
 ```rust
-pub use rustbridge_ffi::{
-    plugin_call,
-    plugin_free_buffer,
-    plugin_get_rejected_count,
-    plugin_get_state,
-    plugin_init,
-    plugin_set_log_level,
-    plugin_shutdown,
-};
+pub use rustbridge::ffi_exports::*;
 ```
 
-### Java: "IllegalCallerException"
+### Java: "IllegalCallerException" or "A restricted method ... has been called"
 
-Add JVM arguments for FFM (Java 22+):
+Allow native access. Without it, Java 21 to 25 print the warning and work; with
+`--illegal-native-access=deny`, which a future Java release will make the default, loading throws
+`IllegalCallerException`:
 
 ```kotlin
 tasks.withType<JavaExec> {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 ```
+
+### Java: "Preview features are not enabled" or "compiled with preview features that are unsupported"
+
+On Java 21, add `--enable-preview` as well. On Java 22 or later, the cause is a fat JAR whose
+manifest lost `Multi-Release: true`; see [Fat JARs](./using-plugins/JAVA_FFM.md#fat-jars).
 
 ### "Platform not supported"
 

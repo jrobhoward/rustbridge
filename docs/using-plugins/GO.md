@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Go using CGo and dlop
 
 ## Prerequisites
 
-- **Go 1.21 or later** - For generics and modern standard library features
+- **Go 1.26 or later**
   ```bash
-  go version  # Should be >= 1.21
+  go version  # Should be >= 1.26
   ```
 - **C compiler** - Required for CGo (gcc on Linux, clang on macOS)
 - **A rustbridge plugin** - A native shared library built with the rustbridge framework
@@ -14,7 +14,7 @@ This guide walks you through using rustbridge plugins from Go using CGo and dlop
 ## Installation
 
 ```bash
-go get github.com/jrobhoward/rustbridge-go
+go get github.com/jrobhoward/rustbridge/rustbridge-go
 ```
 
 ### Local Development
@@ -25,8 +25,9 @@ For building against rustbridge source instead of the published module, see the 
 
 ```go
 import (
+	"fmt"
 	"log"
-	rustbridge "github.com/jrobhoward/rustbridge-go"
+	rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 )
 
 pluginPath := "target/release/libmyplugin.so"    // Linux
@@ -47,6 +48,48 @@ fmt.Println(response)
 ```
 
 `Plugin` implements `io.Closer`, so `defer plugin.Close()` is the idiomatic cleanup pattern. It is safe to call `Close` multiple times.
+
+### From a Bundle
+
+`LoadBundle` verifies an `.rbp` bundle's signatures against the publisher's minisign public key,
+extracts the library for the current platform to a temporary directory, and loads it. `Close`
+removes the directory. Get the key from the plugin's author, not from the bundle:
+
+```go
+plugin, err := rustbridge.LoadBundle("my-plugin-1.0.0.rbp", "RWS...",
+	rustbridge.WithLogLevel(rustbridge.LogLevelInfo),
+)
+if err != nil {
+	log.Fatal(err)
+}
+defer plugin.Close()
+```
+
+In 2.x, `LoadBundle` took no key and trusted the key inside the bundle, and
+`WithPublicKeyOverride` is now `WithTrustedPublicKey`. For other choices, use a `BundleLoader`:
+
+```go
+// Check signatures against the key inside the bundle: detects corruption, not tampering
+loader := rustbridge.NewBundleLoader(rustbridge.WithEmbeddedKeyIntegrityOnly())
+
+// Or skip verification, for example for an unsigned development bundle
+// loader := rustbridge.NewBundleLoader(rustbridge.WithVerifySignatures(false))
+
+manifest, err := loader.GetManifest("my-plugin-1.0.0.rbp")
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(manifest.Plugin.Name, manifest.Plugin.Version)
+
+plugin, err := loader.Load("my-plugin-1.0.0.rbp")
+if err != nil {
+	log.Fatal(err)
+}
+defer plugin.Close()
+```
+
+`ExtractLibrary` and `ExtractVariant` extract a library to a directory you choose, to load it with
+`Load` yourself.
 
 ## Making JSON Calls
 
@@ -145,6 +188,26 @@ plugin, err := rustbridge.Load(pluginPath,
 
 Log level can be changed at runtime with `plugin.SetLogLevel(rustbridge.LogLevelError)`.
 
+The log handler is process-wide, not per plugin. Each `Load` that sets one replaces the previous handler, and the current handler receives messages from every loaded plugin. A `Load` installs its handler only after the plugin has initialised, so messages a plugin logs *during* its own `plugin_init` (startup, configuration errors) go to the handler that was in place before that `Load`, or are dropped if there was none. The other host packages deliver those messages to the new handler. If a startup message matters, set the handler on an earlier `Load`, or report the problem from the error that `Load` returns.
+
+### Log Callback Rules
+
+- The callback runs on the thread making a call and on the plugin's own threads, sometimes on
+  several at once, so it must be thread-safe.
+- A panic in it is recovered and the message dropped; the plugin keeps running.
+- It must not wait for the thread that closes the plugin (a UI thread, or a lock held around
+  `Close`): the close would never return.
+- There is one handler for the whole Go process (see above), and the plugin library also keeps
+  one callback for all its instances.
+- To close the plugin in response to a log message, signal another thread to do it; see
+  [Closing a Plugin from Its Own Callbacks](../PLUGIN_LIFECYCLE.md#closing-a-plugin-from-its-own-callbacks).
+
+`Close` refuses new calls at once and stops the plugin, which takes up to about twice
+`WithShutdownTimeout` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
+up to 5 seconds for calls in progress on other goroutines before it unloads the library. If they
+have not returned by then, the library stays loaded and a warning is logged. If the plugin refused
+to stop or failed, `Close` returns an error and leaves the library loaded.
+
 ## Binary Transport (Advanced)
 
 For performance-critical paths, binary transport avoids JSON serialization overhead by using fixed-layout C structs. The package provides `SmallRequestRaw` (76 bytes) and `SmallResponseRaw` (80 bytes) with compile-time size assertions matching the Rust `#[repr(C)]` layout.
@@ -189,7 +252,7 @@ if err != nil {
 		switch pe.Code {
 		case rustbridge.ErrorCodeUnknownMessageType:
 			fmt.Println("Unknown message type")
-		case rustbridge.ErrorCodeConcurrencyLimit:
+		case rustbridge.ErrorCodeTooManyRequests:
 			fmt.Println("Too many concurrent requests")
 		default:
 			fmt.Printf("Unexpected: %s\n", pe.Message)
@@ -221,7 +284,7 @@ if err != nil {
 
 ## Concurrent Usage
 
-All `Plugin` methods are safe for concurrent use from multiple goroutines (internal `sync.RWMutex`):
+All `Plugin` methods are safe for concurrent use from multiple goroutines. Calls do not hold a lock while they run, so they do not wait for each other:
 
 ```go
 var wg sync.WaitGroup
@@ -241,7 +304,9 @@ for i := 0; i < 10; i++ {
 wg.Wait()
 ```
 
-No external synchronization is needed. If the concurrency limit is reached, excess calls return `ErrorCodeConcurrencyLimit` rather than blocking.
+No external synchronization is needed. If the concurrency limit is reached, excess calls return `ErrorCodeTooManyRequests` rather than blocking.
+
+`Close` may be called while calls are in progress on other goroutines. New calls are refused from then on, and `Close` waits up to 5 seconds for those in progress to return before it unloads the library. If they have not returned by then, it leaves the library loaded and logs a warning.
 
 ## Monitoring
 
@@ -284,7 +349,7 @@ import (
 	"log"
 	"log/slog"
 
-	rustbridge "github.com/jrobhoward/rustbridge-go"
+	rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 )
 
 type AddRequest struct {
@@ -332,10 +397,10 @@ Go benefits from low CGo overhead and direct in-process FFI via dlopen:
 
 | Transport | Latency (Linux x86-64) |
 |-----------|----------------------|
-| Binary | 862 ns |
-| JSON | 5.68 us |
+| Binary | 729 ns |
+| JSON | 3.25 μs |
 
-Binary transport is roughly **6.6x faster** than JSON.
+Binary transport is roughly **4.5x faster** than JSON. See [Benchmark Results](../BENCHMARK_RESULTS.md) for other platforms and for concurrent calls.
 
 For performance-critical applications, consider:
 - Using binary transport (`CallRaw`) for hot paths

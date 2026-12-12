@@ -117,10 +117,10 @@ fn FfiBuffer___very_large_error_message___truncates_safely() {
 
 #[test]
 fn plugin_free_buffer___empty_buffer___does_not_crash() {
-    let buf = FfiBuffer::empty();
+    let mut buf = FfiBuffer::empty();
 
     unsafe {
-        plugin_free_buffer(&buf as *const _ as *mut _);
+        plugin_free_buffer(&mut buf);
     }
 }
 
@@ -210,10 +210,12 @@ fn plugin_call___type_tag_with_special_chars___handles_safely() {
 #[test]
 fn FfiBuffer___as_slice___does_not_panic_on_valid_buffer() {
     let data = vec![1u8, 2, 3, 4, 5];
-    let buf = FfiBuffer::from_vec(data);
+    let mut buf = FfiBuffer::from_vec(data);
 
     let slice = unsafe { buf.as_slice() };
 
     assert_eq!(slice.len(), 5);
     assert_eq!(slice, &[1, 2, 3, 4, 5]);
+
+    unsafe { buf.free() };
 }

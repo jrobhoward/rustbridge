@@ -5,6 +5,7 @@ import org.junit.jupiter.api.*;
 
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,5 +57,21 @@ class FfmPluginLoaderTest {
         assertThrows(PluginException.class, () -> {
             FfmPluginLoader.load("/nonexistent/path/libfake.so");
         });
+    }
+
+    @Test
+    void load___config_cannot_be_serialised___throws_and_other_instance_keeps_logging() throws Exception {
+        AtomicInteger received = new AtomicInteger();
+        LogCallback callback = (level, target, message) -> received.incrementAndGet();
+        PluginConfig unserialisable = PluginConfig.defaults().initParam("value", new Object());
+
+        try (Plugin other = FfmPluginLoader.load(PLUGIN_PATH, PluginConfig.defaults().logLevel(LogLevel.DEBUG), callback)) {
+            PluginException error = assertThrows(PluginException.class,
+                    () -> FfmPluginLoader.load(PLUGIN_PATH, unserialisable, null));
+            other.call("echo", "{\"message\": \"still logging\"}");
+
+            assertEquals("Failed to load plugin", error.getMessage());
+            assertTrue(received.get() > 0, "the other instance received no messages");
+        }
     }
 }

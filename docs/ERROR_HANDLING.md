@@ -42,7 +42,7 @@ Rust Plugin Error → FFI Boundary → Java/Kotlin Exception
 All plugin operations return `PluginResult<T>`, which is an alias for `Result<T, PluginError>`:
 
 ```rust
-use rustbridge_core::{PluginError, PluginResult};
+use rustbridge::{PluginError, PluginResult};
 
 async fn handle_request(
     &self,
@@ -54,6 +54,8 @@ async fn handle_request(
     Ok(response_bytes)
 }
 ```
+
+`PluginError` is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm (`_ => ...`).
 
 ### Available Error Variants
 
@@ -427,7 +429,7 @@ when (val result = plugin.callSafe("divide", request) { it }) {
 Errors from Rust become `PluginException` in C#:
 
 ```csharp
-using RustBridge.Core;
+using RustBridge;
 using RustBridge.Native;
 
 using var plugin = NativePluginLoader.Load("libmyplugin.so");
@@ -563,7 +565,7 @@ def test_call___unknown_message_type___raises_PluginException():
 Errors from Rust become `*PluginError` in Go:
 
 ```go
-import rustbridge "github.com/jrobhoward/rustbridge-go"
+import rustbridge "github.com/jrobhoward/rustbridge/rustbridge-go"
 
 plugin, err := rustbridge.Load("libmyplugin.so")
 if err != nil {
@@ -571,7 +573,7 @@ if err != nil {
 }
 defer plugin.Close()
 
-response, err := plugin.Call("divide", `{"dividend": 10, "divisor": 0}`)
+_, err = plugin.Call("divide", `{"dividend": 10, "divisor": 0}`)
 if err != nil {
     if pe, ok := rustbridge.IsPluginError(err); ok {
         fmt.Printf("Plugin error %d: %s\n", pe.Code, pe.Message)
@@ -581,7 +583,7 @@ if err != nil {
             fmt.Println("Invalid operation")
         case rustbridge.ErrorCodeInternal:
             fmt.Println("Internal plugin error")
-        case rustbridge.ErrorCodeConcurrencyLimit:
+        case rustbridge.ErrorCodeTooManyRequests:
             fmt.Println("Too busy, retry later")
         default:
             fmt.Printf("Unexpected error code: %d\n", pe.Code)
@@ -691,7 +693,7 @@ Always test error conditions, not just success paths:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustbridge_core::{PluginConfig, PluginContext};
+    use rustbridge::{PluginConfig, PluginContext};
 
     #[tokio::test]
     async fn divide___zero_divisor___returns_error() {

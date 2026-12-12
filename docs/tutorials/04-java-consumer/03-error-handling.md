@@ -8,7 +8,7 @@ When a plugin returns an error (e.g., prettifying invalid JSON), the `plugin.cal
 
 ## Add Error Handling
 
-Update the `call` helper to handle errors:
+Update `main` to catch `PluginException`:
 
 ```java
 package com.example;
@@ -85,7 +85,7 @@ Success:
 }
 
 Attempting to prettify invalid JSON...
-Plugin error: Invalid JSON: expected value at line 1 column 2
+Plugin error: handler error: Invalid JSON: key must be a string at line 1 column 2
 Error code: 7
 ```
 
@@ -102,6 +102,14 @@ The `PluginException` includes an error code that maps to rustbridge error types
 | 5    | Serialization error                |
 | 6    | Unknown message type               |
 | 7    | Handler error (your custom errors) |
+| 8    | Async runtime error                |
+| 9    | Request cancelled                  |
+| 10   | Request timed out                  |
+| 11   | Internal error, or a plugin panic  |
+| 12   | FFI boundary error                 |
+| 13   | Too many concurrent requests       |
+
+See [Error Handling](../../ERROR_HANDLING.md) for details.
 
 ## Graceful Error Handling
 
@@ -201,6 +209,21 @@ public class Main {
         return gson.fromJson(responseJson, responseClass);
     }
 }
+```
+
+Run it with `./gradlew run`:
+
+```
+Valid object: valid
+Valid array: valid
+Invalid JSON: invalid
+
+Compact object:
+{
+  "a": 1,
+  "b": 2
+}
+Invalid JSON: ERROR - handler error: Invalid JSON: key must be a string at line 1 column 2
 ```
 
 ## Summary

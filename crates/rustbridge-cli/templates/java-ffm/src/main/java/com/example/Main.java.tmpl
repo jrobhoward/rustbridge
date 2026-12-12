@@ -17,7 +17,7 @@ public class Main {
 
         var bundleLoader = BundleLoader.builder()
             .bundlePath(bundlePath)
-            .verifySignatures(false)  // Set true for production
+            .verifySignatures(false)  // Development only
             .build();
 
         var libraryPath = bundleLoader.extractLibrary();

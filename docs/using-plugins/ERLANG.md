@@ -14,25 +14,26 @@ This guide walks you through using rustbridge plugins from Erlang/OTP using the 
 
 ## Installation
 
-### Using rebar3
+Not published to Hex ([why](../VERSIONING.md#erlang)). Clone this repository, and link the Erlang package into your project's `_checkouts` directory:
 
-Add `rustbridge` as a dependency in your `rebar.config`:
-
-```erlang
-{deps, [
-    {rustbridge, {git, "https://github.com/jrobhoward/rustbridge.git", {branch, "main"}}}
-]}.
+```bash
+git clone https://github.com/jrobhoward/rustbridge.git
+cd my-project
+mkdir -p _checkouts
+ln -s /path/to/rustbridge/rustbridge-erlang _checkouts/rustbridge
 ```
 
-Then fetch and compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
+Then add it to `rebar.config`:
+
+```erlang
+{deps, [rustbridge]}.
+```
+
+Then compile. The build hooks automatically compile the Rust port driver and place it in `priv/`:
 
 ```bash
 rebar3 compile
 ```
-
-### Local Development
-
-For building against rustbridge source instead of the git dependency, see the [Development Guide](../DEVELOPMENT.md#erlang).
 
 ## Architecture Note
 
@@ -51,14 +52,14 @@ The trade-off is IPC overhead (roughly 20-30 microseconds per call) and data cop
 ### From a Library Path
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 %% Start an unnamed plugin
 {ok, Plugin} = rustbridge_plugin:start_link(
     "target/release/libmyplugin.so", #plugin_config{}).
 
 %% Start a named plugin (registered process name)
-{ok, Plugin} = rustbridge_plugin:start_link(
+{ok, NamedPlugin} = rustbridge_plugin:start_link(
     my_plugin, "target/release/libmyplugin.so", #plugin_config{}).
 ```
 
@@ -76,15 +77,18 @@ end,
 ### From a Bundle
 
 ```erlang
-%% Load from a .rbp bundle
+%% Load from a .rbp bundle signed with the publisher's key
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
-    "my-plugin-1.0.0.rbp", #plugin_config{}).
+    "my-plugin-1.0.0.rbp", #plugin_config{},
+    #{trusted_public_key => <<"RWQ...">>}).
 
-%% Named bundle plugin with signature verification
-{ok, Plugin} = rustbridge_plugin:start_link_bundle(
+%% Named plugin, without signature verification (development only)
+{ok, NamedPlugin} = rustbridge_plugin:start_link_bundle(
     my_plugin, "my-plugin-1.0.0.rbp", #plugin_config{},
-    #{verify_signatures => true, public_key => <<"RWQ...">>}).
+    #{verify_signatures => false}).
 ```
+
+Signatures are verified by default. Without a `trusted_public_key`, loading fails with error 204.
 
 ### Under a Supervisor
 
@@ -136,10 +140,10 @@ RequestBin = <<1:8, 0:24,                       %% version + reserved
 
 ## Configuration
 
-Include `rustbridge.hrl` to use the `#plugin_config{}` record:
+Include `rustbridge.hrl` to use the `#plugin_config{}` record. From another application, include it with `-include_lib`:
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 Config = #plugin_config{
     log_level          = debug,           %% trace | debug | info | warn | error | off
@@ -170,7 +174,7 @@ By default, log messages from the Rust plugin are routed to the OTP `logger` wit
 Pass a log handler function in the options map:
 
 ```erlang
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 LogHandler = fun(#log_entry{level = Level, target = Target, message = Msg}) ->
     io:format("[~s] ~s: ~s~n", [Level, Target, Msg]),
@@ -187,6 +191,19 @@ Change the log level at runtime:
 ```erlang
 ok = rustbridge_plugin:set_log_level(Plugin, debug).
 ```
+
+### Log Handler Rules
+
+- The handler runs inside the plugin's `gen_server` process, one message at a time. While it runs,
+  that plugin handles no calls, so keep it short.
+- An exception it raises is caught and ignored; the plugin keeps running.
+- It must not call or stop its own plugin: from inside the `gen_server`, those fail with
+  `calling_self`, and the failure is ignored. To stop the plugin in response to a log message, send
+  a message to another process and stop it from there.
+- Each plugin has its own port driver process, so plugins never share a handler.
+
+`rustbridge_plugin:stop/1` asks the port driver to shut the plugin down and closes the port. It
+does not wait for the driver to exit.
 
 ## Error Handling
 
@@ -264,7 +281,7 @@ ok = rustbridge_plugin:stop(Plugin).
 ```erlang
 -module(my_app_worker).
 -behaviour(gen_server).
--include("rustbridge.hrl").
+-include_lib("rustbridge/include/rustbridge.hrl").
 
 -export([start_link/1, add/3, echo/2]).
 -export([init/1, handle_call/3, handle_cast/2, terminate/2]).

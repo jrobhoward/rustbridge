@@ -59,6 +59,7 @@ async fn handle_request(
 import io.github.jrobhoward.rustbridge.LogCallback;
 import io.github.jrobhoward.rustbridge.PluginConfig;
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader;
+import java.nio.file.Path;
 
 LogCallback callback = (level, target, message) -> {
     System.out.printf("[%s] %s: %s%n", level, target, message);
@@ -67,7 +68,7 @@ LogCallback callback = (level, target, message) -> {
 PluginConfig config = PluginConfig.defaults()
     .logLevel("debug");  // Enable debug logs
 
-try (Plugin plugin = FfmPluginLoader.load("plugin.so", config, callback)) {
+try (Plugin plugin = FfmPluginLoader.load(Path.of("plugin.so"), config, callback)) {
     // Your calls here - you'll see all debug logs
 }
 ```
@@ -75,6 +76,11 @@ try (Plugin plugin = FfmPluginLoader.load("plugin.so", config, callback)) {
 ### Kotlin: Enable Debug Logging
 
 ```kotlin
+import io.github.jrobhoward.rustbridge.LogCallback
+import io.github.jrobhoward.rustbridge.PluginConfig
+import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
+import java.nio.file.Path
+
 val callback = LogCallback { level, target, message ->
     println("[$level] $target: $message")
 }
@@ -82,7 +88,7 @@ val callback = LogCallback { level, target, message ->
 val config = PluginConfig.defaults()
     .logLevel("debug")
 
-FfmPluginLoader.load("plugin.so", config, callback).use { plugin ->
+FfmPluginLoader.load(Path.of("plugin.so"), config, callback).use { plugin ->
     // Your calls here
 }
 ```
@@ -332,11 +338,11 @@ cont
 ```java
 try (Plugin plugin = FfmPluginLoader.load("plugin.so")) {
     // Check plugin state
-    int state = plugin.getState();
-    System.out.println("Plugin state: " + state);  // 2 = Active
+    LifecycleState state = plugin.getState();
+    System.out.println("Plugin state: " + state);  // ACTIVE
 
     // Change log level dynamically
-    plugin.setLogLevel("debug");
+    plugin.setLogLevel(LogLevel.DEBUG);
 
     // Make call
     String response = plugin.call("calculate", request);
@@ -418,7 +424,25 @@ class DebugPlugin implements Plugin {
         }
     }
 
-    // Delegate other methods...
+    @Override
+    public LifecycleState getState() {
+        return delegate.getState();
+    }
+
+    @Override
+    public void setLogLevel(LogLevel level) {
+        delegate.setLogLevel(level);
+    }
+
+    @Override
+    public long getRejectedRequestCount() {
+        return delegate.getRejectedRequestCount();
+    }
+
+    @Override
+    public void close() {
+        delegate.close();
+    }
 }
 
 // Use wrapper
@@ -454,10 +478,11 @@ try {
     Plugin plugin = FfmPluginLoader.load(pluginPath);
     System.out.println("Plugin loaded successfully");
     System.out.println("Plugin state: " + plugin.getState());
-} catch (UnsatisfiedLinkError e) {
+} catch (PluginException e) {
     System.err.println("Failed to load library:");
     System.err.println("  Path: " + pluginPath);
     System.err.println("  Error: " + e.getMessage());
+    System.err.println("  Cause: " + e.getCause());  // why the library could not be opened
 
     // Check if file exists
     File lib = new File(pluginPath);
@@ -509,7 +534,7 @@ nm -gU target/release/libplugin.dylib | grep plugin_
 ```
 
 **Solutions:**
-- Verify `pub use rustbridge_ffi::{...}` in lib.rs
+- Verify `pub use rustbridge::ffi_exports::*;` in lib.rs
 - Check `crate-type = ["cdylib"]` in Cargo.toml
 - Rebuild the plugin
 
@@ -606,14 +631,15 @@ PluginException: invalid lifecycle state (code 1)
 **Diagnosis:**
 
 ```java
-int state = plugin.getState();
+LifecycleState state = plugin.getState();
 System.out.println("Current state: " + state);
-// 0=Installed, 1=Starting, 2=Active, 3=Stopping, 4=Stopped, 5=Failed
+// INSTALLED, STARTING, ACTIVE, STOPPING, STOPPED or FAILED
+System.out.println("Can handle calls: " + state.canHandleRequests());
 ```
 
 **Solutions:**
 - Check if plugin failed during initialization
-- Ensure plugin is Active (state=2) before calling
+- Ensure plugin is `ACTIVE` before calling
 - Check logs for initialization errors
 
 ## Memory Debugging
@@ -760,6 +786,10 @@ long duration = System.nanoTime() - start;
 
 System.out.printf("Call took: %.3f ms%n", duration / 1_000_000.0);
 ```
+
+### Tracing Calls in a Running Application
+
+See the [tracing tutorial](./tutorials/09-tracing/README.md).
 
 ### Profiling with perf (Linux)
 

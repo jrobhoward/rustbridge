@@ -21,7 +21,9 @@ mod header_gen;
 mod keygen;
 mod new;
 mod pack;
+mod password;
 mod promote;
+mod spec;
 
 #[derive(Parser)]
 #[command(name = "rustbridge")]
@@ -51,7 +53,7 @@ enum Commands {
         #[arg(long)]
         java_ffm: bool,
 
-        /// Also generate C# consumer project (requires .NET 8+)
+        /// Also generate C# consumer project (requires .NET 10+)
         #[arg(long)]
         csharp: bool,
 
@@ -358,43 +360,19 @@ fn main() -> anyhow::Result<()> {
                 // Parse library arguments (PLATFORM:PATH or PLATFORM:VARIANT:PATH)
                 let libs: Vec<(String, String, String)> = libraries
                     .iter()
-                    .map(|s| {
-                        let parts: Vec<&str> = s.splitn(3, ':').collect();
-                        match parts.len() {
-                            2 => {
-                                // PLATFORM:PATH -> (platform, "release", path)
-                                Ok((
-                                    parts[0].to_string(),
-                                    "release".to_string(),
-                                    parts[1].to_string(),
-                                ))
-                            }
-                            3 => {
-                                // PLATFORM:VARIANT:PATH -> (platform, variant, path)
-                                Ok((
-                                    parts[0].to_string(),
-                                    parts[1].to_string(),
-                                    parts[2].to_string(),
-                                ))
-                            }
-                            _ => anyhow::bail!(
-                                "Invalid library format: {s}. Expected PLATFORM:PATH or PLATFORM:VARIANT:PATH"
-                            ),
-                        }
-                    })
+                    .map(|s| spec::parse_library(s))
                     .collect::<anyhow::Result<_>>()?;
 
                 // Parse schema arguments (SOURCE:ARCHIVE_NAME)
                 let schemas: Vec<(String, String)> = schema
                     .iter()
                     .map(|s| {
-                        let parts: Vec<&str> = s.splitn(2, ':').collect();
-                        if parts.len() != 2 {
-                            anyhow::bail!(
+                        let (source, name) = spec::split_source(s).ok_or_else(|| {
+                            anyhow::anyhow!(
                                 "Invalid schema format: {s}. Expected SOURCE:ARCHIVE_NAME"
-                            );
-                        }
-                        Ok((parts[0].to_string(), parts[1].to_string()))
+                            )
+                        })?;
+                        Ok((source.to_string(), name.to_string()))
                     })
                     .collect::<anyhow::Result<_>>()?;
 
@@ -402,11 +380,12 @@ fn main() -> anyhow::Result<()> {
                 let sbom_files: Vec<(String, String)> = sbom
                     .iter()
                     .map(|s| {
-                        let parts: Vec<&str> = s.splitn(2, ':').collect();
-                        if parts.len() != 2 {
-                            anyhow::bail!("Invalid sbom format: {s}. Expected SOURCE:ARCHIVE_NAME");
-                        }
-                        Ok((parts[0].to_string(), parts[1].to_string()))
+                        let (source, name) = spec::split_source(s).ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "Invalid sbom format: {s}. Expected SOURCE:ARCHIVE_NAME"
+                            )
+                        })?;
+                        Ok((source.to_string(), name.to_string()))
                     })
                     .collect::<anyhow::Result<_>>()?;
 

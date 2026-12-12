@@ -26,6 +26,11 @@ internal sealed class NativeLibraryHandle : IDisposable
     /// </summary>
     public bool HasBinaryTransport => PluginCallRaw != null && RbResponseFree != null;
 
+    /// <summary>
+    /// Whether the library is still loaded.
+    /// </summary>
+    public bool IsLoaded => !_disposed;
+
     private NativeLibraryHandle(
         IntPtr libraryHandle,
         NativeBindings.PluginCreateDelegate pluginCreate,

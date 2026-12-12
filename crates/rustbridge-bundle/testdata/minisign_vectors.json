@@ -1,0 +1,303 @@
+[
+  {
+    "name": "valid",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": true
+  },
+  {
+    "name": "valid, empty data",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRBWv6YmVLx4RqmjKsSm1oSHGOFtynfxYC2/YAIHbwUAMEvglNqdyNXiNjliDXL4d8VOcPutpIIN9+rZewG1Y4gI=\ntrusted comment: timestamp:1700000000\tfile:test\ndZ6EX9w2RSsjDNgG47dJvLiwpEh+3s8potkgOackOcmzUJAaXXRMdQSq+I9OGBYF4QkGysUWCDd+v46ORU8gAQ==\n",
+    "valid": true
+  },
+  {
+    "name": "valid, no final newline",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==",
+    "valid": true
+  },
+  {
+    "name": "valid, CRLF line endings",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\r\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\r\ntrusted comment: timestamp:1700000000\tfile:test\r\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\r\n",
+    "valid": true
+  },
+  {
+    "name": "valid, non-ASCII comments",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: \u00e9\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: \u65e5\u672c\nRI7yzxAS5XTNcAwGoWAj62R42w35FPcbOSgWfvaCiapP6nk7CKJ4qhy8XpFYqpbYNfPHzk56DBacymJBAsrBBw==\n",
+    "valid": true
+  },
+  {
+    "name": "valid, whitespace around public key",
+    "public_key": " RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn\n",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": true
+  },
+  {
+    "name": "changed data",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge?",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "signed by another key with the same key ID",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRG5PNDCRLfJVmQSV9/hizHQmwtRM/e38GYaH6TnV2hLSs+qsAtrXiatSGtCYkG8A5wyF5nhGMPgKQDF7S5np4Ao=\ntrusted comment: timestamp:1700000000\tfile:test\nRH44SXzkXsJeQ6XoiHjROPA/WBN0Am+KdweHkw8Lc6ysFqHJpf0EziBu4jsM86O782MusAJ2EDW/25Zkkb3RAw==\n",
+    "valid": false
+  },
+  {
+    "name": "wrong key ID",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURvdGhlcmtleVU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "legacy signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRWRyYnRlc3RJRDQit6wsyLjK0WB6B+JTBCaoT6TIHiUMxGugRvAM3aefnR7PNLl/+wxhjTerl++a8dnA8k3hmf8kdVLOi0XJSwU=\ntrusted comment: timestamp:1700000000\tfile:test\n7iAnFc2Qm9FB/JLVMpfzSyhIilmR5MeQFveNxE1P7AfZfBsEoNeRKmqTw95KNiAk2CcerGl4hhv7lpaA/lo1AQ==\n",
+    "valid": false
+  },
+  {
+    "name": "legacy signature labelled as prehashed",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRDQit6wsyLjK0WB6B+JTBCaoT6TIHiUMxGugRvAM3aefnR7PNLl/+wxhjTerl++a8dnA8k3hmf8kdVLOi0XJSwU=\ntrusted comment: timestamp:1700000000\tfile:test\n7iAnFc2Qm9FB/JLVMpfzSyhIilmR5MeQFveNxE1P7AfZfBsEoNeRKmqTw95KNiAk2CcerGl4hhv7lpaA/lo1AQ==\n",
+    "valid": false
+  },
+  {
+    "name": "prehashed signature labelled as legacy",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRWRyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "unknown signature algorithm",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nWFhyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "S not reduced in signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g0qSW8B9LZwp+OUpK1R8KlYtn+r4BiK5dIMoeKmGyqh8=\ntrusted comment: timestamp:1700000000\tfile:test\n+logspqqv1tCqcQXDPezN29r4ANXwCw0UXWRvmqjCtZ5piVYwxsTTyV9pVgthWCic2Sz6HtDtujHSBhr0AwsDw==\n",
+    "valid": false
+  },
+  {
+    "name": "S not reduced in global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLU+FQki4K5cvPLDg627qMS8Nvee9H5iG57GkvS5+FoHA==\n",
+    "valid": false
+  },
+  {
+    "name": "changed signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFQ/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\ntfbITW37C/DzlwPyhgTK2fK9bDWYz/C9hHkWvvSOlsWY3zmH3qdym6auuqVlFtecqHEB4yzfIiCpdQYfJsZICA==\n",
+    "valid": false
+  },
+  {
+    "name": "changed global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQenY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "changed trusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:evil\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "control character in trusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: a\u001b[2Kb\noUuZ0zLG4TAfwmue19l9AJ1i7nyzPM9SVDTmB2O/stA2F1ddQQwp6ythxtQG5rRf2MxtoCIrkUE53RiENgqeBg==\n",
+    "valid": false
+  },
+  {
+    "name": "control character in untrusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: a\u001b[2Kb\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "delete character in trusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: a\u007fb\nZv2mAQD3cRvvV3/IYUomdEgZZzyl9fD6C3xZWzu9VcTyascuF4m+dGq/xjS/UTzBj3K1p0PRl6Wiv7RONzJ2BA==\n",
+    "valid": false
+  },
+  {
+    "name": "bare carriage return in trusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: a\rb\nS/WSMQCEJEtxUw8a+ej0TRMFLp2rpu165nm7LqIYq+CLbwc6TskxG7kHCxH+aqxhYDnzzo96+YHKqFufNt01Ag==\n",
+    "valid": false
+  },
+  {
+    "name": "bare carriage return in untrusted comment",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: a\rb\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "no untrusted comment prefix",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "no trusted comment prefix",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntimestamp:1700000000\n3hvBhbt3Yp3cQqE0S0J9+Mj1Y6ufTp+tT3+QCrmea0Sb6C1itdK9jFwi30QLD0M5kTD59KBp6MI8sFYfG9ijDA==\n",
+    "valid": false
+  },
+  {
+    "name": "empty signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "",
+    "valid": false
+  },
+  {
+    "name": "no trusted comment or global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=",
+    "valid": false
+  },
+  {
+    "name": "no global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test",
+    "valid": false
+  },
+  {
+    "name": "extra line",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\nextra\n",
+    "valid": false
+  },
+  {
+    "name": "extra blank line",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n\n",
+    "valid": false
+  },
+  {
+    "name": "blank first line",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "\nuntrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "bare carriage return at the end",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\r",
+    "valid": false
+  },
+  {
+    "name": "space after signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8= \ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "space after global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA== \n",
+    "valid": false
+  },
+  {
+    "name": "invalid character in signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT!9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "no base64 padding",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "unused base64 bits set",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg9=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "short signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGy\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "short global signature",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+Fo\n",
+    "valid": false
+  },
+  {
+    "name": "empty public key",
+    "public_key": "",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "short public key",
+    "public_key": "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iu",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "unknown public key algorithm",
+    "public_key": "WFhyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  },
+  {
+    "name": "signature algorithm in public key",
+    "public_key": "RURyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn",
+    "data": "Hello, rustbridge!",
+    "signature": "untrusted comment: test signature\nRURyYnRlc3RJRFU/uEiT9cEH1gD4JrS/7zPUAo6bzRuVWco98NM3rQ2g5dCgkwXoVLKnnFKn9iUrgItn+r4BiK5dIMoeKmGyqg8=\ntrusted comment: timestamp:1700000000\tfile:test\nQOnY9Lq+wef2Ztij0uj9Zs4x57Fja8qE9QXWTmSwiDLnJF/HcB+nGh0vF2vX9MT979vee9H5iG57GkvS5+FoDA==\n",
+    "valid": false
+  }
+]

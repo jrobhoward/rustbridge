@@ -18,12 +18,12 @@ Edit `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge = "2.0"
+rustbridge = "3.0"
 serde = { version = "1.0", features = ["derive"] }
 regex = "1.10"
 
 # Add this line
-lru = "0.12"
+lru = "0.19"
 ```
 
 ## Update the Response Type
@@ -92,22 +92,29 @@ async fn handle_request(
         "match" => {
             let req: MatchRequest = serde_json::from_slice(payload)?;
 
-            // Lock the cache
-            let mut cache = self.cache.lock().expect("cache lock poisoned");
+            // Look for the regex in the cache. The cache is locked only for this statement
+            let hit = self
+                .cache
+                .lock()
+                .expect("cache lock poisoned")
+                .get(&req.pattern)
+                .map(|regex| regex.is_match(&req.text));
 
-            // Check if regex is in cache
-            let (regex, cached) = if let Some(regex) = cache.get(&req.pattern) {
-                (regex, true)
-            } else {
-                // Compile the regex and add it to the cache
-                let regex = Regex::new(&req.pattern).map_err(|e| {
-                    PluginError::HandlerError(format!("Invalid regex pattern: {}", e))
-                })?;
-                cache.put(req.pattern.clone(), regex);
-                (cache.get(&req.pattern).expect("just inserted"), false)
+            let (matches, cached) = match hit {
+                Some(matches) => (matches, true),
+                None => {
+                    // Compile the regex, then add it to the cache
+                    let regex = Regex::new(&req.pattern).map_err(|e| {
+                        PluginError::HandlerError(format!("Invalid regex pattern: {}", e))
+                    })?;
+                    let matches = regex.is_match(&req.text);
+                    self.cache
+                        .lock()
+                        .expect("cache lock poisoned")
+                        .put(req.pattern.clone(), regex);
+                    (matches, false)
+                }
             };
-
-            let matches = regex.is_match(&req.text);
 
             let response = MatchResponse { matches, cached };
             Ok(serde_json::to_vec(&response)?)
@@ -128,16 +135,13 @@ async fn on_start(&self, _ctx: &PluginContext) -> PluginResult<()> {
 }
 
 async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
-    let cache = self.cache.lock().expect("cache lock poisoned");
-    tracing::info!(
-        cached_patterns = cache.len(),
-        "regex-plugin stopped"
-    );
+    let cached_patterns = self.cache.lock().expect("cache lock poisoned").len();
+    tracing::info!(cached_patterns, "regex-plugin stopped");
     Ok(())
 }
 ```
 
-And in `handle_request`, after `regex.is_match()` is called:
+And in `handle_request`, after `matches` and `cached` are set:
 
 ```rust
 tracing::debug!(
@@ -148,61 +152,57 @@ tracing::debug!(
 );
 ```
 
+Log only after the cache is unlocked, as here and in `on_stop`. Log messages go to the host's callback, and a plugin should never call the host while it holds a lock: if the host calls back into the plugin, the two wait for each other for ever.
+
 ## Update Tests
 
-Add tests to check the `cached` field:
+Add these tests to the `tests` module, to check the `cached` field:
 
 ```rust
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests {
-    use super::*;
+#[tokio::test]
+async fn handle_request___first_request___not_cached() {
+    let plugin = RegexPlugin::default();
+    let ctx = PluginContext::new(PluginConfig::default());
 
-    #[tokio::test]
-    async fn handle_request___first_request___not_cached() {
-        let plugin = RegexPlugin::default();
-        let ctx = PluginContext::new(PluginConfig::default());
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "test123".to_string(),
+    })
+        .unwrap();
 
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "test123".to_string(),
-        })
-            .unwrap();
+    let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
 
-        let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
-        let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
+    assert!(match_response.matches);
+    assert!(!match_response.cached);  // First time, not cached
+}
 
-        assert!(match_response.matches);
-        assert!(!match_response.cached);  // First time, not cached
-    }
+#[tokio::test]
+async fn handle_request___same_pattern_twice___second_is_cached() {
+    let plugin = RegexPlugin::default();
+    let ctx = PluginContext::new(PluginConfig::default());
 
-    #[tokio::test]
-    async fn handle_request___same_pattern_twice___second_is_cached() {
-        let plugin = RegexPlugin::default();
-        let ctx = PluginContext::new(PluginConfig::default());
+    // First request
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "test123".to_string(),
+    })
+        .unwrap();
 
-        // First request
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "test123".to_string(),
-        })
-            .unwrap();
+    let _ = plugin.handle_request(&ctx, "match", &request).await.unwrap();
 
-        let _ = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    // Second request with same pattern
+    let request = serde_json::to_vec(&MatchRequest {
+        pattern: r"\d+".to_string(),
+        text: "456".to_string(),
+    })
+        .unwrap();
 
-        // Second request with same pattern
-        let request = serde_json::to_vec(&MatchRequest {
-            pattern: r"\d+".to_string(),
-            text: "456".to_string(),
-        })
-            .unwrap();
+    let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
+    let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
 
-        let response = plugin.handle_request(&ctx, "match", &request).await.unwrap();
-        let match_response: MatchResponse = serde_json::from_slice(&response).unwrap();
-
-        assert!(match_response.matches);
-        assert!(match_response.cached);  // Second time, from cache!
-    }
+    assert!(match_response.matches);
+    assert!(match_response.cached);  // Second time, from cache!
 }
 ```
 
