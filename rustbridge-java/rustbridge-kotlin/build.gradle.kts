@@ -1,6 +1,6 @@
 plugins {
     `java-library`
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
 }
 
 dependencies {
@@ -14,7 +14,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
     // JSON serialization (reuse Jackson with Kotlin module)
-    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
+    implementation("tools.jackson.module:jackson-module-kotlin:3.3.0")
 
     // Test dependencies
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
