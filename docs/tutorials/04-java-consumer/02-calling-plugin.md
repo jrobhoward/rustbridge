@@ -78,6 +78,9 @@ public class Main {
 ./gradlew run
 ```
 
+> **Note**: The output also starts with three `SLF4J(W): No SLF4J providers were found` lines. They are harmless:
+> the Java library logs through SLF4J, and the project has no logging backend.
+
 Expected output:
 
 ```

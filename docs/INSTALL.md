@@ -48,11 +48,14 @@ dotnet add package RustBridge.Native
 
 ### Python
 
-Install from [PyPI](https://pypi.org/project/rustbridge/):
+Install from [PyPI](https://pypi.org/project/rustbridge/). It needs Python 3.11 or later:
 
 ```bash
 pip install rustbridge
 ```
+
+With an older Python, pip fails with "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is
+3.9, so use a newer Python, such as one from Homebrew.
 
 ### Rust
 

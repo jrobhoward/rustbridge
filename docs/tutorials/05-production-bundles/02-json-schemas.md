@@ -13,7 +13,9 @@ Embedded schemas provide:
 
 ## Generate Schema During Bundle Creation
 
-We'll use the json-plugin from Chapter 3. Declare the schema source in its `Cargo.toml`:
+We'll use the json-plugin from Chapter 3. Declare the schema source in its `Cargo.toml`. The end of the file already
+has this section, commented out: uncomment the `[package.metadata.rustbridge]` and `schema-source` lines, and change
+`schema.json` to `messages.json`:
 
 ```toml
 [package.metadata.rustbridge]

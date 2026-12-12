@@ -246,4 +246,3 @@ If you get stuck, compare your code against this working implementation:
 ## Getting Help
 
 - **Issues**: [GitHub Issues](https://github.com/jrobhoward/rustbridge/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/jrobhoward/rustbridge/discussions)

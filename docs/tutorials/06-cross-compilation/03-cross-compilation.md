@@ -207,6 +207,9 @@ java --enable-preview --enable-native-access=ALL-UNNAMED \
 
 The same JAR and `.rbp` file work on both platforms—the bundle loader extracts the ARM64 library automatically.
 
+The Pi needs the same Java version as the machine that built the JAR, or a newer one. Gradle compiles for the Java it
+runs on, so a JAR built on Java 24 fails on Java 22 with `UnsupportedClassVersionError`.
+
 > **Tip**: On Java 22+, FFM is stable, so you can leave out `--enable-preview`.
 
 ## Alternative: Using `cross`

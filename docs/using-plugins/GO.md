@@ -65,7 +65,7 @@ if err != nil {
 defer plugin.Close()
 ```
 
-In 2.x, `LoadBundle` took no key and trusted the key inside the bundle, and
+Before v0.11.0, `LoadBundle` took no key and trusted the key inside the bundle, and
 `WithPublicKeyOverride` is now `WithTrustedPublicKey`. For other choices, use a `BundleLoader`:
 
 ```go

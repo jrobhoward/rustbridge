@@ -264,11 +264,15 @@ rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
   --lib $PLUGIN_LIB \
+  --generate-schema src/lib.rs:messages.json \
   --sbom sbom.cdx.json:sbom.cdx.json \
   --notices NOTICES.txt \
   --sign-key ~/.rustbridge/signing.key \
   --output json-plugin-0.1.0.rbp
 ```
+
+`bundle create` doesn't read `schema-source` from `Cargo.toml` (only `pack` does), so `--generate-schema` adds the
+schema from Section 2.
 
 ## Summary
 

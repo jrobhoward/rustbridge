@@ -469,6 +469,9 @@ tasks.withType<JavaExec> {
 ./gradlew run
 ```
 
+> **Note**: The output also starts with three `SLF4J(W): No SLF4J providers were found` lines. They are harmless:
+> the Java library logs through SLF4J, and the project has no logging backend.
+
 Expected output:
 
 ```
@@ -503,9 +506,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  JPEG: 5234 bytes in 8 ms
+  JPEG: 4123 bytes in 8 ms
   PNG: 12456 bytes in 15 ms
-  WEBP: 5234 bytes in 8 ms
+  WEBP: 4123 bytes in 8 ms
 
 === Demo Complete ===
 ```

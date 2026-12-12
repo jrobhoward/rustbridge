@@ -28,7 +28,7 @@ Update `Cargo.toml`:
 
 ```toml
 [package]
-name = "sync-demo-consumer"
+name = "sync-demo-rust-consumer"
 version = "0.1.0"
 edition = "2024"
 
@@ -490,6 +490,13 @@ You've now implemented synchronized plugin access in C#, Python, and Rust. Each 
 - Backpressure through blocking sends
 - Single-worker serialization
 - Graceful shutdown
+
+For production use, also consider:
+
+- Adding metrics and monitoring
+- Implementing circuit breakers for failure resilience
+- Adding request prioritization if needed
+- Combining with connection pooling for multiple plugin instances
 
 Continue to Chapter 8 to learn about binary transport for high-performance scenarios.
 

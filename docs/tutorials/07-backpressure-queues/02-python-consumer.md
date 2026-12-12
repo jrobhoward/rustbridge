@@ -20,11 +20,9 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Install rustbridge Python Package
-
-```bash
-pip install rustbridge
-```
+`requirements.txt` installs the `rustbridge` package, which needs Python 3.11 or later. With an older Python, pip
+fails with "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is 3.9: use a newer one,
+such as `python3.13 -m venv .venv` from Homebrew.
 
 ## Verify the Generated Consumer
 
@@ -466,7 +464,7 @@ except PluginException as e:
 
 ## Summary
 
-You've now implemented the synchronized plugin access pattern in two languages:
+You've now implemented the synchronized plugin access pattern in C# and Python:
 
 | Language | Queue Type | Future Type | Key Classes |
 |----------|-----------|-------------|-------------|
@@ -484,10 +482,3 @@ The pattern is consistent across languages:
 Continue to the Rust implementation.
 
 [Continue to Section 3: Rust Consumer →](./03-rust-consumer.md)
-
-You now have production-ready patterns for serialized plugin access. Consider:
-
-- Adding metrics and monitoring for production use
-- Implementing circuit breakers for failure resilience
-- Adding request prioritization if needed
-- Combining with connection pooling for multiple plugin instances

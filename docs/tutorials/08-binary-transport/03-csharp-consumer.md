@@ -504,9 +504,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  Jpeg: 5234 bytes in 8 ms
+  Jpeg: 4123 bytes in 8 ms
   Png: 12456 bytes in 15 ms
-  WebP: 5234 bytes in 8 ms
+  WebP: 4123 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
   50x38: 9 ms

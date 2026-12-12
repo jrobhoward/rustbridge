@@ -99,7 +99,7 @@ unzip -p target/bundle/my-plugin-0.1.0.rbp manifest.json
 ## Step 3: Run from Your Language
 
 If you ran `rustbridge new my-plugin --all` in Step 1, you already have consumer projects in `consumers/`.
-Pick your language below and run it.
+Pick your language below and run it. Each block starts from the `my-plugin` directory.
 
 ### Kotlin
 
@@ -119,6 +119,11 @@ cp ../../target/bundle/my-plugin-0.1.0.rbp .
 ./gradlew run
 ```
 
+> **Note**: The Kotlin and Java output starts with three `SLF4J(W): No SLF4J providers were found` lines. They
+> are harmless: the Java library logs through SLF4J, and the template doesn't add a logging backend. Add one, such as
+> `logback-classic`, to see the plugin's log messages
+> ([Chapter 2](./tutorials/02-kotlin-consumer/03-logging-callbacks.md) shows how).
+
 ### C#
 
 ```bash
@@ -133,7 +138,7 @@ dotnet run
 cd consumers/python
 cp ../../target/bundle/my-plugin-0.1.0.rbp .
 
-# Create and activate virtual environment
+# Create and activate virtual environment (needs Python 3.11+: check with python3 --version)
 python3 -m venv .venv
 source .venv/bin/activate  # Linux/macOS
 # .venv\Scripts\activate   # Windows
@@ -144,12 +149,17 @@ pip install rustbridge
 python main.py
 ```
 
+> **Note**: The `rustbridge` package needs Python 3.11 or later. With an older Python, `pip install` fails with
+> "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is 3.9: create the environment with a
+> newer Python instead, such as `python3.13 -m venv .venv` from Homebrew.
+
 ### Rust
 
 You can also call rustbridge plugins from other Rust applications using `rustbridge-consumer`. Create the project
-next to `my-plugin`, not inside it:
+next to `my-plugin`, not inside it. If you create it inside `my-plugin`, Cargo adds it to the plugin's workspace:
 
 ```bash
+cd ..
 cargo new my-consumer
 cd my-consumer
 ```

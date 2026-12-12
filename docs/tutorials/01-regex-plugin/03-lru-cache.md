@@ -208,7 +208,7 @@ async fn handle_request___same_pattern_twice___second_is_cached() {
 
 ## Benchmark Cache Effectiveness
 
-Add a benchmark to compare small vs. large cache performance:
+Add a benchmark that measures calls whose regex is already in the cache:
 
 ```rust
 #[tokio::test]

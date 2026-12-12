@@ -49,6 +49,10 @@ Request: {"pattern": "\\d+", "text": "test123"}
 Response: {"matches":true,"cached":false}
 ```
 
+> **Note**: The output also starts with three `SLF4J(W): No SLF4J providers were found` lines. They are harmless:
+> the Java library logs through SLF4J, and the project has no logging backend yet.
+> [Section 3](./03-logging-callbacks.md) adds one.
+
 ## Make Multiple Calls
 
 Let's see the cache in action. Update the plugin loading block:

@@ -22,11 +22,9 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Install rustbridge Python Package
-
-```bash
-pip install rustbridge
-```
+`requirements.txt` installs the `rustbridge` package, which needs Python 3.11 or later. With an older Python, pip
+fails with "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is 3.9: use a newer one,
+such as `python3.13 -m venv .venv` from Homebrew.
 
 ## Verify the Generated Consumer
 
@@ -592,9 +590,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  JPEG: 5234 bytes in 8 ms
+  JPEG: 4123 bytes in 8 ms
   PNG: 12456 bytes in 15 ms
-  WEBP: 5234 bytes in 8 ms
+  WEBP: 4123 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
   50x38: 9 ms
@@ -702,7 +700,7 @@ from rustbridge.core.plugin_exception import PluginException
 try:
     response = create_thumbnail(plugin, image_data, 100, 100)
 except PluginException as e:
-    print(f"Plugin error (code {e.error_code}): {e}")
+    print(f"Plugin error (code {e.error_code}): {e.message}")
 except ValueError as e:
     print(f"Invalid response: {e}")
 ```

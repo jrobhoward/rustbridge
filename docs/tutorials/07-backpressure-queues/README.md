@@ -67,6 +67,7 @@ Skip this pattern when:
 First, scaffold a new project with all consumer types:
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE
 rustbridge new sync-demo --all
 cd sync-demo
 ```

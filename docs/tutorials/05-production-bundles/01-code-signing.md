@@ -25,7 +25,8 @@ This creates two files:
 - `~/.rustbridge/signing.key` - Secret key (keep secure!)
 - `~/.rustbridge/signing.pub` - Public key (distribute to consumers)
 
-You'll be prompted for a password to protect the secret key.
+You'll be prompted for a password to protect the secret key. Where there is no terminal, such as in CI, put it in the
+`RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead.
 
 ### Custom Key Location
 

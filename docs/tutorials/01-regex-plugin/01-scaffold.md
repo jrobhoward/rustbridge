@@ -4,14 +4,13 @@ In this section, you'll create a new plugin project and verify it builds correct
 
 ## Create the Project
 
-We'll start with the basic plugin template and build up features incrementally.
-
-We include `--kotlin` since Chapter 2 covers calling the plugin from Kotlin:
+We'll start with the basic plugin template and build up features incrementally. Chapter 2 calls the plugin from
+Kotlin, in a project of its own, so this one needs no consumer:
 
 ```bash
 cd $RUSTBRIDGE_WORKSPACE
 
-rustbridge new regex-plugin --kotlin
+rustbridge new regex-plugin
 
 cd regex-plugin
 ```
@@ -32,10 +31,6 @@ regex-plugin/
 ├── Cargo.toml           # Dependencies and crate config
 ├── src/
 │   └── lib.rs           # Plugin implementation
-├── consumers/
-│   └── kotlin/          # Kotlin consumer (from --kotlin flag)
-│       ├── build.gradle.kts
-│       └── src/main/kotlin/...
 └── .gitignore
 ```
 
