@@ -917,6 +917,28 @@ fn NativePluginLoader___bundle_signed_with_trusted_key___passes_signature_check(
 }
 
 #[test]
+fn NativePluginLoader___bundle_signed_with_trusted_slh_dsa_key___passes_signature_check() {
+    let key = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj";
+
+    let errors = load_signed_bundle(SignatureCheck::TrustedKey(key));
+
+    for error in errors {
+        assert!(matches!(error, ConsumerError::LibraryLoad(_)), "{error}");
+    }
+}
+
+#[test]
+fn NativePluginLoader___bundle_signed_with_other_slh_dsa_key___returns_bundle_error() {
+    let key = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk";
+
+    let errors = load_signed_bundle(SignatureCheck::TrustedKey(key));
+
+    for error in errors {
+        assert!(matches!(error, ConsumerError::Bundle(_)), "{error}");
+    }
+}
+
+#[test]
 fn NativePluginLoader___bundle_signed_with_other_key___returns_bundle_error() {
     let key = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
 

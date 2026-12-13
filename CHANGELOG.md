@@ -10,6 +10,9 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Added
+- **Rust**: Bundles can be signed with SLH-DSA (post-quantum, minisign 2), alone or with Ed25519; see [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md#code-signing-optional). The loader verifies `.minisig2` files: `SignatureCheck::TrustedKey` with an SLH-DSA key (`U0...`) checks the SLH-DSA signatures and an Ed25519 key (`RW...`) the Ed25519 ones, and `SignatureCheck::EmbeddedKeyIntegrityOnly` checks every algorithm the manifest has a key for. New optional manifest field `slh_dsa_public_key` (`Manifest::slh_dsa_public_key`)
+
 ### Changed
 - **Rust**: The minimum supported Rust version rises from 1.93.1 to 1.95, for every crate and the Erlang port driver, because `parking_lot` 0.13 needs it. As [VERSIONING.md](./docs/VERSIONING.md) says, this is a minor release
 - **Rust**: Update `parking_lot` 0.12 → 0.13, used inside `rustbridge-ffi` and `rustbridge-logging`

@@ -46,10 +46,19 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license_file: Option<String>,
 
-    /// Minisign public key for signature verification (base64-encoded).
-    /// Format: "RWS..." (standard minisign public key format).
+    /// Ed25519 minisign public key (base64, "RW..."), present if the bundle has
+    /// Ed25519 (`.minisig`) signatures.
+    ///
+    /// Only for checking the bundle is not corrupted: anyone who changes a bundle can
+    /// replace it. See [`SignatureCheck`](crate::SignatureCheck).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
+
+    /// SLH-DSA minisign public key (base64, "U0..."), present if the bundle has
+    /// SLH-DSA (`.minisig2`) signatures. Like [`public_key`](Self::public_key), not proof
+    /// of who signed the bundle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slh_dsa_public_key: Option<String>,
 
     /// Schema files embedded in the bundle.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -368,6 +377,7 @@ impl Manifest {
             notices: None,
             license_file: None,
             public_key: None,
+            slh_dsa_public_key: None,
             schemas: HashMap::new(),
         }
     }
@@ -416,7 +426,7 @@ impl Manifest {
             .add_variant(variant.to_string(), info);
     }
 
-    /// Set the public key for signature verification.
+    /// Set the Ed25519 public key for signature verification.
     pub fn set_public_key(&mut self, public_key: String) {
         self.public_key = Some(public_key);
     }
@@ -1050,6 +1060,32 @@ mod tests {
         let parsed = Manifest::from_json(&json).unwrap();
 
         assert_eq!(parsed.public_key, Some("RWSxxxxxxxxxxxxxxxx".to_string()));
+    }
+
+    #[test]
+    fn Manifest___json_roundtrip___preserves_slh_dsa_public_key() {
+        let mut manifest = Manifest::new("signed-plugin", "1.0.0");
+        manifest.add_platform(Platform::LinuxX86_64, "lib/test.so", "hash");
+        manifest.slh_dsa_public_key = Some("U0xxxxxxxxxxxxxxxxx".to_string());
+
+        let json = manifest.to_json().unwrap();
+        let parsed = Manifest::from_json(&json).unwrap();
+
+        assert!(json.contains("\"slh_dsa_public_key\": \"U0xxxxxxxxxxxxxxxxx\""));
+        assert_eq!(
+            parsed.slh_dsa_public_key,
+            Some("U0xxxxxxxxxxxxxxxxx".to_string())
+        );
+        assert_eq!(parsed.public_key, None);
+    }
+
+    #[test]
+    fn Manifest___to_json___without_slh_dsa_key___omits_the_field() {
+        let manifest = Manifest::new("plugin", "1.0.0");
+
+        let json = manifest.to_json().unwrap();
+
+        assert!(!json.contains("slh_dsa_public_key"));
     }
 
     #[test]
