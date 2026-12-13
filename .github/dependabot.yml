@@ -14,6 +14,13 @@ updates:
     directories: ["/rustbridge-java"]
     schedule:
       interval: weekly
+    # Stay on the Jackson 3.1 LTS line (supported to Feb 2028); patches still come through.
+    # Remove when moving to the next LTS.
+    ignore:
+      - dependency-name: "tools.jackson.*"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "com.fasterxml.jackson.core:jackson-annotations"
+        update-types: ["version-update:semver-minor"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
