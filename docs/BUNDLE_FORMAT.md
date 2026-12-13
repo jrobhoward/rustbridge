@@ -9,7 +9,7 @@ A `.rbp` file is a ZIP archive containing:
 - Manifest with metadata, checksums, and build information
 - Optional schemas for message types
 - Optional documentation and license notices
-- Optional code signatures (minisign)
+- Optional code signatures (minisign: Ed25519, post-quantum SLH-DSA, or both)
 - Optional Software Bill of Materials (SBOM)
 - Optional bridge libraries
 
@@ -20,12 +20,14 @@ A `.rbp` file is a ZIP archive containing:
 ```
 my-plugin-1.0.0.rbp
 ├── manifest.json                    # Required: Plugin metadata
-├── manifest.json.minisig            # Optional: Manifest signature
+├── manifest.json.minisig            # Optional: Manifest signature (Ed25519)
+├── manifest.json.minisig2           # Optional: Manifest signature (SLH-DSA)
 ├── lib/
 │   ├── linux-x86_64/
 │   │   ├── release/
 │   │   │   ├── libmyplugin.so
-│   │   │   └── libmyplugin.so.minisig
+│   │   │   ├── libmyplugin.so.minisig
+│   │   │   └── libmyplugin.so.minisig2
 │   │   └── debug/                   # Optional variant
 │   │       └── libmyplugin.so
 │   ├── linux-aarch64/
@@ -127,6 +129,7 @@ The `manifest.json` file describes the bundle contents:
   "notices": "docs/NOTICES.txt",
   "license_file": "legal/LICENSE",
   "public_key": "RWTxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "slh_dsa_public_key": "U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "api": {
     "min_rustbridge_version": "1.0.0",
     "transports": ["json", "cstruct"],
@@ -379,7 +382,8 @@ This checksum is computed by hashing the concatenation of all schema file checks
 | `schema_checksum` | string | Combined hash of schema files |
 | `notices` | string | Path to third-party license notices file |
 | `license_file` | string | Path to the plugin's own license file |
-| `public_key` | string | Minisign public key the bundle was signed with (not proof of who signed it, see [Trust Model](#trust-model)) |
+| `public_key` | string | Minisign Ed25519 public key the bundle was signed with (not proof of who signed it, see [Trust Model](#trust-model)) |
+| `slh_dsa_public_key` | string | Minisign SLH-DSA public key the bundle was signed with (rustbridge 3.1 and later; not proof of who signed it) |
 | `api` | object | API metadata including message definitions |
 | `schemas` | object | Schema file references |
 | `bridges` | object | Bridge libraries |
@@ -428,22 +432,98 @@ String platformKey = String.format("%s-%s",
 
 Bundles support code signing using [minisign](https://jedisct1.github.io/minisign/) to show who made a bundle and that it has not been changed.
 
+### Algorithms
+
+| Algorithm | Minisign | Signature files | Public keys start with | Loaders |
+|-----------|----------|-----------------|------------------------|---------|
+| Ed25519 | 1 | `.minisig` | `RW` | All |
+| SLH-DSA-SHA2-128s (post-quantum, FIPS 205) | 2 | `.minisig2` | `U0` | Rust 3.1, Java/Kotlin, C# and Python 2.1, Go v0.12, Erlang 2.1 and later |
+
+A bundle can be signed with either algorithm or with both. Signing with both keeps the bundle
+loadable by older loaders, which check the Ed25519 signatures and ignore the SLH-DSA ones,
+while newer loaders can be given the SLH-DSA key.
+
 ### Signature Files
 
-| File | Signs | Purpose |
-|------|-------|---------|
-| `manifest.json.minisig` | `manifest.json` | Verifies manifest integrity |
-| `lib/{platform}/{variant}/*.minisig` | Native library | Verifies library integrity |
+Each signed file has a signature file next to it, named after the file and the algorithm:
 
-### Public Key in Manifest
+| File | Signs |
+|------|-------|
+| `manifest.json.minisig` / `manifest.json.minisig2` | `manifest.json` |
+| `lib/{platform}/{variant}/{library}.minisig` / `.minisig2` | The native library |
 
-When signing is used, the `public_key` field in the manifest contains the minisign public key:
+A bundle signed with an algorithm has a signature of that algorithm for the manifest and for
+every library.
+
+### Public Keys in Manifest
+
+The manifest names the keys the bundle was signed with, one field per algorithm:
 
 ```json
 {
-  "public_key": "RWTxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  "public_key": "RWTxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "slh_dsa_public_key": "U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 }
 ```
+
+`public_key` is always an Ed25519 key and `slh_dsa_public_key` always an SLH-DSA key. Each is
+present only if the bundle has signatures of that algorithm. These keys are not proof of who
+signed the bundle: see the [Trust Model](#trust-model).
+
+### Signature File Format
+
+Both formats are text, one item per line. Lines end with LF or CRLF, and the last line ending
+is optional.
+
+**Ed25519 (`.minisig`)**, four lines:
+
+```
+untrusted comment: <text>
+base64("ED" || key_id || signature)
+trusted comment: <text>
+base64(global_signature)
+```
+
+- `signature` (64 bytes) is Ed25519 over the BLAKE2b-512 hash of the file
+- `global_signature` (64 bytes) is Ed25519 over `signature` followed by the trusted comment's
+  text
+
+**SLH-DSA (`.minisig2`)**, three lines:
+
+```
+untrusted comment: <text>
+base64("SL" || key_id || signature)
+trusted comment: <text>
+```
+
+- `signature` (7856 bytes) is SLH-DSA-SHA2-128s in pure mode, with the context string
+  `minisign`, over the SHA-256 hash of the file followed by the trusted comment's text. The
+  trusted comment is covered by this signature, so there is no global signature line
+
+In both, `key_id` is 8 bytes, and the trusted comment's text is everything after
+`trusted comment: `, exactly as written.
+
+A public key is `base64(algorithm || key_id || key)`: `"Ed"` and a 32-byte Ed25519 key, or
+`"SL"` and a 32-byte SLH-DSA key.
+
+### Verification Rules
+
+Every loader accepts and rejects the same signature files. A signature is valid only if:
+
+- The file has exactly the lines shown above for its format: no blank or extra lines, and no
+  carriage return other than in a CRLF line ending
+- The comment lines start with `untrusted comment: ` and `trusted comment: `, and contain no
+  ASCII control characters (0x00–0x1F and 0x7F) other than tab. Other text, including
+  non-ASCII, is allowed
+- The base64 lines use the standard alphabet with padding, with no spaces and no unused bits set
+- The decoded lengths are exact: 74 bytes (Ed25519) or 7866 bytes (SLH-DSA) for the signature
+  line, and 64 bytes for the global signature
+- The signature algorithm matches the key: `ED` for an Ed25519 key, `SL` for an SLH-DSA key.
+  Legacy Ed25519 signatures (`Ed`, not hashed first) are rejected
+- The key ID matches the public key's
+- The signature, and for Ed25519 the global signature, verify
+
+Spaces and line endings around a public key are ignored.
 
 ### Trust Model
 
@@ -451,22 +531,25 @@ To know who made a bundle, the host must verify it with a public key it got from
 somewhere other than the bundle, such as the publisher's website or the host's own
 configuration.
 
-The `public_key` in the manifest cannot be used for this. Anyone can change a bundle,
-sign it with their own key and put that key in the manifest. Verifying against it only
+The keys in the manifest cannot be used for this. Anyone can change a bundle,
+sign it with their own key and put that key in the manifest. Verifying against them only
 detects accidental corruption.
 
 The Rust loader makes the choice explicit with `SignatureCheck`:
 
-| Value | Accepts |
-|-------|---------|
-| `TrustedKey(key)` | Bundles signed with `key` |
-| `EmbeddedKeyIntegrityOnly` | Bundles signed with any key, if they are not corrupted |
-| `Skip` | Any bundle, signed or not |
+| Value | Accepts | Checks |
+|-------|---------|--------|
+| `TrustedKey(key)` | Bundles signed with `key` | The signatures of the key's algorithm: `.minisig` for an `RW...` key, `.minisig2` for a `U0...` key. Signatures of the other algorithm are ignored |
+| `EmbeddedKeyIntegrityOnly` | Bundles signed with any key, if they are not corrupted | Every algorithm the manifest has a key for. Fails if it has none |
+| `Skip` | Any bundle, signed or not | Nothing |
+
+A bundle without a signature for the trusted key's algorithm is rejected.
 
 ### Creating Signed Bundles
 
 ```bash
-# Generate a keypair (one-time)
+# Generate a key pair (one-time). SLH-DSA by default; add --algorithm ed25519 for Ed25519.
+# Writes the secret key and, next to it, the public key (signing.pub).
 rustbridge keygen --output signing.key
 
 # Sign files during bundle creation
@@ -478,32 +561,45 @@ rustbridge bundle create \
   --output my-plugin-1.0.0.rbp
 ```
 
+To sign with both algorithms, give `--sign-key` twice, once with each kind of key:
+
+```bash
+rustbridge keygen --output slh-dsa.key
+rustbridge keygen --algorithm ed25519 --output ed25519.key
+
+rustbridge pack --sign-key slh-dsa.key --sign-key ed25519.key
+```
+
+`RUSTBRIDGE_SIGNING_KEY_PASSWORD` is used for every key given. Without it, the CLI asks for each
+key's password.
+
 ### Verifying Signatures
 
 The Java, Kotlin, C#, Python, Go and Erlang loaders verify signatures by default, and need a
 trusted public key to do it. Without one, loading fails. See the [Trust Model](#trust-model).
+The trusted key can be an Ed25519 (`RW...`) or an SLH-DSA (`U0...`) key.
 
 | Language | Trusted key | No verification (testing only) | Key inside the bundle (integrity only) |
 |----------|-------------|--------------------------------|----------------------------------------|
-| Java/Kotlin | `.trustedPublicKey("RWS...")` | `.verifySignatures(false)` | `.embeddedKeyIntegrityOnly(true)` |
-| C# | `.WithTrustedPublicKey("RWS...")` | `.WithSignatureVerification(false)` | `.WithEmbeddedKeyIntegrityOnly(true)` |
-| Python | `trusted_public_key="RWS..."` | `verify_signatures=False` | `embedded_key_integrity_only=True` |
-| Go | `WithTrustedPublicKey("RWS...")` | `WithVerifySignatures(false)` | `WithEmbeddedKeyIntegrityOnly()` |
-| Erlang | `trusted_public_key => <<"RWS...">>` | `verify_signatures => false` | `embedded_key_integrity_only => true` |
+| Java/Kotlin | `.trustedPublicKey("U0...")` | `.verifySignatures(false)` | `.embeddedKeyIntegrityOnly(true)` |
+| C# | `.WithTrustedPublicKey("U0...")` | `.WithSignatureVerification(false)` | `.WithEmbeddedKeyIntegrityOnly(true)` |
+| Python | `trusted_public_key="U0..."` | `verify_signatures=False` | `embedded_key_integrity_only=True` |
+| Go | `WithTrustedPublicKey("U0...")` | `WithVerifySignatures(false)` | `WithEmbeddedKeyIntegrityOnly()` |
+| Erlang | `trusted_public_key => <<"U0...">>` | `verify_signatures => false` | `embedded_key_integrity_only => true` |
 
 In Rust, `load_bundle` and the other bundle functions take a `SignatureCheck`.
 
 ```python
 from rustbridge import BundleLoader
 
-loader = BundleLoader(trusted_public_key="RWS...")
+loader = BundleLoader(trusted_public_key="U0...")
 plugin = loader.load("my-plugin-1.0.0.rbp")
 ```
 
 ```java
 try (var loader = BundleLoader.builder()
         .bundlePath("my-plugin-1.0.0.rbp")
-        .trustedPublicKey("RWS...")
+        .trustedPublicKey("U0...")
         .build()) {
     Path library = loader.extractLibrary();
 }
@@ -628,7 +724,7 @@ flowchart TD
     L --> M{Checksum valid?}
     M -->|No| N[Error: corrupted library]
     M -->|Yes| O{Verify library signature?}
-    O -->|Yes| P[Verify .minisig]
+    O -->|Yes| P[Verify .minisig or .minisig2]
     O -->|No| Q[Load library]
     P --> R{Valid?}
     R -->|No| S[Reject library]
@@ -787,7 +883,8 @@ The `.rbp` bundle format is language-agnostic. You can create bundles manually o
    - `plugin.name` and `plugin.version`
    - `platforms` with at least one platform containing a `release` variant
 3. Compute SHA256 checksums for each library
-4. Optionally sign with minisign
+4. Optionally sign the manifest and each library with minisign, writing `.minisig` (Ed25519) or
+   `.minisig2` (SLH-DSA) files, and add the public keys to the manifest (see [Code Signing](#code-signing-optional))
 
 ### Required FFI Symbols
 
@@ -923,6 +1020,11 @@ Note: The top-level `build_info` is absent in combined bundles because no single
 - Bundle loaders SHOULD ignore unknown fields in the manifest
 - Bundle loaders MUST accept both `"1.0"` and `"1.1"` as valid `bundle_version` values
 - Bundle loaders SHOULD warn about `min_rustbridge_version` mismatches
+- Bundle loaders MUST ignore files they don't use, such as `.minisig2` files in loaders that
+  verify only Ed25519
+
+SLH-DSA signatures (rustbridge 3.1) did not change `bundle_version`: the `.minisig2` files and
+the `slh_dsa_public_key` field are optional, and older loaders ignore them.
 
 ## Related Documentation
 
