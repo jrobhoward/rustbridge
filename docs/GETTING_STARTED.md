@@ -19,7 +19,7 @@ guide walks you through creating a plugin, packaging it, and running it from you
 
 **Before starting this guide**, install the CLI and language libraries from the [Installation Guide](./INSTALL.md):
 
-1. Install the CLI: `cargo install rustbridge-cli`
+1. Install the CLI: `cargo install rustbridge-cli --locked`
 2. Install language libraries for your target language(s)
 
 Verify your installation:
@@ -293,8 +293,8 @@ The `rustbridge new` command generates projects from templates embedded in the C
 
 The CLI isn't in your PATH. Either:
 
-- Run `cargo install rustbridge-cli` to install from crates.io
-- Or run `cargo install --path crates/rustbridge-cli` if building from source
+- Run `cargo install rustbridge-cli --locked` to install from crates.io
+- Or run `cargo install --locked --path crates/rustbridge-cli` if building from source
 
 ### "Plugin library not found" or "symbol not found"
 

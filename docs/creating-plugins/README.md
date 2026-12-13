@@ -21,7 +21,7 @@ This demonstrates the core concepts: message types, request handling, and cross-
 
 - **rustbridge CLI** (for bundling)
   ```bash
-  cargo install rustbridge-cli
+  cargo install rustbridge-cli --locked
   ```
 
 ## Step 1: Create the Project

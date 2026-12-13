@@ -7,9 +7,13 @@ rustbridge is published to standard package registries. Install the CLI and lang
 Install the rustbridge CLI from [crates.io](https://crates.io/crates/rustbridge-cli):
 
 ```bash
-cargo install rustbridge-cli
+cargo install rustbridge-cli --locked
 rustbridge --version  # Verify installation
 ```
+
+`--locked` builds the CLI with the dependency versions it was tested with. Without it, Cargo
+may pick newer versions, and a dependency that breaks its API in a minor or patch release then
+stops the install.
 
 ## Language Libraries
 

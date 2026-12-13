@@ -58,7 +58,7 @@ header-source = "src/binary_messages.rs:messages.h"
 
 ## Prerequisites
 
-- **rustbridge CLI** installed: `cargo install rustbridge-cli`
+- **rustbridge CLI** installed: `cargo install rustbridge-cli --locked`
 - One or more compiled native libraries (`.so`, `.dylib`, `.dll`)
 
 ## Bundle Basics
@@ -401,7 +401,7 @@ jobs:
 
       - name: Create Bundle
         run: |
-          cargo install rustbridge-cli
+          cargo install rustbridge-cli --locked
           rustbridge bundle create \
             --name my-plugin \
             --version ${{ github.ref_name }} \
@@ -424,7 +424,7 @@ jobs:
 
       - name: Combine Bundles
         run: |
-          cargo install rustbridge-cli
+          cargo install rustbridge-cli --locked
           rustbridge bundle combine \
             my-plugin-linux-x86_64.rbp \
             my-plugin-darwin-aarch64.rbp \

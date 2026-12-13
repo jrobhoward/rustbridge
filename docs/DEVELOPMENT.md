@@ -39,7 +39,7 @@ Then open a new terminal and create the directory.
 cd $RUSTBRIDGE_WORKSPACE
 git clone https://github.com/jrobhoward/rustbridge.git
 cd rustbridge
-cargo install --force --path crates/rustbridge-cli
+cargo install --force --locked --path crates/rustbridge-cli
 rustbridge --version  # Verify installation
 ```
 

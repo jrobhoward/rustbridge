@@ -195,7 +195,7 @@ first plugin and call it from Java
 Install the CLI and language libraries from published packages:
 
 ```bash
-cargo install rustbridge-cli                                                # CLI (crates.io)
+cargo install rustbridge-cli --locked                                       # CLI (crates.io)
 pip install rustbridge                                                      # Python (PyPI)
 dotnet add package RustBridge.Core && dotnet add package RustBridge.Native   # C# (NuGet)
 ```
