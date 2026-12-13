@@ -30,7 +30,7 @@ cc = "1.2"
 minisign = "0.10"
 rpassword = "7.4"
 tempfile = "3.26"
-walkdir = "2"
+walkdir = "3"
 yansi = { version = "1.0", features = ["detect-tty"] }
 
 [dev-dependencies]
