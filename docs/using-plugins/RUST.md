@@ -4,9 +4,9 @@ This guide walks you through using rustbridge plugins from Rust using the `rustb
 
 ## Prerequisites
 
-- **Rust 1.93.1 or later** - Edition 2024
+- **Rust 1.95 or later** - Edition 2024
   ```bash
-  rustc --version  # Should be >= 1.93.1
+  rustc --version  # Should be >= 1.95
   ```
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 

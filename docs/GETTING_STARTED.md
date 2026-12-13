@@ -279,7 +279,7 @@ The `rustbridge new` command generates projects from templates embedded in the C
 
 | Template  | Description                       | Requirements |
 |-----------|-----------------------------------|--------------|
-| rust      | Rust plugin                       | Rust 1.93.1+ |
+| rust      | Rust plugin                       | Rust 1.95+   |
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
 | csharp    | C# consumer                       | .NET 10+     |

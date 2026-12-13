@@ -10,6 +10,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Changed
+- **Rust**: The minimum supported Rust version rises from 1.93.1 to 1.95, for every crate and the Erlang port driver, because `parking_lot` 0.13 needs it. As [VERSIONING.md](./docs/VERSIONING.md) says, this is a minor release
+- **Rust**: Update `parking_lot` 0.12 → 0.13, used inside `rustbridge-ffi` and `rustbridge-logging`
+
 ## 2026-12-11 — Rust 3.0.0
 
 **Published:** Rust crates 3.0.0 (crates.io), rustbridge-cli 3.0.0, Java/Kotlin 2.0.0 (Maven Central),

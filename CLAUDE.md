@@ -56,7 +56,7 @@ python -m pytest tests/test_log_level.py::test_log_level___debug___has_correct_v
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.93.1 (Edition 2024) |
+| Rust | 1.95 (Edition 2024) |
 | Java | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.11+ |
@@ -281,7 +281,7 @@ cargo info <crate>                                         # prints "version: X 
 cargo clippy --workspace --all-targets --all-features      # current stable
 cargo +nightly clippy --workspace --all-targets            # lints that will reach stable in ~12 weeks
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo +1.93.1 check --workspace --all-targets              # MSRV (keep in sync with Cargo.toml and ci.yml)
+cargo +1.95 check --workspace --all-targets                # MSRV (keep in sync with Cargo.toml and ci.yml)
 cargo semver-checks                                        # before a release
 cargo publish --workspace --dry-run                        # packaging check; uploads nothing
 ```
@@ -358,7 +358,6 @@ Dated facts, to be re-verified rather than trusted:
 - GitHub's Intel macOS runners are being wound down (macOS 15 image retires Fall 2027); `darwin-x86_64` has no CI coverage.
 - `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `async-trait` was still required for `dyn` async traits.
 - Jackson 3.1 is an LTS line, supported until at least February 2028.
-- `parking_lot` 0.13 needs Rust 1.95, above the MSRV.
 - Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04; not yet in the spec or the Rust crates.
 
 ## Documentation

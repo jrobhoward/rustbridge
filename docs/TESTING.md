@@ -612,7 +612,7 @@ top of `crates/rustbridge-ffi/tests/soak_tests.rs`.
 | Hosts (Windows) | Java, C# and Python suites on Windows |
 | C# call guard (ARM) | `CallGuardTests` on Linux ARM64 |
 | Security | `cargo deny check`, and advisories for the Erlang port driver |
-| MSRV | `cargo check` with Rust 1.93.1 |
+| MSRV | `cargo check` with Rust 1.95 |
 | Docs | `cargo doc` with warnings denied |
 | Miri, loom | as in [Checks Before a Release](#checks-before-a-release) |
 | Semver | `cargo semver-checks` against the last release |

@@ -8,7 +8,7 @@ The same goes for speed. A 3.0 plugin takes less time to return a JSON response,
 
 ## Plugins
 
-1. Use Rust 1.93.1 or later.
+1. Use Rust 1.95 or later.
 2. In `Cargo.toml`, change the `rustbridge` version to `"3.0"`.
 3. Rebuild the plugin.
 

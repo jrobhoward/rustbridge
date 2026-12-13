@@ -13,9 +13,9 @@ This demonstrates the core concepts: message types, request handling, and cross-
 
 ## Prerequisites
 
-- **Rust 1.93.1+** (2024 edition required)
+- **Rust 1.95+** (2024 edition required)
   ```bash
-  rustc --version  # Should be >= 1.93.1
+  rustc --version  # Should be >= 1.95
   ```
   Install or update: https://rustup.rs/
 
