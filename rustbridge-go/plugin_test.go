@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -370,32 +371,33 @@ func TestRejectedRequestCount___DefaultConfig___ReturnsZero(t *testing.T) {
 
 func TestRejectedRequestCount___LowLimit___IncrementsUnderContention(t *testing.T) {
 	plugin := loadTestPlugin(t, WithMaxConcurrentOps(1))
-
-	var wg sync.WaitGroup
 	var errorCount atomic.Int64
-	goroutines := 8
-	callsPerGoroutine := 50
+	var holderDone atomic.Bool
+	var wg sync.WaitGroup
 
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < callsPerGoroutine; j++ {
-				_, err := plugin.Call("echo", `{"message": "flood"}`)
-				if err != nil {
-					errorCount.Add(1)
-				}
-			}
-		}()
+	// A slow call holds the only permit while echo calls are made, so some are rejected
+	// however the goroutines are scheduled. If the slow call is the one rejected, that counts too.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer holderDone.Store(true)
+		if _, err := plugin.Call("test.sleep", `{"duration_ms": 300}`); err != nil {
+			errorCount.Add(1)
+		}
+	}()
+	for !holderDone.Load() {
+		if _, err := plugin.Call("echo", `{"message": "flood"}`); err != nil {
+			errorCount.Add(1)
+		}
+		time.Sleep(time.Millisecond)
 	}
-
 	wg.Wait()
 
 	rejected := plugin.RejectedRequestCount()
 	errors := errorCount.Load()
 
 	if rejected == 0 {
-		t.Errorf("RejectedRequestCount() = 0, expected > 0 with max_concurrent_ops=1 and %d goroutines", goroutines)
+		t.Errorf("RejectedRequestCount() = 0, expected > 0 with max_concurrent_ops=1 and a call holding the permit")
 	}
 	if rejected != uint64(errors) {
 		t.Errorf("RejectedRequestCount() = %d, error count = %d, expected equal", rejected, errors)
