@@ -1,7 +1,7 @@
 //! Generate minisign key pairs for signing bundles.
 
 use anyhow::{Context, Result};
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 use std::fs::OpenOptions;
 use std::io::Write;
 #[cfg(unix)]
@@ -52,8 +52,9 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     };
 
     // Generate key pair
-    let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password.clone()))
-        .context("Failed to generate key pair")?;
+    let KeyPair { pk, sk } =
+        KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some(password.clone()))
+            .context("Failed to generate key pair")?;
 
     // Save secret key
     let secret_key_box = sk.to_box(None).context("Failed to encode secret key")?;

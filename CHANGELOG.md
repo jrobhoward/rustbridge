@@ -13,6 +13,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Changed
 - **Rust**: The minimum supported Rust version rises from 1.93.1 to 1.95, for every crate and the Erlang port driver, because `parking_lot` 0.13 needs it. As [VERSIONING.md](./docs/VERSIONING.md) says, this is a minor release
 - **Rust**: Update `parking_lot` 0.12 → 0.13, used inside `rustbridge-ffi` and `rustbridge-logging`
+- **Rust**: Update `minisign` 0.10 → 0.11 (bundle signing, inside `rustbridge-bundle` and `rustbridge-cli`) and `minisign-verify` 0.3.0 → 0.3.2
+
+### Fixed
+- **Rust**: `cargo install rustbridge-cli` 3.0.0 fails to build with Cargo versions that do not use the lock file shipped in the crate (for example Rust 1.93.1): they pick `minisign` 0.10.1, a patch release that changed how keys are generated. 3.1.0 builds with the new API. With 3.0.0, `cargo install rustbridge-cli --locked` works
 
 ## 2026-12-11 — Rust 3.0.0
 

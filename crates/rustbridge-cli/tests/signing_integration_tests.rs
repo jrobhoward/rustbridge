@@ -2,7 +2,7 @@
 
 #![allow(non_snake_case)]
 
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -13,7 +13,8 @@ const PASSWORD: &str = "correct horse";
 /// Write an encrypted key pair, and return the secret key's path.
 fn write_key_pair(dir: &Path) -> String {
     let KeyPair { pk, sk } =
-        KeyPair::generate_encrypted_keypair(Some(PASSWORD.to_string())).unwrap();
+        KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some(PASSWORD.to_string()))
+            .unwrap();
     let secret = dir.join("signing.key");
     fs::write(&secret, sk.to_box(None).unwrap().to_string()).unwrap();
     fs::write(dir.join("signing.pub"), pk.to_box().unwrap().to_string()).unwrap();

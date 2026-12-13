@@ -281,11 +281,11 @@ fn detect_schema_format___hpp_extension___returns_c_header() {
 
 #[test]
 fn sign_data___generates_verifiable_signature() {
-    use minisign::{KeyPair, PublicKey};
+    use minisign::{KeyAlgorithm, KeyPair, PublicKey};
     use std::io::Cursor;
 
     // Generate a test keypair
-    let keypair = KeyPair::generate_unencrypted_keypair().unwrap();
+    let keypair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
 
     // Test data
     let test_data = b"Hello, rustbridge!";
@@ -311,10 +311,10 @@ fn sign_data___generates_verifiable_signature() {
 
 #[test]
 fn sign_data___wrong_data___verification_fails() {
-    use minisign::{KeyPair, PublicKey};
+    use minisign::{KeyAlgorithm, KeyPair, PublicKey};
     use std::io::Cursor;
 
-    let keypair = KeyPair::generate_unencrypted_keypair().unwrap();
+    let keypair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let test_data = b"Hello, rustbridge!";
     let wrong_data = b"Hello, rustbridge?"; // Changed ! to ?
 
@@ -334,10 +334,10 @@ fn sign_data___wrong_data___verification_fails() {
 #[test]
 fn sign_data___signature_format___has_prehash_algorithm_id() {
     use base64::Engine;
-    use minisign::KeyPair;
+    use minisign::{KeyAlgorithm, KeyPair};
     use std::io::Cursor;
 
-    let keypair = KeyPair::generate_unencrypted_keypair().unwrap();
+    let keypair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let test_data = b"test";
 
     let mut reader = Cursor::new(test_data.as_slice());
@@ -371,9 +371,9 @@ fn sign_data___signature_format___has_prehash_algorithm_id() {
 #[test]
 fn sign_data___public_key_format___has_ed_algorithm_id() {
     use base64::Engine;
-    use minisign::KeyPair;
+    use minisign::{KeyAlgorithm, KeyPair};
 
-    let keypair = KeyPair::generate_unencrypted_keypair().unwrap();
+    let keypair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let pk_base64 = keypair.pk.to_base64();
     let pk_bytes = base64::engine::general_purpose::STANDARD
         .decode(&pk_base64)

@@ -6,10 +6,6 @@ updates:
     directories: ["/", "/rustbridge-erlang/port-driver"]
     schedule:
       interval: weekly
-    # minisign 0.11 makes SLH-DSA (Minisign 2) the default, which the six verifiers don't accept; see docs/ROADMAP.md.
-    ignore:
-      - dependency-name: "minisign"
-        versions: [">= 0.11"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]

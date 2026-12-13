@@ -18,14 +18,14 @@ zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 minisign-verify = "0.3"
-minisign = { version = "0.10", optional = true }
+minisign = { version = "0.11", optional = true }
 
 [features]
 # Sign bundles while building them (`SigningKey`, `BundleBuilder::with_signing_key`)
 sign = ["dep:minisign"]
 
 [dev-dependencies]
-minisign = "0.10"
+minisign = "0.11"
 tempfile = "3.26"
 base64 = "0.23"
 

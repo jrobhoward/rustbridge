@@ -2,14 +2,15 @@
 
 use super::*;
 use crate::{BundleBuilder, BundleLoader, Manifest, Platform, SignatureCheck};
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
 
 fn encrypted_key_file(password: &str) -> (String, String) {
     let KeyPair { pk, sk } =
-        KeyPair::generate_encrypted_keypair(Some(password.to_string())).unwrap();
+        KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some(password.to_string()))
+            .unwrap();
     let key_file = sk.to_box(None).unwrap().to_string();
     (key_file, pk.to_base64())
 }
@@ -58,7 +59,7 @@ fn SigningKey___from_minisign_key_of_first_keygen___signs_verifiable_bundle() {
 
 #[test]
 fn SigningKey___from_minisign_unencrypted_key___loads_without_password() {
-    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let key_file = sk.to_box(None).unwrap().to_string();
 
     let result = SigningKey::from_minisign(&key_file, None, pk.to_base64());
@@ -81,8 +82,18 @@ fn SigningKey___from_minisign_garbage___is_invalid_signing_key() {
 }
 
 #[test]
+fn SigningKey___from_minisign_slh_dsa_key___is_invalid_signing_key() {
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::SlhDsa).unwrap();
+    let key_file = sk.to_box(None).unwrap().to_string();
+
+    let result = SigningKey::from_minisign(&key_file, None, pk.to_base64());
+
+    assert!(matches!(result, Err(BundleError::InvalidSigningKey(_))));
+}
+
+#[test]
 fn SigningKey___debug___omits_secret_key() {
-    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let key = SigningKey::from_parts(pk.to_base64(), sk);
 
     let debug = format!("{key:?}");
@@ -108,14 +119,14 @@ fn write_signed_bundle(dir: &Path, key: SigningKey) -> BundleLoader {
 
 /// Write a bundle signed with a new key, and return it with that key.
 fn signed_bundle(dir: &Path) -> (BundleLoader, String) {
-    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair().unwrap();
+    let KeyPair { pk, sk } = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
     let public_key = pk.to_base64();
     let loader = write_signed_bundle(dir, SigningKey::from_parts(public_key.clone(), sk));
     (loader, public_key)
 }
 
 fn other_key() -> String {
-    KeyPair::generate_unencrypted_keypair()
+    KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
         .unwrap()
         .pk
         .to_base64()

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use minisign::{SecretKey, SecretKeyBox};
+use minisign::{KeyAlgorithm, SecretKey, SecretKeyBox};
 
 use crate::{BundleError, BundleResult};
 
@@ -47,6 +47,12 @@ impl SigningKey {
         .map_err(|_| {
             BundleError::InvalidSigningKey("invalid password or corrupted key file".into())
         })?;
+        if secret_key.algorithm() != KeyAlgorithm::Ed25519 {
+            return Err(BundleError::InvalidSigningKey(format!(
+                "{} keys are not supported, only Ed25519",
+                secret_key.algorithm()
+            )));
+        }
         Ok(Self {
             public_key_base64: public_key_base64.into(),
             secret_key,
