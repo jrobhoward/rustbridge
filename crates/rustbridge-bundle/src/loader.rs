@@ -427,8 +427,8 @@ fn replace_file(path: &Path, contents: &[u8]) -> BundleResult<()> {
 }
 
 /// A signature algorithm. The public key's first two bytes name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Algorithm {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Algorithm {
     /// Minisign 1: key "Ed", signatures in `.minisig` files.
     Ed25519,
     /// Minisign 2, SLH-DSA-SHA2-128s: key "SL", signatures in `.minisig2` files.
@@ -438,7 +438,7 @@ enum Algorithm {
 impl Algorithm {
     /// The algorithm of a base64 public key. "RW" is the base64 form of "Ed" and "U0" of "SL".
     /// minisign-verify also accepts keys starting "ED", which names a signature algorithm.
-    fn of_key(public_key_base64: &str) -> Option<Self> {
+    pub(crate) fn of_key(public_key_base64: &str) -> Option<Self> {
         match public_key_base64.trim().get(..2) {
             Some("RW") => Some(Self::Ed25519),
             Some("U0") => Some(Self::SlhDsa),
@@ -446,7 +446,7 @@ impl Algorithm {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Ed25519 => "Ed25519",
             Self::SlhDsa => "SLH-DSA",
@@ -454,7 +454,7 @@ impl Algorithm {
     }
 
     /// The path of the signature file for the file at `path`.
-    fn signature_path(self, path: &str) -> String {
+    pub(crate) fn signature_path(self, path: &str) -> String {
         match self {
             Self::Ed25519 => format!("{path}.minisig"),
             Self::SlhDsa => format!("{path}.minisig2"),

@@ -3,6 +3,8 @@
 //! The [`BundleBuilder`] provides a fluent API for creating `.rbp` bundle archives.
 
 use crate::error::archive_error;
+#[cfg(any(test, feature = "sign"))]
+use crate::loader::Algorithm;
 use crate::signing::SigningKey;
 use crate::{BundleError, BundleResult, MANIFEST_FILE, Manifest, Platform};
 use sha2::{Digest, Sha256};
@@ -31,7 +33,8 @@ use zip::write::SimpleFileOptions;
 pub struct BundleBuilder {
     manifest: Manifest,
     files: Vec<BundleFile>,
-    signing_key: Option<SigningKey>,
+    /// At most one key per algorithm, in algorithm order.
+    signing_keys: Vec<SigningKey>,
 }
 
 /// A file to include in the bundle.
@@ -50,22 +53,31 @@ impl BundleBuilder {
         Self {
             manifest,
             files: Vec::new(),
-            signing_key: None,
+            signing_keys: Vec::new(),
         }
     }
 
-    /// Set the signing key for bundle signing.
+    /// Add a key to sign the bundle with.
     ///
-    /// The secret key will be used to sign all library files and the manifest.
-    /// The corresponding public key will be embedded in the manifest.
+    /// The key signs the manifest and every library, and its public key is embedded in
+    /// the manifest: in `public_key` for an Ed25519 key, `slh_dsa_public_key` for an
+    /// SLH-DSA key. To sign with both algorithms, call this once with each kind of key.
+    /// A second key of the same algorithm replaces the first.
     ///
     /// Build the key with [`SigningKey::from_minisign`].
     #[cfg(any(test, feature = "sign"))]
     #[must_use]
     pub fn with_signing_key(mut self, key: SigningKey) -> Self {
-        self.manifest
-            .set_public_key(key.public_key_base64().to_string());
-        self.signing_key = Some(key);
+        let algorithm = key.algorithm();
+        let public_key = Some(key.public_key_base64().to_string());
+        match algorithm {
+            Algorithm::Ed25519 => self.manifest.public_key = public_key,
+            Algorithm::SlhDsa => self.manifest.slh_dsa_public_key = public_key,
+        }
+        self.signing_keys
+            .retain(|other| other.algorithm() != algorithm);
+        self.signing_keys.push(key);
+        self.signing_keys.sort_by_key(SigningKey::algorithm);
         self
     }
 
@@ -395,13 +407,17 @@ impl BundleBuilder {
             .map_err(archive_error)?;
         zip.write_all(manifest_json.as_bytes())?;
 
-        // Sign and write manifest.json.minisig if signing is enabled
-        if let Some(key) = &self.signing_key {
-            let signature = key.sign(manifest_json.as_bytes())?;
-            zip.start_file(format!("{MANIFEST_FILE}.minisig"), options)
-                .map_err(archive_error)?;
-            zip.write_all(signature.as_bytes())?;
-        }
+        // Write one signature file per signing key: manifest.json.minisig and .minisig2
+        let write_signatures = |zip: &mut ZipWriter<File>, path: &str, data: &[u8]| {
+            for key in &self.signing_keys {
+                let signature = key.sign(data)?;
+                zip.start_file(key.algorithm().signature_path(path), options)
+                    .map_err(archive_error)?;
+                zip.write_all(signature.as_bytes())?;
+            }
+            BundleResult::Ok(())
+        };
+        write_signatures(&mut zip, MANIFEST_FILE, manifest_json.as_bytes())?;
 
         // Write all other files
         for bundle_file in &self.files {
@@ -409,17 +425,11 @@ impl BundleBuilder {
                 .map_err(archive_error)?;
             zip.write_all(&bundle_file.contents)?;
 
-            // Sign library files if signing is enabled
-            if let Some(key) = &self.signing_key {
-                // Sign library files (in lib/ or bridge/ directory)
-                if bundle_file.archive_path.starts_with("lib/")
-                    || bundle_file.archive_path.starts_with("bridge/")
-                {
-                    let signature = key.sign(&bundle_file.contents)?;
-                    let sig_path = format!("{}.minisig", bundle_file.archive_path);
-                    zip.start_file(&sig_path, options).map_err(archive_error)?;
-                    zip.write_all(signature.as_bytes())?;
-                }
+            // Sign library files (in lib/ or bridge/ directory)
+            if bundle_file.archive_path.starts_with("lib/")
+                || bundle_file.archive_path.starts_with("bridge/")
+            {
+                write_signatures(&mut zip, &bundle_file.archive_path, &bundle_file.contents)?;
             }
         }
 

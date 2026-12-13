@@ -110,3 +110,11 @@ cast_ptr_alignment = "warn"
 #   let value = something.unwrap();
 #
 # Tests and examples are configured separately to allow these patterns.
+
+# SLH-DSA signing takes about 9 seconds per signature unoptimized, which made the tests that
+# sign bundles (and a debug build of the CLI) slow. Only builds in this workspace use this.
+[profile.dev.package.minisign]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
