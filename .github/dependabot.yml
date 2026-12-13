@@ -6,6 +6,10 @@ updates:
     directories: ["/", "/rustbridge-erlang/port-driver"]
     schedule:
       interval: weekly
+    # parking_lot 0.13 needs Rust 1.95, above the MSRV (1.93.1). Remove with the next MSRV raise.
+    ignore:
+      - dependency-name: "parking_lot"
+        versions: [">= 0.13"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
