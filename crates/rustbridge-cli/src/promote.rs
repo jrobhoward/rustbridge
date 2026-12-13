@@ -41,10 +41,10 @@ fn default_signing_key_path() -> Result<PathBuf> {
 pub fn run_promote(
     input: String,
     output: Option<String>,
-    sign_key: Option<String>,
+    sign_key: Vec<String>,
     no_sign: bool,
 ) -> Result<()> {
-    if sign_key.is_some() && no_sign {
+    if !sign_key.is_empty() && no_sign {
         anyhow::bail!("Conflicting flags: --sign-key and --no-sign cannot be used together");
     }
 
@@ -74,25 +74,21 @@ pub fn run_promote(
 
     // Resolve signing key
     let resolved_sign_key = if no_sign {
-        None
+        Vec::new()
+    } else if !sign_key.is_empty() {
+        sign_key
     } else {
-        match sign_key {
-            Some(path) => Some(path),
-            None => {
-                let default_key = default_signing_key_path()?;
-                if default_key.exists() {
-                    println!("  Signing with: {}", default_key.display());
-                    Some(default_key.to_string_lossy().to_string())
-                } else {
-                    eprintln!(
-                        "{} No signing key found at {}. Bundle will not be signed. \
-                         Use 'rustbridge keygen' to generate a key.",
-                        "Warning:".paint(WARN),
-                        default_key.display()
-                    );
-                    None
-                }
-            }
+        let default_key = default_signing_key_path()?;
+        if default_key.exists() {
+            vec![default_key.to_string_lossy().to_string()]
+        } else {
+            eprintln!(
+                "{} No signing key found at {}. Bundle will not be signed. \
+                 Use 'rustbridge keygen' to generate a key.",
+                "Warning:".paint(WARN),
+                default_key.display()
+            );
+            Vec::new()
         }
     };
 
@@ -103,7 +99,7 @@ pub fn run_promote(
         Some(vec![platform_str]),
         vec!["release".to_string()],
         false, // keep docs
-        resolved_sign_key,
+        &resolved_sign_key,
     )?;
 
     Ok(())

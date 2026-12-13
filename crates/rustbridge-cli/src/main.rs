@@ -87,6 +87,10 @@ enum Commands {
         #[arg(short, long)]
         output: Option<String>,
 
+        /// Signature algorithm. Loaders before rustbridge 3.1 verify only ed25519
+        #[arg(long, value_enum, default_value_t = KeyAlgorithmArg::SlhDsa)]
+        algorithm: KeyAlgorithmArg,
+
         /// Force overwrite if key already exists
         #[arg(short, long)]
         force: bool,
@@ -104,9 +108,10 @@ enum Commands {
         #[arg(long)]
         dev: bool,
 
-        /// Path to signing key (default: ~/.rustbridge/signing.key)
+        /// Path to signing key (default: ~/.rustbridge/signing.key).
+        /// Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both
         #[arg(long, value_name = "PATH")]
-        sign_key: Option<String>,
+        sign_key: Vec<String>,
 
         /// Do not sign the bundle
         #[arg(long)]
@@ -132,14 +137,33 @@ enum Commands {
         #[arg(short, long)]
         output: Option<String>,
 
-        /// Path to signing key (default: ~/.rustbridge/signing.key)
+        /// Path to signing key (default: ~/.rustbridge/signing.key).
+        /// Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both
         #[arg(long, value_name = "PATH")]
-        sign_key: Option<String>,
+        sign_key: Vec<String>,
 
         /// Do not sign the bundle
         #[arg(long)]
         no_sign: bool,
     },
+}
+
+/// The `--algorithm` values of `keygen`.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum KeyAlgorithmArg {
+    /// SLH-DSA-SHA2-128s (post-quantum), signatures in .minisig2 files
+    SlhDsa,
+    /// Ed25519, signatures in .minisig files
+    Ed25519,
+}
+
+impl From<KeyAlgorithmArg> for minisign::KeyAlgorithm {
+    fn from(algorithm: KeyAlgorithmArg) -> Self {
+        match algorithm {
+            KeyAlgorithmArg::SlhDsa => Self::SlhDsa,
+            KeyAlgorithmArg::Ed25519 => Self::Ed25519,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -171,10 +195,11 @@ enum BundleAction {
         #[arg(short, long, value_name = "SOURCE:ARCHIVE_NAME")]
         schema: Vec<String>,
 
-        /// Path to signing key for code signing (optional)
+        /// Path to signing key for code signing (optional).
+        /// Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both
         /// Example: --sign-key ~/.rustbridge/signing.key
         #[arg(long, value_name = "KEY_PATH")]
-        sign_key: Option<String>,
+        sign_key: Vec<String>,
 
         /// Auto-generate C header from Rust source file and embed in bundle
         /// Example: --generate-header src/binary_messages.rs:messages.h
@@ -222,9 +247,10 @@ enum BundleAction {
         #[arg(short, long)]
         output: String,
 
-        /// Path to signing key for re-signing the combined bundle
+        /// Path to signing key for re-signing the combined bundle.
+        /// Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both
         #[arg(long, value_name = "KEY_PATH")]
-        sign_key: Option<String>,
+        sign_key: Vec<String>,
 
         /// Schema mismatch handling: error (default), warn, ignore
         #[arg(long, value_name = "MODE", default_value = "error")]
@@ -255,9 +281,10 @@ enum BundleAction {
         #[arg(long)]
         exclude_docs: bool,
 
-        /// Path to signing key for re-signing the slimmed bundle
+        /// Path to signing key for re-signing the slimmed bundle.
+        /// Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both
         #[arg(long, value_name = "KEY_PATH")]
-        sign_key: Option<String>,
+        sign_key: Vec<String>,
     },
 
     /// List contents of a bundle
@@ -321,8 +348,12 @@ fn main() -> anyhow::Result<()> {
         } => {
             header_gen::run(&source, &output, verify)?;
         }
-        Commands::Keygen { output, force } => {
-            keygen::run(output, force)?;
+        Commands::Keygen {
+            output,
+            algorithm,
+            force,
+        } => {
+            keygen::run(output, algorithm.into(), force)?;
         }
         Commands::Pack {
             dev,
@@ -407,7 +438,7 @@ fn main() -> anyhow::Result<()> {
                     &libs,
                     output,
                     &schemas,
-                    sign_key,
+                    &sign_key,
                     generate_header,
                     generate_schema,
                     notices,
@@ -423,7 +454,7 @@ fn main() -> anyhow::Result<()> {
                 sign_key,
                 schema_mismatch,
             } => {
-                bundle::combine(&bundles, &output, sign_key, &schema_mismatch)?;
+                bundle::combine(&bundles, &output, &sign_key, &schema_mismatch)?;
             }
             BundleAction::Slim {
                 input,
@@ -444,7 +475,7 @@ fn main() -> anyhow::Result<()> {
                     platform_list,
                     variant_list,
                     exclude_docs,
-                    sign_key,
+                    &sign_key,
                 )?;
             }
             BundleAction::List {

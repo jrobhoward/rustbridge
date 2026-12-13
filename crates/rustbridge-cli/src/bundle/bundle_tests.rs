@@ -23,7 +23,7 @@ fn create_bundle(dir: &TempDir, platform: &str, schema: &str, sbom: &str) -> Str
         &[library],
         Some(output.clone()),
         &[(write("schema", schema), "messages.json".to_string())],
-        None,
+        &[],
         None,
         None,
         Some(write("notices", "notices")),
@@ -46,7 +46,7 @@ fn slim___bundle_with_metadata___keeps_manifest_entries() {
     let input = create_bundle(&dir, "linux-x86_64", "{}", "sbom");
     let output = output_path(&dir);
 
-    slim(&input, &output, None, vec!["release".into()], false, None).unwrap();
+    slim(&input, &output, None, vec!["release".into()], false, &[]).unwrap();
 
     let loader = BundleLoader::open(&output).unwrap();
     let manifest = loader.manifest();
@@ -61,7 +61,7 @@ fn slim___exclude_docs___has_no_notices_entry() {
     let input = create_bundle(&dir, "linux-x86_64", "{}", "sbom");
     let output = output_path(&dir);
 
-    slim(&input, &output, None, vec!["release".into()], true, None).unwrap();
+    slim(&input, &output, None, vec!["release".into()], true, &[]).unwrap();
 
     let loader = BundleLoader::open(&output).unwrap();
     assert_eq!(loader.manifest().get_notices(), None);
@@ -76,7 +76,7 @@ fn combine___bundles_with_metadata___keeps_manifest_entries() {
     ];
     let output = output_path(&dir);
 
-    combine(&inputs, &output, None, "error").unwrap();
+    combine(&inputs, &output, &[], "error").unwrap();
 
     let loader = BundleLoader::open(&output).unwrap();
     let manifest = loader.manifest();
@@ -94,7 +94,7 @@ fn combine___different_sboms___keeps_the_sbom_of_each_platform() {
     ];
     let output = output_path(&dir);
 
-    combine(&inputs, &output, None, "error").unwrap();
+    combine(&inputs, &output, &[], "error").unwrap();
 
     let mut loader = BundleLoader::open(&output).unwrap();
     for arch in ["x86_64", "aarch64"] {
@@ -113,7 +113,7 @@ fn combine___different_schemas___returns_error() {
         create_bundle(&dir, "linux-aarch64", r#"{"a": 2}"#, "sbom"),
     ];
 
-    let result = combine(&inputs, &output_path(&dir), None, "error");
+    let result = combine(&inputs, &output_path(&dir), &[], "error");
 
     assert!(result.unwrap_err().to_string().contains("mismatch"));
 }
@@ -127,7 +127,7 @@ fn combine___schemas_differ_in_line_endings___succeeds() {
         create_bundle(&dir, "windows-x86_64", "{\r\n}\r\n", "sbom"),
     ];
 
-    let result = combine(&inputs, &output_path(&dir), None, "error");
+    let result = combine(&inputs, &output_path(&dir), &[], "error");
 
     assert!(result.is_ok());
 }
