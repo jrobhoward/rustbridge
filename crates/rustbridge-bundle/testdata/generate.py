@@ -1,10 +1,14 @@
 """Writes the test data shared by every loader:
 
-- minisign_vectors.json: signature test cases
-- signed.rbp: a signed bundle, with a file, a platform and manifest fields from a future version
+- minisign_vectors.json: Ed25519 (.minisig) signature test cases
+- minisign2_vectors.json: SLH-DSA (.minisig2) signature test cases
+- signed.rbp: a bundle signed with both algorithms, with a file, a platform and manifest
+  fields from a future version
+- signed-slh-dsa.rbp: the same bundle signed only with SLH-DSA
 
-Run with PyNaCl installed: python generate.py
-The keys are derived from fixed strings, so the output only changes when the cases do.
+Run with PyNaCl and PyCryptodome 4.8 or later installed: python generate.py
+The keys are derived from fixed strings and SLH-DSA signs deterministically, so the output
+only changes when the cases do.
 """
 
 import hashlib
@@ -13,6 +17,9 @@ import zipfile
 from base64 import b64encode
 from pathlib import Path
 
+from Crypto.Hash import SHA256
+from Crypto.PublicKey import SLHDSA
+from Crypto.Signature import slhdsa
 from nacl.signing import SigningKey
 
 ED25519_ORDER = 2**252 + 27742317777372353535851937790883648493
@@ -28,6 +35,32 @@ def b64(data):
 
 def public_key(algorithm=b"Ed", key=KEY):
     return b64(algorithm + KEY_ID + bytes(key.verify_key))
+
+
+def seeded(label):
+    """A deterministic stand-in for a random number generator."""
+    stream = b""
+    counter = 0
+
+    def read(n):
+        nonlocal stream, counter
+        while len(stream) < n:
+            stream += hashlib.sha256(label + counter.to_bytes(4, "big")).digest()
+            counter += 1
+        out, stream = stream[:n], stream[n:]
+        return out
+
+    return read
+
+
+SLH_DSA_KEY = SLHDSA.generate(param_set=SLHDSA.SLH_DSA_SHA2_128s, randfunc=seeded(b"rustbridge test SLH-DSA key"))
+OTHER_SLH_DSA_KEY = SLHDSA.generate(
+    param_set=SLHDSA.SLH_DSA_SHA2_128s, randfunc=seeded(b"another rustbridge test SLH-DSA key")
+)
+
+
+def slh_dsa_public_key(algorithm=b"SL", key=SLH_DSA_KEY):
+    return b64(algorithm + KEY_ID + key.pk)
 
 
 def add_order(signature):
@@ -135,7 +168,105 @@ output = Path(__file__).with_name("minisign_vectors.json")
 output.write_text(json.dumps(CASES, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_signed_bundle(path):
+def sign2(
+    data=DATA,
+    key=SLH_DSA_KEY,
+    key_id=KEY_ID,
+    algorithm=b"SL",
+    untrusted="untrusted comment: test signature",
+    trusted="trusted comment: timestamp:1700000000\tfile:test",
+    context=b"minisign",
+    message=lambda data, comment: hashlib.sha256(data).digest() + comment,
+    change=lambda signature: signature,
+):
+    """A Minisign 2 signature: SLH-DSA-SHA2-128s over SHA-256(data) || trusted comment."""
+    data = data.encode() if isinstance(data, str) else data
+    comment = trusted.removeprefix("trusted comment: ").encode()
+    signature = slhdsa.new(key, context=context, deterministic=True).sign(message(data, comment))
+    lines = [untrusted, b64(algorithm + key_id + change(signature)), trusted]
+    return "\n".join(lines) + "\n"
+
+
+def edit_line2(number, edit):
+    lines = VALID2.split("\n")
+    lines[number - 1] = edit(lines[number - 1])
+    return "\n".join(lines)
+
+
+def flip(index):
+    return lambda s: s[:index] + bytes([s[index] ^ 1]) + s[index + 1 :]
+
+
+VALID2 = sign2()
+LINES2 = VALID2.splitlines()
+
+
+def case2(name, signature=VALID2, valid=False, data=DATA, key=None):
+    return case(name, signature, valid, data, slh_dsa_public_key() if key is None else key)
+
+
+CASES2 = [
+    case2("valid", valid=True),
+    case2("valid, empty data", sign2(data=""), valid=True, data=""),
+    case2("valid, no final newline", VALID2.rstrip("\n"), valid=True),
+    case2("valid, CRLF line endings", VALID2.replace("\n", "\r\n"), valid=True),
+    case2("valid, non-ASCII comments", sign2(untrusted="untrusted comment: é", trusted="trusted comment: 日本"), valid=True),
+    case2("valid, empty trusted comment", sign2(trusted="trusted comment: "), valid=True),
+    case2("valid, whitespace around public key", valid=True, key=f" {slh_dsa_public_key()}\n"),
+    # Wrong data or key
+    case2("changed data", data="Hello, rustbridge?"),
+    case2("signed by another key with the same key ID", sign2(key=OTHER_SLH_DSA_KEY)),
+    case2("wrong key ID", sign2(key_id=b"otherkey")),
+    # Algorithms: the key and the signature must agree
+    case2("Ed25519 signature, SLH-DSA key", VALID),
+    case2("SLH-DSA signature, Ed25519 key", key=public_key()),
+    case2("SLH-DSA signature labelled as Ed25519", sign2(algorithm=b"ED")),
+    case2("unknown signature algorithm", sign2(algorithm=b"XX")),
+    # What is signed
+    case2("no context", sign2(context=b"")),
+    case2("other context", sign2(context=b"minisign2")),
+    case2("data signed without hashing", sign2(message=lambda data, comment: data + comment)),
+    case2("BLAKE2b instead of SHA-256", sign2(message=lambda data, comment: hashlib.blake2b(data).digest() + comment)),
+    case2("trusted comment not signed", sign2(message=lambda data, comment: hashlib.sha256(data).digest())),
+    case2("HashSLH-DSA instead of pure SLH-DSA", sign2(message=lambda data, comment: SHA256.new(data + comment))),
+    # Signature values
+    case2("changed signature randomness", sign2(change=flip(0))),
+    case2("changed FORS signature", sign2(change=flip(1000))),
+    case2("changed hypertree signature", sign2(change=flip(7855))),
+    # Comments
+    case2("changed trusted comment", VALID2.replace("file:test", "file:evil")),
+    case2("control character in trusted comment", sign2(trusted="trusted comment: a\x1b[2Kb")),
+    case2("control character in untrusted comment", sign2(untrusted="untrusted comment: a\x1b[2Kb")),
+    case2("delete character in trusted comment", sign2(trusted="trusted comment: a\x7fb")),
+    case2("bare carriage return in trusted comment", sign2(trusted="trusted comment: a\rb")),
+    case2("bare carriage return in untrusted comment", sign2(untrusted="untrusted comment: a\rb")),
+    case2("no untrusted comment prefix", sign2(untrusted="test signature")),
+    case2("no trusted comment prefix", sign2(trusted="timestamp:1700000000")),
+    # Lines
+    case2("empty signature", ""),
+    case2("no trusted comment", "\n".join(LINES2[:2])),
+    case2("global signature line", VALID2 + LINES[3] + "\n"),
+    case2("extra line", VALID2 + "extra\n"),
+    case2("extra blank line", VALID2 + "\n"),
+    case2("blank first line", "\n" + VALID2),
+    case2("bare carriage return at the end", VALID2.rstrip("\n") + "\r"),
+    # Base64 (7866 bytes encode without padding)
+    case2("space after signature", edit_line2(2, lambda line: line + " ")),
+    case2("invalid character in signature", edit_line2(2, lambda line: line[:20] + "!" + line[20:])),
+    case2("padding after signature", edit_line2(2, lambda line: line + "=")),
+    case2("short signature", sign2(change=lambda s: s[:-3])),
+    case2("long signature", sign2(change=lambda s: s + b"\0\0\0")),
+    # Public keys
+    case2("short public key", key=slh_dsa_public_key()[:52]),
+    case2("signature algorithm in public key", key=slh_dsa_public_key(b"ED")),
+    case2("SLH-DSA key labelled as Ed25519", key=slh_dsa_public_key(b"Ed")),
+]
+
+output = Path(__file__).with_name("minisign2_vectors.json")
+output.write_text(json.dumps(CASES2, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def write_signed_bundle(path, ed25519=True):
     """All platforms share one fake library, so the bundle can be extracted anywhere."""
     library = b"not a real library"
     info = {
@@ -153,19 +284,27 @@ def write_signed_bundle(path):
             platform: {"variants": {"release": info}, "future_platform_field": []} for platform in platforms
         },
         "public_key": public_key(),
+        "slh_dsa_public_key": slh_dsa_public_key(),
         "future_field": {"a": 1},
     }
+    if not ed25519:
+        del manifest["public_key"]
     manifest = json.dumps(manifest, indent=2).encode()
     files = {
         "manifest.json": manifest,
         "manifest.json.minisig": sign(manifest),
-        "manifest.json.minisig2": "a signature in a future format",
+        "manifest.json.minisig2": sign2(manifest),
+        "manifest.json.minisig3": "a signature in a future format",
         "lib/libtest.so": library,
         "lib/libtest.so.minisig": sign(library),
+        "lib/libtest.so.minisig2": sign2(library),
     }
+    if not ed25519:
+        del files["manifest.json.minisig"], files["lib/libtest.so.minisig"]
     with zipfile.ZipFile(path, "w") as bundle:
         for name, contents in files.items():
             bundle.writestr(zipfile.ZipInfo(name), contents)
 
 
 write_signed_bundle(Path(__file__).with_name("signed.rbp"))
+write_signed_bundle(Path(__file__).with_name("signed-slh-dsa.rbp"), ed25519=False)

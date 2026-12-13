@@ -9,6 +9,8 @@ rust-version.workspace = true
 readme = "../../README.md"
 keywords = ["ffi", "plugin", "bundle", "packaging", "signing"]
 categories = ["development-tools::ffi", "development-tools::build-utils"]
+# Only the Python and Go verifiers use the NIST vectors
+exclude = ["testdata/slh_dsa_nist_vectors.json", "testdata/fetch_nist_vectors.py"]
 
 [dependencies]
 serde = { workspace = true }
