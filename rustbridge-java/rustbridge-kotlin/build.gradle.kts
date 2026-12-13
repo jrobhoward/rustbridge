@@ -28,6 +28,15 @@ java {
 kotlin {
     // FFM requires Java 21+
     jvmToolchain(21)
+
+    // Build for Kotlin 2.4 whatever compiler builds it, so that users need Kotlin 2.3 or later
+    // (a compiler reads metadata up to one version ahead) and get kotlin-stdlib 2.4.
+    // Raise these on purpose, as a change to what users need, not with a compiler update.
+    coreLibrariesVersion = "2.4.21"
+    compilerOptions {
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4)
+    }
 }
 
 // Check if running Java 21 (needs --enable-preview for FFM)
