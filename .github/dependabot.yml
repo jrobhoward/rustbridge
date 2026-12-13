@@ -7,9 +7,12 @@ updates:
     schedule:
       interval: weekly
     # parking_lot 0.13 needs Rust 1.95, above the MSRV (1.93.1). Remove with the next MSRV raise.
+    # minisign 0.11 makes SLH-DSA (Minisign 2) the default, which the six verifiers don't accept; see docs/ROADMAP.md.
     ignore:
       - dependency-name: "parking_lot"
         versions: [">= 0.13"]
+      - dependency-name: "minisign"
+        versions: [">= 0.11"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
