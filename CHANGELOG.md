@@ -10,7 +10,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
-## TBD — Rust 3.1.0
+## 2026-12-13 — Rust 3.1.0
 
 **Published:** Rust crates 3.1.0 (crates.io), rustbridge-cli 3.1.0, Java/Kotlin 2.1.0 (Maven Central),
 C# 2.1.0 (NuGet), Python 2.1.0 (PyPI), Go rustbridge-go/v0.12.0. Erlang 2.1.0 (not published)
