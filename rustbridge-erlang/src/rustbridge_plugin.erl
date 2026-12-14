@@ -60,10 +60,12 @@ start_link(Name, Path, Config, Opts) ->
 %% Options:
 %% - trusted_public_key: the minisign public key that the bundle's signatures must match.
 %%   Required unless verify_signatures is false. Get it from the plugin's author, not from
-%%   the bundle.
+%%   the bundle. An Ed25519 key ("RW...") checks the bundle's Ed25519 signatures and an
+%%   SLH-DSA key ("U0...") its SLH-DSA signatures; the others are ignored.
 %% - verify_signatures: set to false to load a bundle without verifying it (default: true).
-%% - embedded_key_integrity_only: set to true to verify against the key inside the bundle when
-%%   there is no trusted_public_key. This detects corruption, but not tampering.
+%% - embedded_key_integrity_only: set to true to verify against the keys inside the bundle,
+%%   of every algorithm it has a key for, when there is no trusted_public_key. This detects
+%%   corruption, but not tampering.
 %% - log_handler: a function that receives log entries.
 -spec start_link_bundle(string() | binary(), #plugin_config{} | map(), map()) ->
     {ok, pid()} | {error, term()}.
