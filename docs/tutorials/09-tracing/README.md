@@ -2,7 +2,7 @@
 
 In this chapter, you'll find out why some calls to a plugin are slow, while the application is running. You won't change or restart the application.
 
-You'll use [bpftrace](https://bpftrace.org/) on Linux, `dtrace` on macOS or ETW on Windows, so you need root access. On Windows, use an elevated PowerShell window, or an account in the Performance Log Users group. You also need Python 3.11 or later.
+You'll use [bpftrace](https://bpftrace.org/) on Linux, `dtrace` on macOS or ETW on Windows, so you need root access. On Windows, use an elevated PowerShell window, or an account in the Performance Log Users group. You also need Python 3.11 or later. On Debian and Ubuntu, `python3 -m venv` also needs the `python3-venv` package.
 
 ## Build a Plugin with Probes
 
@@ -116,6 +116,9 @@ Attaching 6 probes...
 200 ms  error=0  {"message": "report for May"}
 200 ms  error=0  {"message": "report for May"}
 ```
+
+That's the output of `bpftrace` 0.20. Version 0.25 prints `Attached 3 probes` instead, after a few warnings about the
+script that don't affect the result.
 
 ### macOS
 
@@ -240,9 +243,11 @@ On Windows, the provider is an ETW provider named `rustbridge`, with the GUID `{
 
 - **Requests and responses can contain sensitive data.** Anyone who can trace the process can read them. Be careful where you save the output.
 - With no tracer attached, the probes have no measurable cost. While you trace, each probe takes about a microsecond.
-- `bpftrace` shows the first 64 bytes of a request or response. With `bpftrace` 0.20 (the version in Ubuntu 24.04),
-  that's the most `slow.bt` can show: setting `BPFTRACE_MAX_STRLEN` higher, even to 96, makes it fail with "BPF stack
-  limit is exceeded". Newer versions of `bpftrace` may accept a larger value, but this hasn't been tested.
+- `bpftrace` 0.20 (the version in Ubuntu 24.04) shows only the first 64 bytes of a request or response, and `slow.bt`
+  can't show more: setting `BPFTRACE_MAX_STRLEN` higher, even to 96, makes it fail with "BPF stack limit is exceeded".
+  Version 0.25 showed a 122-byte request in full.
+- On Ubuntu 26.04 for ARM64 (`bpftrace` 0.25.0), `bpftrace` aborts with an assertion in `location.cpp` when it reports
+  warnings about a script file. Give it the script inline instead: `sudo bpftrace -p <process number> -e "$(cat slow.bt)"`.
 - If the process has loaded several plugins with probes, use `bpftrace` 0.25 or later. Version 0.20 shows only one of them, and shows its calls twice.
 - On macOS, `dtrace` cannot trace a program signed with the hardened runtime, or one that comes with macOS, such as `/usr/bin/python3`. Python from Homebrew works.
 - On macOS, read a request or response with `copyinstr` in the clause that prints it, as `slow.d` does. `dtrace` can damage text that it keeps in a variable.

@@ -146,7 +146,8 @@ python main.py
 
 > **Note**: The `rustbridge` package needs Python 3.11 or later. With an older Python, `pip install` fails with
 > "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is 3.9: create the environment with a
-> newer Python instead, such as `python3.13 -m venv .venv` from Homebrew.
+> newer Python instead, such as `python3.13 -m venv .venv` from Homebrew. On Debian and Ubuntu, `python3 -m venv` needs the
+> `python3-venv` package: install it with `sudo apt install python3-venv`.
 
 ### Rust
 

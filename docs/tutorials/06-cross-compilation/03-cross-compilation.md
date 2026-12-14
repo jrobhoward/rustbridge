@@ -61,12 +61,14 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
 > linker = "aarch64-linux-gnu-gcc"
 > ```
 > applies whenever that triple is built — including *natively*, on an ARM64
-> Linux machine, where it is the host target. Such a machine has plain `gcc`,
-> not the `aarch64-linux-gnu-gcc` cross wrapper, so a committed config breaks
-> native ARM64 builds for anyone who checks out your project on ARM hardware
-> (an ARM CI runner, a Graviton box, an ARM64 container). Cargo has no
-> "only when cross-compiling" conditional, so keep the setting out of the
-> committed config and scope it to the command that needs it.
+> Linux machine, where it is the host target. Not every such machine has a
+> compiler with that name. Debian and Ubuntu install their native ARM64 `gcc`
+> as `aarch64-linux-gnu-gcc` too, so there the config happens to work, but on
+> other systems a committed config can break native ARM64 builds for anyone who
+> checks out your project on ARM hardware (an ARM CI runner, a Graviton box, an
+> ARM64 container). Cargo has no "only when cross-compiling" conditional, so
+> keep the setting out of the committed config and scope it to the command
+> that needs it.
 >
 > If you prefer the config file for local convenience, add `.cargo/config.toml`
 > to `.gitignore` so it stays a machine-local choice.

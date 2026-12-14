@@ -65,6 +65,16 @@ pip install rustbridge
 With an older Python, pip fails with "No matching distribution found for rustbridge". On macOS, `/usr/bin/python3` is
 3.9, so use a newer Python, such as one from Homebrew.
 
+On Debian and Ubuntu, the system Python refuses `pip install` ("externally-managed-environment"). Install into a virtual
+environment instead, which needs the `python3-venv` package:
+
+```bash
+sudo apt install python3-venv
+python3 -m venv .venv
+source .venv/bin/activate
+pip install rustbridge
+```
+
 ### Rust
 
 Add from [crates.io](https://crates.io/crates/rustbridge-consumer):

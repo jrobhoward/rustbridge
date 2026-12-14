@@ -31,8 +31,7 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 ## Testing
 
 - **Move the C# tests to xunit v3.** xunit v2 is a legacy version. This does not affect users.
-- **Follow the tutorials on Windows, macOS and ARM64 Linux.** The review after 3.1 followed them on x86-64 Linux only. The Windows (PowerShell) and macOS steps, and running the cross-compiled bundle on a Raspberry Pi in [Chapter 6](./tutorials/06-cross-compilation/03-cross-compilation.md), have not been tried.
-- **Check the tracing tutorial with a newer `bpftrace`.** [Chapter 9](./tutorials/09-tracing/README.md) was checked with `bpftrace` 0.20.2, the version in Ubuntu 24.04. Two of its notes are untested: that 0.25 or later is needed when several plugins have probes, and whether a newer version accepts a larger `BPFTRACE_MAX_STRLEN` than 64.
+- **Follow the tutorials on Windows and macOS.** The review after 3.1 followed them on x86-64 Linux, and checked [Chapter 6](./tutorials/06-cross-compilation/03-cross-compilation.md) and [Chapter 9](./tutorials/09-tracing/README.md) on an ARM64 Raspberry Pi. The Windows (PowerShell) and macOS steps have not been tried.
 - **Check the package versions in the tutorials automatically.** Dependabot updates the CLI templates, but not the versions written in the tutorials, such as `jackson-module-kotlin` in the Kotlin chapter or `json-schema-validator` in the production bundles chapter. A script could list them and compare each with the latest release.
 
 ## Packages
