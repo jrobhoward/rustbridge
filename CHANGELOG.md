@@ -46,6 +46,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md#from-30-to-31).
 
 ### Fixed
 - **Rust**: `cargo install rustbridge-cli` 3.0.0 fails to build with Cargo versions that do not use the lock file shipped in the crate (for example Rust 1.93.1): they pick `minisign` 0.10.1, a patch release that changed how keys are generated. 3.1.0 builds with the new API. With 3.0.0, `cargo install rustbridge-cli --locked` works
+- **Java/Kotlin**: `FfmPluginLoader.loadByName` searches each directory in `java.library.path`. It treated the whole property as one directory, so it found nothing when the property held more than one
 - **Docs**: [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md) showed a `rustbridge bundle info` command and a `--json` option, which do not exist. The examples use `bundle list`
 
 ## 2026-12-11 — Rust 3.0.0

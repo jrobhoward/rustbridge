@@ -31,4 +31,3 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 
 - **Publish the Erlang package to Hex.** See [Versioning](./VERSIONING.md#erlang) for what it needs.
 - **Make the Erlang port driver handle calls at the same time, and stop cleanly.** The driver handles one request at a time, so one slow call holds up the rest and `max_concurrent_ops` is never reached. Stopping a plugin does not wait for the driver to exit, anything a plugin prints to standard output breaks the message framing, and a driver that dies is not always reported as `port_crashed`.
-- **Search every directory in `java.library.path`.** `loadByName` in the Java/Kotlin package treats the whole path as one directory.
