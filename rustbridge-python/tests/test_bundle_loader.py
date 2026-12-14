@@ -491,6 +491,19 @@ class TestBundleLoaderEdgeCases:
 SIGNED_BUNDLE = Path(__file__).parents[2] / "crates/rustbridge-bundle/testdata/signed.rbp"
 SIGNED_BUNDLE_KEY = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"
 OTHER_KEY = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0"
+# Signed with SLH-DSA only
+SLH_DSA_BUNDLE = SIGNED_BUNDLE.with_name("signed-slh-dsa.rbp")
+SLH_DSA_KEY = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj"
+OTHER_SLH_DSA_KEY = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk"
+
+
+def _copy_replacing(source: Path, directory: Path, name: str, contents: bytes) -> Path:
+    """Copy a bundle into directory, replacing one file in it."""
+    copy = directory / f"copy-{source.name}"
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(copy, "w") as replaced:
+        for item in original.infolist():
+            replaced.writestr(item.filename, contents if item.filename == name else original.read(item))
+    return copy
 
 
 class TestBundleLoaderSignatures:
@@ -566,3 +579,74 @@ class TestBundleLoaderSignatures:
 
         with pytest.raises(PluginException, match="verification failed"):
             loader.extract_schema(SIGNED_BUNDLE, "messages.json", tmp_path)
+
+
+class TestBundleLoaderSlhDsaSignatures:
+    """Tests for bundles signed with SLH-DSA, alone or with Ed25519."""
+
+    @pytest.mark.parametrize("bundle", [SIGNED_BUNDLE, SLH_DSA_BUNDLE], ids=lambda path: path.name)
+    def test_extract_library___slh_dsa_trusted_key___succeeds(self, bundle: Path, tmp_path: Path) -> None:
+        loader = BundleLoader(trusted_public_key=SLH_DSA_KEY)
+
+        library = loader.extract_library(bundle, tmp_path)
+
+        assert library.exists()
+
+    def test_get_manifest___other_slh_dsa_trusted_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=OTHER_SLH_DSA_KEY)
+
+        with pytest.raises(PluginException, match="verification failed"):
+            loader.get_manifest(SIGNED_BUNDLE)
+
+    def test_get_manifest___slh_dsa_only_bundle_with_ed25519_key___raises_plugin_exception(self) -> None:
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        with pytest.raises(PluginException, match="manifest.json.minisig not found"):
+            loader.get_manifest(SLH_DSA_BUNDLE)
+
+    def test_extract_library___ed25519_key___ignores_bad_slh_dsa_signature(self, tmp_path: Path) -> None:
+        bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, "lib/libtest.so.minisig2", b"bad")
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        library = loader.extract_library(bundle, tmp_path)
+
+        assert library.exists()
+
+    def test_extract_library___slh_dsa_key_with_bad_slh_dsa_signature___raises(self, tmp_path: Path) -> None:
+        bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, "lib/libtest.so.minisig2", b"bad")
+        loader = BundleLoader(trusted_public_key=SLH_DSA_KEY)
+
+        with pytest.raises(ValueError):
+            loader.extract_library(bundle, tmp_path)
+
+    @pytest.mark.parametrize(
+        ("bundle", "broken", "succeeds"),
+        [
+            (SIGNED_BUNDLE, None, True),
+            (SLH_DSA_BUNDLE, None, True),
+            (SIGNED_BUNDLE, "lib/libtest.so.minisig", False),
+            (SIGNED_BUNDLE, "lib/libtest.so.minisig2", False),
+        ],
+    )
+    def test_extract_library___embedded_keys___checks_every_algorithm(
+        self, bundle: Path, broken: str | None, succeeds: bool, tmp_path: Path
+    ) -> None:
+        if broken:
+            bundle = _copy_replacing(bundle, tmp_path, broken, b"bad")
+        loader = BundleLoader(embedded_key_integrity_only=True)
+
+        try:
+            loader.extract_library(bundle, tmp_path / "out")
+            result = True
+        except (PluginException, ValueError):
+            result = False
+
+        assert result is succeeds
+
+    def test_get_manifest___slh_dsa_only_bundle___has_slh_dsa_key_only(self) -> None:
+        loader = BundleLoader(trusted_public_key=SLH_DSA_KEY)
+
+        manifest = loader.get_manifest(SLH_DSA_BUNDLE)
+
+        assert manifest.public_key is None
+        assert manifest.slh_dsa_public_key == SLH_DSA_KEY

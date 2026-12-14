@@ -190,7 +190,7 @@ class BundleManifest:
     """Platform-specific libraries."""
 
     public_key: str | None = None
-    """Minisign public key (base64)."""
+    """Ed25519 minisign public key (base64, "RW..."), present if the bundle has .minisig signatures."""
 
     plugin_info: PluginInfo | None = None
     """Full plugin metadata."""
@@ -212,6 +212,9 @@ class BundleManifest:
 
     bridges: BridgeInfo | None = None
     """Bridge libraries bundled with the plugin (e.g., JNI bridge)."""
+
+    slh_dsa_public_key: str | None = None
+    """SLH-DSA minisign public key (base64, "U0..."), present if the bundle has .minisig2 signatures."""
 
     @classmethod
     def from_json(cls, json_str: str) -> BundleManifest:
@@ -399,6 +402,7 @@ class BundleManifest:
             schema_checksum=data.get("schema_checksum"),
             notices=data.get("notices"),
             bridges=bridges,
+            slh_dsa_public_key=data.get("slh_dsa_public_key"),
         )
 
     def get_effective_build_info(
