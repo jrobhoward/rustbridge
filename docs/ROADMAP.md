@@ -23,9 +23,17 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 - **One thread's binary calls on Windows run at one of two speeds.** On the Threadripper, a Rust host's binary calls from one thread run at 2.1M or 4.3M per second (1.8M or 3.2M before the changes in [Call Scaling](./CALL_SCALING.md#windows)), depending only on the process's memory layout: different command-line arguments to `thread_sweep` are enough to switch. Nothing else uses the CPU and no kernel time is spent, so it is not contention. Profile both layouts with hardware counters (for example with AMD uProf) to find the slow access.
 - **Python binary calls on macOS are slower than in 1.0.0.** 3.0 takes 2.96 μs per call on Python 3.14 and 2.36 μs on Python 3.10, against 1.94 μs measured for 1.0.0 on Python 3.10. Measure the 1.0.0 code on the same machine and Python to find where the remaining 0.4 μs comes from. macOS was also upgraded between the two runs (26.2 to 27.2.1).
 
+## Bundles
+
+- **Record checksums for the SBOM, notices and license files.** A bundle's signatures cover the manifest and the libraries, and schemas through the checksums the manifest records for them. The SBOM, notices and license files are recorded by path only, so a loader cannot tell if one was changed. New optional checksum fields beside those paths, checked by every loader when it reads the file, would cover them. Loaders ignore unknown fields, so this is an additive change.
+- **Write `build_info.custom` in a fixed key order.** `custom` is a `HashMap`, so two identical builds write its keys in different orders and their manifests differ, which gets in the way of reproducible bundles. Sort the keys when writing the manifest. Changing the field to a `BTreeMap` would be simpler, but it is a public field, so that would be a breaking change.
+
 ## Testing
 
 - **Move the C# tests to xunit v3.** xunit v2 is a legacy version. This does not affect users.
+- **Follow the tutorials on Windows, macOS and ARM64 Linux.** The review after 3.1 followed them on x86-64 Linux only. The Windows (PowerShell) and macOS steps, and running the cross-compiled bundle on a Raspberry Pi in [Chapter 6](./tutorials/06-cross-compilation/03-cross-compilation.md), have not been tried.
+- **Check the tracing tutorial with a newer `bpftrace`.** [Chapter 9](./tutorials/09-tracing/README.md) was checked with `bpftrace` 0.20.2, the version in Ubuntu 24.04. Two of its notes are untested: that 0.25 or later is needed when several plugins have probes, and whether a newer version accepts a larger `BPFTRACE_MAX_STRLEN` than 64.
+- **Check the package versions in the tutorials automatically.** Dependabot updates the CLI templates, but not the versions written in the tutorials, such as `jackson-module-kotlin` in the Kotlin chapter or `json-schema-validator` in the production bundles chapter. A script could list them and compare each with the latest release.
 
 ## Packages
 

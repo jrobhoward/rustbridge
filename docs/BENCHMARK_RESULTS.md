@@ -420,7 +420,7 @@ In 1.0.0, Java calls with 8 threads made about as many binary calls per second a
 
 | Priority | Recommendation |
 |----------|----------------|
-| Lowest latency | macOS ARM64 (M1/M2/M3) |
+| Lowest latency | macOS on Apple Silicon (measured on an M1) |
 | Best x86 performance | Linux |
 | Windows required | Expect calls to take up to 46% longer than on Linux |
 

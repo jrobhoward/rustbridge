@@ -399,7 +399,7 @@ Platform keys follow the pattern: `{os}-{arch}`
 | Linux x86_64 | `linux-x86_64` | `lib{name}.so` | Most common server/desktop |
 | Linux ARM64 | `linux-aarch64` | `lib{name}.so` | Raspberry Pi, AWS Graviton |
 | macOS Intel | `darwin-x86_64` | `lib{name}.dylib` | Older Macs |
-| macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` | M1/M2/M3 Macs |
+| macOS Apple Silicon | `darwin-aarch64` | `lib{name}.dylib` | M-series Macs |
 | Windows x64 | `windows-x86_64` | `{name}.dll` | No `lib` prefix |
 | Windows ARM64 | `windows-aarch64` | `{name}.dll` | Surface Pro X, etc. |
 | FreeBSD x86_64 | `freebsd-x86_64` | `lib{name}.so` | Rust and Python hosts only, not tested in CI |

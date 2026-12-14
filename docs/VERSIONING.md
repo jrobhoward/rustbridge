@@ -95,6 +95,8 @@ The `rustbridge new` CLI scaffolds consumer projects with package references. Te
 
 When publishing a new version of any ecosystem, update the corresponding CLI template if the template pins a specific version.
 
+Some tutorials quote files that `rustbridge new` generates. When a template changes, update those quotes in the release that ships the new CLI, not before: until then, readers' CLI still generates the old file. Pending: the C# template switched to `JsonNamingPolicy.SnakeCaseLower` after CLI 3.1.0, so update the `Program.cs` quoted in [Chapter 7](./tutorials/07-backpressure-queues/01-csharp-consumer.md) with the next CLI release, and then remove this note.
+
 ## ABI Compatibility
 
 The C ABI is the integration surface between Rust plugins and host language consumers. It consists of:
