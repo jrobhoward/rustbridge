@@ -175,30 +175,34 @@ Add the dependency to your `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.networknt:json-schema-validator:1.0.87")
+    implementation("com.networknt:json-schema-validator:3.0.9")
 }
 ```
+
+Version 3 uses Jackson 3, the same as rustbridge, so it adds no second Jackson to your application.
 
 Validate requests before calling the plugin:
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.*;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 // Load schema from bundle, and choose the type to validate
 var objectMapper = new ObjectMapper();
 var schemaNode = (ObjectNode) objectMapper.readTree(bundleLoader.readSchema("messages.json"));
 schemaNode.put("$ref", "#/definitions/ValidateRequest");
-JsonSchema schema = JsonSchemaFactory
-    .getInstance(SpecVersion.VersionFlag.V7)
+Schema schema = SchemaRegistry
+    .withDefaultDialect(SpecificationVersion.DRAFT_7)
     .getSchema(schemaNode);
 
 // Validate a request
 var request = new ValidateRequest("{\"test\": true}");
 String requestJson = gson.toJson(request);
 
-Set<ValidationMessage> errors = schema.validate(objectMapper.readTree(requestJson));
+var errors = schema.validate(objectMapper.readTree(requestJson));
 
 if (errors.isEmpty()) {
     // Request is valid, send to plugin
