@@ -17,7 +17,7 @@ This guide walks you through using rustbridge plugins from Kotlin with idiomatic
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.3.0"
+    kotlin("jvm") version "2.4.21"
     application
 }
 
@@ -36,7 +36,11 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
 
     // Optional: for coroutine support
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+
+    // Logging backend for SLF4J, which rustbridge logs its warnings and errors through. Replace it
+    // with your application's own, such as logback-classic: use one backend only.
+    runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
 
     testImplementation(kotlin("test"))
 }

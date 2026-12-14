@@ -73,9 +73,14 @@ dependencies {
     implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")
 
     // JSON serialization
-    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.code.gson:gson:2.15.0")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
+    // Logging backend for SLF4J, which rustbridge logs its warnings and errors through. Replace it
+    // with your application's own, such as logback-classic: use one backend only.
+    runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 java {

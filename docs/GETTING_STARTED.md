@@ -25,7 +25,7 @@ guide walks you through creating a plugin, packaging it, and running it from you
 Verify your installation:
 
 ```bash
-rustbridge --version  # Should show rustbridge 3.0.0 or later
+rustbridge --version  # Should show rustbridge 3.1.0 or later
 ```
 
 > **macOS**: To paste commands that have comments, run `setopt interactive_comments` first. Otherwise zsh treats `#` as
@@ -118,11 +118,6 @@ cd consumers/java-ffm
 cp ../../target/bundle/my-plugin-0.1.0.rbp .
 ./gradlew run
 ```
-
-> **Note**: The Kotlin and Java output starts with three `SLF4J(W): No SLF4J providers were found` lines. They
-> are harmless: the Java library logs through SLF4J, and the template doesn't add a logging backend. Add one, such as
-> `logback-classic`, to see the plugin's log messages
-> ([Chapter 2](./tutorials/02-kotlin-consumer/03-logging-callbacks.md) shows how).
 
 ### C#
 

@@ -37,9 +37,13 @@ Or for Maven:
 <dependency>
     <groupId>io.github.jrobhoward.rustbridge</groupId>
     <artifactId>rustbridge-ffm</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
 </dependency>
 ```
+
+rustbridge logs its warnings and errors through SLF4J. If your application has no SLF4J backend yet, add one, such as
+`org.slf4j:slf4j-simple:2.0.20` (runtime only), or SLF4J prints `No SLF4J providers were found` at startup. Projects
+made with `rustbridge new` already have it.
 
 ### C#
 
