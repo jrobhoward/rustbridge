@@ -19,7 +19,8 @@ algorithms:
 | Ed25519 | `RW` | `.minisig` | Every version |
 
 SLH-DSA-SHA2-128s (FIPS 205) is designed to stay secure against quantum computers. Its signatures are larger, about
-7.7 KiB each against 64 bytes, which matters little next to a native library.
+7.7 KiB each against 64 bytes (a `.minisig2` file holds one in base64, about 10 KiB), which matters little next to a
+native library.
 
 ## Generate a Signing Key
 

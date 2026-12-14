@@ -146,7 +146,7 @@ BundleLoader.builder()
     .build().use { bundle ->
         val libraryPath = bundle.extractLibrary()
         FfmPluginLoader.load(libraryPath.toString(), config).use { plugin ->
-            // Now make calls...
+            // One call is enough to try the configuration
             val request = """{"pattern": "\\d+", "text": "test123"}"""
             val response = plugin.call("match", request)
             println("Response: $response")
@@ -154,8 +154,8 @@ BundleLoader.builder()
     }
 ```
 
-The output looks the same as before: a cache of 10 patterns is still plenty for these calls. In the next section, the
-plugin's log messages show the configured size.
+The response looks the same as before: a cache of 10 patterns is still plenty. The next section leaves the
+configuration out and uses the default size; in section 4, the plugin's log messages show the size you configure.
 
 ## What's Next?
 

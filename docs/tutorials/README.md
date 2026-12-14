@@ -48,6 +48,9 @@ Then open a new terminal. The one you ran it in doesn't see the variable.
 > - Put a command that the tutorial splits over several lines with `\` on one line, or end each line with a backtick instead.
 > - `cp`, `ls` and `./gradlew` work as written, but `ls -la` doesn't: use `ls`.
 > - To look inside a bundle, use `tar -tf` and `tar -xf` instead of `unzip`.
+> - Windows PowerShell 5.1, which comes with Windows, doesn't accept `&&`: use `;` instead. Write
+>   `(cd some-dir && command)` as `Push-Location some-dir; command; Pop-Location`, because PowerShell's parentheses
+>   don't keep `cd` from changing the current folder.
 >
 > In cmd, use `copy` with backslashes in paths, `%RUSTBRIDGE_WORKSPACE%`, and `gradlew.bat`.
 

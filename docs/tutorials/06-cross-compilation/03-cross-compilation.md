@@ -186,6 +186,10 @@ Build the fat JAR:
 ./gradlew shadowJar
 ```
 
+Shadow may warn that `META-INF/annotations.kotlin_module` is matched by a transformer whose duplicates strategy is
+`EXCLUDE`. The file comes from the `org.jetbrains:annotations` dependency and isn't needed at run time, so you can ignore
+the warning.
+
 The JAR is at `build/libs/json-plugin-java-ffm-1.0.0-all.jar` (the name includes the project name and version).
 
 ## Step 6: Run Locally (x86_64)

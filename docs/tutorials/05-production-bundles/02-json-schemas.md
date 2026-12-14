@@ -131,10 +131,10 @@ Consumers can extract schemas for tooling. Since `.rbp` bundles are ZIP archives
 
 ```bash
 # Extract just the schema file
-unzip -j target/bundle/json-plugin-0.1.0.rbp "schema/*" -d ./schemas/
+unzip -j target/bundle/json-plugin-0.1.0.rbp "schema/*" -d target/schemas/
 
 # Or extract everything
-unzip target/bundle/json-plugin-0.1.0.rbp -d ./extracted/
+unzip target/bundle/json-plugin-0.1.0.rbp -d target/extracted/
 ```
 
 Or programmatically, after copying the new bundle to your consumer project:

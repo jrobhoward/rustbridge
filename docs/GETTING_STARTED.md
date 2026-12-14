@@ -136,7 +136,8 @@ cp ../../target/bundle/my-plugin-0.1.0.rbp .
 # Create and activate virtual environment (needs Python 3.11+: check with python3 --version)
 python3 -m venv .venv
 source .venv/bin/activate  # Linux/macOS
-# .venv\Scripts\activate   # Windows
+# source .venv/Scripts/activate  # Windows, Git Bash
+# .venv\Scripts\activate   # Windows, PowerShell
 
 # Install rustbridge Python library
 pip install rustbridge

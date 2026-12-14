@@ -74,6 +74,12 @@ Or on macOS:
 export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
 ```
 
+Or on Windows, in Git Bash:
+
+```bash
+export PLUGIN_LIB=windows-x86_64:target/release/json_plugin.dll
+```
+
 Or on Windows, in PowerShell, then write `$env:PLUGIN_LIB` for `$PLUGIN_LIB` below:
 
 ```powershell
@@ -263,8 +269,9 @@ cargo install cargo-about --features cli
 cargo about generate about.hbs -o NOTICES.txt
 ```
 
-`cargo about` warns `crate 'json-plugin 0.1.0' doesn't have a license field` until you add your plugin's license to
-`[package]` in `Cargo.toml`, such as `license = "MIT"`.
+`cargo about` warns `crate 'json-plugin 0.1.0' doesn't have a license field`, and that it is `unable to synthesize
+license expression for 'json-plugin 0.1.0'`, until you add your plugin's license to `[package]` in `Cargo.toml`, such
+as `license = "MIT"`.
 
 Then add it to the bundle:
 

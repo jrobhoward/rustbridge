@@ -70,7 +70,8 @@ cd consumers/python
 cp ../../target/bundle/lookup-plugin-0.1.0.rbp .
 python3 -m venv .venv
 source .venv/bin/activate   # Linux/macOS
-# .venv\Scripts\activate    # Windows
+# source .venv/Scripts/activate  # Windows, Git Bash
+# .venv\Scripts\activate    # Windows, PowerShell
 pip install -r requirements.txt
 python main.py
 ```
@@ -173,8 +174,12 @@ param([Parameter(Mandatory)][int]$ProcessId, [int]$Seconds = 5)
 
 # Record the provider named rustbridge, by its GUID
 logman create trace rustbridge-slow -p "{d37e4478-f831-583a-f54a-7c8f2efab035}" 0xffffffffffffffff 0xff -o slow.etl -ets | Out-Null
-Start-Sleep -Seconds $Seconds
-logman stop rustbridge-slow -ets | Out-Null
+try {
+    Start-Sleep -Seconds $Seconds
+} finally {
+    # Stop recording even if the script is interrupted with Ctrl-C
+    logman stop rustbridge-slow -ets | Out-Null
+}
 tracerpt slow.etl -o slow.xml -of XML -y | Out-Null
 
 $start = @{}
@@ -221,6 +226,10 @@ powershell -ExecutionPolicy Bypass -File slow.ps1 -ProcessId <process number>
 
 `-ExecutionPolicy Bypass` lets PowerShell run a script you saved yourself, which it refuses by default.
 
+If an earlier recording is still going, for example because a run was closed before it stopped, `logman create` fails
+with "Data Collector Set already exists", which the script hides, and the report covers the old recording instead. Stop it
+with `logman stop rustbridge-slow -ets` and run the script again.
+
 ### The Result
 
 Only the `report` requests are slow. Press Ctrl-C to stop tracing (the Windows script stops by itself). The application keeps running.
@@ -237,7 +246,7 @@ The provider is `rustbridge`. Text and data take two arguments: a pointer and a 
 
 A call starts and finishes on the same thread, so `tid` matches the two.
 
-On Windows, the provider is an ETW provider named `rustbridge`, with the GUID `{d37e4478-f831-583a-f54a-7c8f2efab035}` that ETW derives from that name. Each probe is an event of the same name, and each argument is one field named after it: `type_tag`, `request`, `message_id`, `error_code` and `response`. Text and data take one field each, not two.
+On Windows, the provider is an ETW provider named `rustbridge`, with the GUID `{d37e4478-f831-583a-f54a-7c8f2efab035}` that ETW derives from that name. Each probe is an event of the same name, and each argument is one field named after it: `type_tag`, `request`, `message_id`, `error_code` and `response`. Text and data take one field each, not two, although `tracerpt` shows a `.Length` field, such as `request.Length`, before each data field.
 
 ## Good to Know
 

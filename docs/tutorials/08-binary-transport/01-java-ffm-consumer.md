@@ -469,6 +469,10 @@ tasks.withType<JavaExec> {
 ./gradlew run
 ```
 
+On Java 21, the build first prints `Note: Some input files use preview features of Java SE 21.` and a line about
+Gradle's problems report. This code uses the FFM API directly, which is a preview feature on Java 21, so the notes are
+expected. Java 22 and later don't print them.
+
 Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```

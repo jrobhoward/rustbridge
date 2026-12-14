@@ -141,7 +141,27 @@ async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
 }
 ```
 
-And in `handle_request`, after `matches` and `cached` are set:
+In `handle_request`, right after `req` is parsed:
+
+```rust
+tracing::debug!(
+    pattern = %req.pattern,
+    text_len = req.text.len(),
+    "Processing match request"
+);
+```
+
+In the `map_err` closure for `Regex::new`, before `PluginError::HandlerError`:
+
+```rust
+tracing::warn!(
+    pattern = %req.pattern,
+    error = %e,
+    "Invalid regex pattern"
+);
+```
+
+And after `matches` and `cached` are set:
 
 ```rust
 tracing::debug!(

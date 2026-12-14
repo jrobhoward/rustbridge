@@ -18,7 +18,7 @@ Complete the [project setup](./README.md#project-setup) from the chapter introdu
 ```bash
 cd $RUSTBRIDGE_WORKSPACE/thumbnail-plugin/consumers/python
 python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+source .venv/bin/activate  # Windows: source .venv/Scripts/activate (Git Bash), .venv\Scripts\activate (PowerShell)
 pip install -r requirements.txt
 ```
 

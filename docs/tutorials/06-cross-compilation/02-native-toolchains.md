@@ -129,7 +129,9 @@ If you don't have Visual Studio, install the Build Tools:
 2. Install "Desktop development with C++"
 3. Restart your terminal
 
-To build for Windows ARM64 (`aarch64-pc-windows-msvc`) on an x64 machine, also install the "MSVC ARM64 build tools" component. Without it, the build fails at the link step.
+To build for Windows ARM64 (`aarch64-pc-windows-msvc`) on an x64 machine, also install the "MSVC ARM64 build tools" component. Without it, the build fails at the link step: PowerShell reports
+``linker `link.exe` not found``, while in Git Bash the error is `link: missing operand`, because Git's own `link`
+command is found first.
 
 ## Combining Platform Bundles
 

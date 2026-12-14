@@ -85,6 +85,12 @@ Or on macOS:
 export PLUGIN_LIB=darwin-aarch64:target/release/libjson_plugin.dylib
 ```
 
+Or on Windows, in Git Bash:
+
+```bash
+export PLUGIN_LIB=windows-x86_64:target/release/json_plugin.dll
+```
+
 Or on Windows, in PowerShell:
 
 ```powershell
@@ -92,6 +98,9 @@ $env:PLUGIN_LIB = "windows-x86_64:target/release/json_plugin.dll"
 ```
 
 In PowerShell, write `$env:PLUGIN_LIB` where the commands below have `$PLUGIN_LIB`.
+
+On Windows, keep the library path relative, as here. Git Bash doesn't convert a path such as `/c/...` that follows
+`windows-x86_64:`, so the CLI can't find it.
 
 For reproducible builds or privacy, skip metadata collection:
 
@@ -342,7 +351,7 @@ unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
 
 The `--license` flag lets you include your plugin's own LICENSE file in the bundle. This is separate from:
 
-- The SPDX identifier in the manifest (`plugin.license`)
+- The manifest's optional `plugin.license` field, an SPDX identifier. `pack` and `bundle create` don't set it
 - Third-party notices (`--notices`)
 - Dependency license info in the SBOM
 

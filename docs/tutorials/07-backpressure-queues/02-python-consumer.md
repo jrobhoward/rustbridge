@@ -16,7 +16,7 @@ Complete the [project setup](./README.md#project-setup) from the chapter introdu
 ```bash
 cd $RUSTBRIDGE_WORKSPACE/sync-demo/consumers/python
 python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+source .venv/bin/activate  # Windows: source .venv/Scripts/activate (Git Bash), .venv\Scripts\activate (PowerShell)
 pip install -r requirements.txt
 ```
 
@@ -373,7 +373,7 @@ if __name__ == "__main__":
 python main.py
 ```
 
-Expected output, from one run. The order of the calls and the queue counts change from run to run. On Windows, each sleep lasts until the next tick of the system timer, so the times are 10-20% longer:
+Expected output, from one run. The order of the calls and the queue counts change from run to run. On Windows, each sleep lasts until the next tick of the system timer, so the times are 10-25% longer:
 
 ```
 === Synchronized Plugin Demo (Python) ===

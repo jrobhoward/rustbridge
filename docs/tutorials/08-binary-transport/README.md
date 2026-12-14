@@ -107,6 +107,7 @@ Before starting this chapter:
 Scaffold a new project with all consumer types:
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE
 rustbridge new thumbnail-plugin --all
 cd thumbnail-plugin
 ```
