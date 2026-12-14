@@ -2,6 +2,11 @@ package io.github.jrobhoward.rustbridge;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
 /**
  * Platform detection utilities for native library loading.
  * <p>
@@ -79,17 +84,19 @@ public final class PlatformUtil {
      *   <li>Current directory</li>
      *   <li>./target/release (Rust release builds)</li>
      *   <li>./target/debug (Rust debug builds)</li>
-     *   <li>java.library.path system property</li>
+     *   <li>Each directory in the java.library.path system property</li>
      * </ul>
      *
      * @return array of search paths
      */
     public static @NotNull String[] getDefaultSearchPaths() {
-        return new String[] {
-            ".",
-            "./target/release",
-            "./target/debug",
-            System.getProperty("java.library.path", "")
-        };
+        List<String> paths = new ArrayList<>(List.of(".", "./target/release", "./target/debug"));
+        String libraryPath = System.getProperty("java.library.path", "");
+        for (String directory : libraryPath.split(Pattern.quote(File.pathSeparator))) {
+            if (!directory.isEmpty()) {
+                paths.add(directory);
+            }
+        }
+        return paths.toArray(String[]::new);
     }
 }

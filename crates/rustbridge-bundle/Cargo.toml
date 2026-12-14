@@ -9,6 +9,8 @@ rust-version.workspace = true
 readme = "../../README.md"
 keywords = ["ffi", "plugin", "bundle", "packaging", "signing"]
 categories = ["development-tools::ffi", "development-tools::build-utils"]
+# Only the Python and Go verifiers use the NIST vectors
+exclude = ["testdata/slh_dsa_nist_vectors.json", "testdata/fetch_nist_vectors.py"]
 
 [dependencies]
 serde = { workspace = true }
@@ -18,14 +20,14 @@ zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 minisign-verify = "0.3"
-minisign = { version = "0.10", optional = true }
+minisign = { version = "0.11", optional = true }
 
 [features]
 # Sign bundles while building them (`SigningKey`, `BundleBuilder::with_signing_key`)
 sign = ["dep:minisign"]
 
 [dev-dependencies]
-minisign = "0.10"
+minisign = "0.11"
 tempfile = "3.26"
 base64 = "0.23"
 

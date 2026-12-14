@@ -18,8 +18,8 @@ This guide walks you through using rustbridge plugins from Java using the Foreig
 
 ```kotlin
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.1.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")
 }
 ```
 
@@ -27,8 +27,8 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0'
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:2.1.0'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0'
 }
 ```
 
@@ -39,14 +39,21 @@ dependencies {
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-core</artifactId>
-        <version>2.0.0</version>
+        <version>2.1.0</version>
     </dependency>
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-ffm</artifactId>
-        <version>2.0.0</version>
+        <version>2.1.0</version>
     </dependency>
 </dependencies>
+```
+
+rustbridge logs its warnings and errors through SLF4J. If your application has no SLF4J backend yet, add one, or SLF4J
+prints `No SLF4J providers were found` at startup and drops the messages. For example, with Gradle:
+
+```kotlin
+    runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
 ```
 
 ## Local Development

@@ -21,6 +21,10 @@
              Link="minisign_vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\signed.rbp"
              Link="signed.rbp" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\minisign2_vectors.json"
+             Link="minisign2_vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\signed-slh-dsa.rbp"
+             Link="signed-slh-dsa.rbp" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -153,14 +153,20 @@ BundleLoader.builder()
     }
 ```
 
-Add SLF4J to `build.gradle.kts`:
+The template already has an SLF4J backend, `slf4j-simple`, which prints INFO messages and above to standard error.
+To call SLF4J from your own code, add its API to `build.gradle.kts`:
 
 ```kotlin
 dependencies {
     // ... existing dependencies ...
     implementation("org.slf4j:slf4j-api:2.0.20")
-    runtimeOnly("ch.qos.logback:logback-classic:1.5.38")
 }
+```
+
+To use another backend, such as Logback, replace the `slf4j-simple` line rather than adding a second backend:
+
+```kotlin
+    runtimeOnly("ch.qos.logback:logback-classic:1.5.38")
 ```
 
 ## Structured Logging

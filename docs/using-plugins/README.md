@@ -10,7 +10,7 @@ This guide covers loading and using rustbridge plugins from your application. Ch
 | **Java** | [JAVA_FFM.md](./JAVA_FFM.md) | Java 21+ | FFM-based loader |
 | **C#** | [CSHARP.md](./CSHARP.md) | .NET 8.0+ | P/Invoke-based loader |
 | **Python** | [PYTHON.md](./PYTHON.md) | Python 3.11+ | ctypes-based loader |
-| **Rust** | [RUST.md](./RUST.md) | Rust 1.93.1+ | `rustbridge-consumer` crate |
+| **Rust** | [RUST.md](./RUST.md) | Rust 1.95+ | `rustbridge-consumer` crate |
 | **Go** | [GO.md](./GO.md) | Go 1.26+ | CGo + dlopen (Tier 2) |
 | **Erlang** | [ERLANG.md](./ERLANG.md) | Erlang/OTP 27+ | Port-based architecture (Tier 2) |
 
@@ -123,7 +123,7 @@ A `.rbp` bundle is a ZIP file containing native libraries for multiple platforms
 
 ### Signature Verification
 
-Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher:
+Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher. That is an SLH-DSA key (`U0...`), which checks the bundle's SLH-DSA signatures, or an Ed25519 key (`RW...`), which checks its Ed25519 signatures:
 
 ```kotlin
 // Development - skip verification
@@ -135,7 +135,7 @@ BundleLoader.builder()
 // Production - verify
 BundleLoader.builder()
     .bundlePath("plugin.rbp")
-    .trustedPublicKey("RWS...")
+    .trustedPublicKey("U0...")
     .build()
 ```
 

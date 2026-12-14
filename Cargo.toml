@@ -19,22 +19,22 @@ members = [
 ]
 
 [workspace.package]
-version = "3.0.0"
+version = "3.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jrobhoward/rustbridge"
-rust-version = "1.93.1"
+rust-version = "1.95"
 
 [workspace.dependencies]
 # Internal crates. Exact versions, because they use each other's unstable internals
-rustbridge = { path = "crates/rustbridge", version = "=3.0.0" }
-rustbridge-core = { path = "crates/rustbridge-core", version = "=3.0.0" }
-rustbridge-transport = { path = "crates/rustbridge-transport", version = "=3.0.0" }
-rustbridge-ffi = { path = "crates/rustbridge-ffi", version = "=3.0.0" }
-rustbridge-runtime = { path = "crates/rustbridge-runtime", version = "=3.0.0" }
-rustbridge-logging = { path = "crates/rustbridge-logging", version = "=3.0.0" }
-rustbridge-macros = { path = "crates/rustbridge-macros", version = "=3.0.0" }
-rustbridge-bundle = { path = "crates/rustbridge-bundle", version = "=3.0.0" }
+rustbridge = { path = "crates/rustbridge", version = "=3.1.0" }
+rustbridge-core = { path = "crates/rustbridge-core", version = "=3.1.0" }
+rustbridge-transport = { path = "crates/rustbridge-transport", version = "=3.1.0" }
+rustbridge-ffi = { path = "crates/rustbridge-ffi", version = "=3.1.0" }
+rustbridge-runtime = { path = "crates/rustbridge-runtime", version = "=3.1.0" }
+rustbridge-logging = { path = "crates/rustbridge-logging", version = "=3.1.0" }
+rustbridge-macros = { path = "crates/rustbridge-macros", version = "=3.1.0" }
+rustbridge-bundle = { path = "crates/rustbridge-bundle", version = "=3.1.0" }
 
 # Dynamic loading
 libloading = "0.9"
@@ -65,7 +65,7 @@ clap = { version = "4.5", features = ["derive"] }
 toml = "1.0"
 
 # Utilities
-parking_lot = "0.12"
+parking_lot = "0.13"
 anyprobe = { version = "0.9", default-features = false }
 
 # Archive handling
@@ -110,3 +110,11 @@ cast_ptr_alignment = "warn"
 #   let value = something.unwrap();
 #
 # Tests and examples are configured separately to allow these patterns.
+
+# SLH-DSA signing takes about 9 seconds per signature unoptimized, which made the tests that
+# sign bundles (and a debug build of the CLI) slow. Only builds in this workspace use this.
+[profile.dev.package.minisign]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

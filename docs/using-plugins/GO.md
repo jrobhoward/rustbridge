@@ -53,10 +53,12 @@ fmt.Println(response)
 
 `LoadBundle` verifies an `.rbp` bundle's signatures against the publisher's minisign public key,
 extracts the library for the current platform to a temporary directory, and loads it. `Close`
-removes the directory. Get the key from the plugin's author, not from the bundle:
+removes the directory. Get the key from the plugin's author, not from the bundle. It can be an
+SLH-DSA key (`U0...`), which checks the bundle's SLH-DSA signatures, or an Ed25519 key (`RW...`),
+which checks its Ed25519 signatures:
 
 ```go
-plugin, err := rustbridge.LoadBundle("my-plugin-1.0.0.rbp", "RWS...",
+plugin, err := rustbridge.LoadBundle("my-plugin-1.0.0.rbp", "U0...",
 	rustbridge.WithLogLevel(rustbridge.LogLevelInfo),
 )
 if err != nil {

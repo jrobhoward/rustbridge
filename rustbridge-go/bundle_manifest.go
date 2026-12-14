@@ -51,6 +51,10 @@ type BundleManifest struct {
 	Schemas        map[string]*SchemaInfo   `json:"schemas,omitempty"`
 	Notices        string                   `json:"notices,omitempty"`
 	LicenseFile    string                   `json:"license_file,omitempty"`
+
+	// PublicKey above is the Ed25519 key ("RW..."), for .minisig files. SlhDsaPublicKey is
+	// the SLH-DSA key ("U0..."), for .minisig2 files.
+	SlhDsaPublicKey string `json:"slh_dsa_public_key,omitempty"`
 }
 
 // PluginInfo holds plugin metadata from the manifest.

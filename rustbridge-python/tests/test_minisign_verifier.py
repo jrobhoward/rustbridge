@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from rustbridge import MinisignVerifier
+from rustbridge.core import _slh_dsa
 
 
 def _make_test_public_key(key_id: bytes = b"\x00" * 8) -> str:
@@ -190,13 +191,15 @@ class TestMinisignVerifierOracleVectors:
 
 
 _REPO_ROOT = Path(__file__).parents[2]
-SHARED_VECTORS = json.loads(
-    (_REPO_ROOT / "crates/rustbridge-bundle/testdata/minisign_vectors.json").read_text("utf-8")
+_TESTDATA = _REPO_ROOT / "crates/rustbridge-bundle/testdata"
+SHARED_VECTORS = json.loads((_TESTDATA / "minisign_vectors.json").read_text("utf-8")) + json.loads(
+    (_TESTDATA / "minisign2_vectors.json").read_text("utf-8")
 )
+NIST_VECTORS = json.loads((_TESTDATA / "slh_dsa_nist_vectors.json").read_text("utf-8"))
 
 
 class TestMinisignVerifierSharedVectors:
-    """The signature test cases shared by every loader."""
+    """The signature test cases shared by every loader: Ed25519 and SLH-DSA."""
 
     @pytest.mark.parametrize("vector", SHARED_VECTORS, ids=lambda vector: vector["name"])
     def test_verify___shared_vector___matches_expected_result(self, vector: dict) -> None:
@@ -207,3 +210,57 @@ class TestMinisignVerifierSharedVectors:
             result = False
 
         assert result is vector["valid"]
+
+
+class TestMinisignVerifierSignatureSuffix:
+    def test_signature_suffix___slh_dsa_key___is_minisig2(self) -> None:
+        verifier = MinisignVerifier("U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj")
+
+        assert verifier.signature_suffix == ".minisig2"
+
+    def test_signature_suffix___ed25519_key___is_minisig(self) -> None:
+        verifier = MinisignVerifier("RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn")
+
+        assert verifier.signature_suffix == ".minisig"
+
+
+def _nist_cases(interface: str) -> list[dict]:
+    group = next(group for group in NIST_VECTORS["groups"] if group["interface"] == interface)
+    return group["tests"]
+
+
+class TestSlhDsaNistVectors:
+    """NIST's ACVP SLH-DSA-SHA2-128s signature verification tests (FIPS 205)."""
+
+    @pytest.mark.parametrize("case", _nist_cases("external"), ids=lambda case: str(case["tcId"]))
+    def test_verify___nist_external_case___matches_expected_result(self, case: dict) -> None:
+        result = _slh_dsa.verify(
+            bytes.fromhex(case["pk"]),
+            bytes.fromhex(case["message"]),
+            bytes.fromhex(case["signature"]),
+            bytes.fromhex(case["context"]),
+        )
+
+        assert result is case["testPassed"], case["reason"]
+
+    @pytest.mark.parametrize("case", _nist_cases("internal"), ids=lambda case: str(case["tcId"]))
+    def test_verify_internal___nist_internal_case___matches_expected_result(self, case: dict) -> None:
+        result = _slh_dsa.verify_internal(
+            bytes.fromhex(case["pk"]),
+            bytes.fromhex(case["message"]),
+            bytes.fromhex(case["signature"]),
+        )
+
+        assert result is case["testPassed"], case["reason"]
+
+    def test_verify___context_longer_than_255_bytes___returns_false(self) -> None:
+        case = next(case for case in _nist_cases("external") if case["testPassed"])
+
+        result = _slh_dsa.verify(
+            bytes.fromhex(case["pk"]),
+            bytes.fromhex(case["message"]),
+            bytes.fromhex(case["signature"]),
+            bytes(256),
+        )
+
+        assert result is False

@@ -56,7 +56,7 @@ python -m pytest tests/test_log_level.py::test_log_level___debug___has_correct_v
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.93.1 (Edition 2024) |
+| Rust | 1.95 (Edition 2024) |
 | Java | 21+ (22+ recommended) |
 | .NET | 8.0+ |
 | Python | 3.11+ |
@@ -255,7 +255,7 @@ cargo new my-consumer
 cd my-consumer
 
 # Add dependency to Cargo.toml
-# rustbridge-consumer = "3.0"
+# rustbridge-consumer = "3.1"
 
 # Build and run
 cargo build --release
@@ -281,7 +281,7 @@ cargo info <crate>                                         # prints "version: X 
 cargo clippy --workspace --all-targets --all-features      # current stable
 cargo +nightly clippy --workspace --all-targets            # lints that will reach stable in ~12 weeks
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo +1.93.1 check --workspace --all-targets              # MSRV (keep in sync with Cargo.toml and ci.yml)
+cargo +1.95 check --workspace --all-targets                # MSRV (keep in sync with Cargo.toml and ci.yml)
 cargo semver-checks                                        # before a release
 cargo publish --workspace --dry-run                        # packaging check; uploads nothing
 ```
@@ -310,7 +310,9 @@ Check each pinned version against the OSV database (public package names only):
 ```bash
 curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
   {"package":{"ecosystem":"Maven","name":"tools.jackson.core:jackson-databind"},"version":"<pinned>"},
+  {"package":{"ecosystem":"Maven","name":"org.bouncycastle:bcprov-jdk18on"},"version":"<pinned>"},
   {"package":{"ecosystem":"NuGet","name":"NSec.Cryptography"},"version":"<pinned>"},
+  {"package":{"ecosystem":"NuGet","name":"BouncyCastle.Cryptography"},"version":"<pinned>"},
   {"package":{"ecosystem":"PyPI","name":"pynacl"},"version":"<floor>"},
   {"package":{"ecosystem":"Go","name":"golang.org/x/crypto"},"version":"<pinned>"}]}'
 # then GET https://api.osv.dev/v1/vulns/<id> for summary, affected packages and fixed versions
@@ -318,7 +320,7 @@ curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
 
 A hit does not mean the code is exploitable (the Go module imports only `blake2b` from `x/crypto`, for example), but module-level scanners flag every downstream user, so bump anyway. Say which you checked: "flagged" versus "reachable".
 
-The crypto dependencies exist only for minisign verification (Ed25519 + BLAKE2b). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/`, and every suite runs them (Erlang uses the Rust verifier).
+The crypto dependencies exist only for minisign verification: Ed25519 with BLAKE2b (`.minisig`), and SLH-DSA-SHA2-128s with SHA-256 (`.minisig2`). Python and Go verify SLH-DSA with rustbridge's own code (`rustbridge-python/rustbridge/core/_slh_dsa.py`, `rustbridge-go/slh_dsa.go`), which must keep passing NIST's test vectors in `testdata/slh_dsa_nist_vectors.json` (`testdata/fetch_nist_vectors.py` re-creates the file). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/` (`minisign_vectors.json`, `minisign2_vectors.json` and the signed bundles), and every suite runs them (Erlang uses the Rust verifier).
 
 Also check when support ends for the version lines we are on, not only for advisories. Only Jackson's annotations are in the public Java/Kotlin API (`PublicApiTest` checks the core package), so its next major version is a normal update. Keep it out of Kotlin `inline` functions too, because they are compiled into users' code ([Jackson releases](https://github.com/FasterXML/jackson/wiki/Jackson-Releases)).
 
@@ -358,8 +360,7 @@ Dated facts, to be re-verified rather than trusted:
 - GitHub's Intel macOS runners are being wound down (macOS 15 image retires Fall 2027); `darwin-x86_64` has no CI coverage.
 - `tracing` 0.2, `tokio` 2 and `serde` 2 did not exist; `async-trait` was still required for `dyn` async traits.
 - Jackson 3.1 is an LTS line, supported until at least February 2028.
-- `parking_lot` 0.13 needs Rust 1.95, above the MSRV.
-- Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04; not yet in the spec or the Rust crates.
+- Upstream announced "Minisign 2" (post-quantum signatures) on 2026-12-04. `minisign` 0.11 and `minisign-verify` 0.3.2 support it, and rustbridge 3.1 signs and verifies it in every host (checked 2026-12-13).
 
 ## Documentation
 
@@ -377,5 +378,5 @@ Dated facts, to be re-verified rather than trusted:
 - [docs/ERROR_HANDLING.md](./docs/ERROR_HANDLING.md) - Error types and FFI error codes
 - [docs/DEBUGGING.md](./docs/DEBUGGING.md) - Debugging techniques
 - [docs/VERSIONING.md](./docs/VERSIONING.md) - Versioning policy and release process
-- [docs/UPGRADING.md](./docs/UPGRADING.md) - Moving from 1.x or 2.x to 3.0
+- [docs/UPGRADING.md](./docs/UPGRADING.md) - Moving from 3.0 to 3.1, and from 1.x or 2.x to 3.0
 - [docs/ROADMAP.md](./docs/ROADMAP.md) - Ideas for later, including work left out of past maintenance passes

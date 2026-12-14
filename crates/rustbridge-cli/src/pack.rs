@@ -366,13 +366,13 @@ fn check_library_staleness(project_dir: &Path, lib_path: &Path, variant_label: &
 #[allow(clippy::too_many_arguments)]
 pub fn run_pack(
     dev: bool,
-    sign_key: Option<String>,
+    sign_key: Vec<String>,
     no_sign: bool,
     schema_source: Option<String>,
     header_source: Option<String>,
 ) -> Result<()> {
     // Validate flag combinations
-    if sign_key.is_some() && no_sign {
+    if !sign_key.is_empty() && no_sign {
         anyhow::bail!("Conflicting flags: --sign-key and --no-sign cannot be used together");
     }
 
@@ -472,25 +472,21 @@ pub fn run_pack(
 
     // Resolve signing key for release mode
     let resolved_sign_key = if dev || no_sign {
-        None
+        Vec::new()
+    } else if !sign_key.is_empty() {
+        sign_key
     } else {
-        match sign_key {
-            Some(path) => Some(path),
-            None => {
-                let default_key = default_signing_key_path()?;
-                if default_key.exists() {
-                    println!("  Signing with: {}", default_key.display());
-                    Some(default_key.to_string_lossy().to_string())
-                } else {
-                    eprintln!(
-                        "{} No signing key found at {}. Bundle will not be signed. \
-                         Use 'rustbridge keygen' to generate a key.",
-                        "Warning:".paint(WARN),
-                        default_key.display()
-                    );
-                    None
-                }
-            }
+        let default_key = default_signing_key_path()?;
+        if default_key.exists() {
+            vec![default_key.to_string_lossy().to_string()]
+        } else {
+            eprintln!(
+                "{} No signing key found at {}. Bundle will not be signed. \
+                 Use 'rustbridge keygen' to generate a key.",
+                "Warning:".paint(WARN),
+                default_key.display()
+            );
+            Vec::new()
         }
     };
 
@@ -510,7 +506,7 @@ pub fn run_pack(
         &libraries,
         Some(output.to_string_lossy().to_string()),
         &[], // schema_files (handled via generate flags)
-        resolved_sign_key,
+        &resolved_sign_key,
         effective_header, // generate_header
         effective_schema, // generate_schema
         None,             // notices

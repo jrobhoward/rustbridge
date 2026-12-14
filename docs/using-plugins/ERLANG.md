@@ -9,7 +9,7 @@ This guide walks you through using rustbridge plugins from Erlang/OTP using the 
   erl -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().' -noshell
   ```
 - **rebar3** - The standard Erlang build tool
-- **Rust toolchain** - Required to compile the port driver binary (>= 1.93.1)
+- **Rust toolchain** - Required to compile the port driver binary (>= 1.95)
 - **A rustbridge plugin** - Either a `.rbp` bundle or native library
 
 ## Installation
@@ -77,10 +77,10 @@ end,
 ### From a Bundle
 
 ```erlang
-%% Load from a .rbp bundle signed with the publisher's key
+%% Load from a .rbp bundle signed with the publisher's key: SLH-DSA (<<"U0...">>) or Ed25519 (<<"RW...">>)
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
     "my-plugin-1.0.0.rbp", #plugin_config{},
-    #{trusted_public_key => <<"RWQ...">>}).
+    #{trusted_public_key => <<"U0...">>}).
 
 %% Named plugin, without signature verification (development only)
 {ok, NamedPlugin} = rustbridge_plugin:start_link_bundle(

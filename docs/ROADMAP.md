@@ -27,13 +27,7 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 
 - **Move the C# tests to xunit v3.** xunit v2 is a legacy version. This does not affect users.
 
-## Dependencies
-
-- **`parking_lot` 0.13.** It needs Rust 1.95, so update it with the next MSRV raise. `dashmap`, which held it back, is no longer used.
-- **`minisign` 0.11 and Minisign 2.** `minisign` 0.11 adds post-quantum SLH-DSA signatures ("Minisign 2") and makes them the default for new keys. All six verifiers accept only Ed25519, so updating needs `rustbridge keygen` to ask for Ed25519 explicitly, and bundle signing to refuse SLH-DSA secret keys, which 0.10 refuses already. Supporting SLH-DSA itself would be new work in all six verifiers, with new shared test cases. `minisign-verify` 0.3.2 already verifies SLH-DSA, but the Rust loader accepts only public keys that start with `RW` (Ed25519), so the six still agree.
-
 ## Packages
 
 - **Publish the Erlang package to Hex.** See [Versioning](./VERSIONING.md#erlang) for what it needs.
 - **Make the Erlang port driver handle calls at the same time, and stop cleanly.** The driver handles one request at a time, so one slow call holds up the rest and `max_concurrent_ops` is never reached. Stopping a plugin does not wait for the driver to exit, anything a plugin prints to standard output breaks the message framing, and a driver that dies is not always reported as `port_crashed`.
-- **Search every directory in `java.library.path`.** `loadByName` in the Java/Kotlin package treats the whole path as one directory.

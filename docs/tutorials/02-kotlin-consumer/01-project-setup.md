@@ -62,7 +62,7 @@ The template's `build.gradle.kts`:
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.3.0"
+    kotlin("jvm") version "2.5.0"
     application
 }
 
@@ -79,11 +79,15 @@ repositories {
 
 dependencies {
     // rustbridge dependencies
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.1.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")
 
     // JSON serialization
     implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
+
+    // Logging backend for SLF4J, which rustbridge logs its warnings and errors through. Replace it
+    // with your application's own, such as logback-classic: use one backend only.
+    runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
 
     testImplementation(kotlin("test"))
 }
@@ -159,6 +163,9 @@ Bundle format: v1.0
 Platforms:
   linux-x86_64:
     Variants: release
+
+Signing keys (named in the manifest, not verified):
+  (not signed)
 
 Files:
   manifest.json

@@ -4,7 +4,7 @@ This guide is for **contributors** who want to build and develop rustbridge from
 
 ## Prerequisites
 
-- Rust 1.93.1+ installed
+- Rust 1.95+ installed
 - Java 21+ (for Java/Kotlin), .NET 10 SDK (for C#), Python 3.11+ (for Python)
 - Go 1.26+ (for Go), Erlang/OTP 27+ (for Erlang)
 
@@ -39,7 +39,7 @@ Then open a new terminal and create the directory.
 cd $RUSTBRIDGE_WORKSPACE
 git clone https://github.com/jrobhoward/rustbridge.git
 cd rustbridge
-cargo install --force --path crates/rustbridge-cli
+cargo install --force --locked --path crates/rustbridge-cli
 rustbridge --version  # Verify installation
 ```
 
@@ -165,7 +165,7 @@ rustbridge-consumer = { path = "/path/to/rustbridge/crates/rustbridge-consumer" 
 rustbridge --version
 ```
 
-You should see version output (e.g., `rustbridge 3.0.0`).
+You should see version output (e.g., `rustbridge 3.1.0`).
 
 ## What's Next?
 

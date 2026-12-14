@@ -13,15 +13,15 @@ This demonstrates the core concepts: message types, request handling, and cross-
 
 ## Prerequisites
 
-- **Rust 1.93.1+** (2024 edition required)
+- **Rust 1.95+** (2024 edition required)
   ```bash
-  rustc --version  # Should be >= 1.93.1
+  rustc --version  # Should be >= 1.95
   ```
   Install or update: https://rustup.rs/
 
 - **rustbridge CLI** (for bundling)
   ```bash
-  cargo install rustbridge-cli
+  cargo install rustbridge-cli --locked
   ```
 
 ## Step 1: Create the Project
@@ -56,7 +56,7 @@ edition = "2024"
 crate-type = ["cdylib"]  # Required for FFI
 
 [dependencies]
-rustbridge = "3.0"
+rustbridge = "3.1"
 
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }

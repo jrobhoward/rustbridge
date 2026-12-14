@@ -79,7 +79,7 @@ Run this from within a plugin project directory. It reads `name`, `version`, and
 | Option | Description |
 |--------|-------------|
 | `--dev` | Create a dev bundle (includes both release and debug libraries, unsigned) |
-| `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`) |
+| `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`). Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--no-sign` | Do not sign the bundle |
 | `--schema-source <SOURCE:NAME>` | Auto-generate JSON Schema from Rust source and embed in bundle (dev mode only) |
 | `--header-source <SOURCE:NAME>` | Auto-generate C header from Rust source and embed in bundle (dev mode only) |
@@ -133,7 +133,7 @@ rustbridge promote <INPUT> [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-o, --output <OUTPUT>` | Output bundle path (default: derived from input, strips `-dev` suffix) |
-| `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`) |
+| `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`). Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--no-sign` | Do not sign the bundle |
 
 **Examples:**
@@ -197,7 +197,7 @@ rustbridge bundle create --name <NAME> --version <VERSION> [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-o, --output <OUTPUT>` | Output bundle path (default: `<name>-<version>.rbp`) |
-| `--sign-key <KEY_PATH>` | Path to signing key |
+| `--sign-key <KEY_PATH>` | Path to signing key. Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--no-metadata` | Skip automatic build metadata collection |
 
 **Schema and documentation options:**
@@ -258,7 +258,7 @@ rustbridge bundle combine --output <OUTPUT> <BUNDLE1> <BUNDLE2> [BUNDLES...]
 | Option | Description |
 |--------|-------------|
 | `-o, --output <OUTPUT>` | Output bundle path |
-| `--sign-key <KEY_PATH>` | Re-sign the combined bundle |
+| `--sign-key <KEY_PATH>` | Re-sign the combined bundle. Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--schema-mismatch <MODE>` | Schema mismatch handling: `error` (default), `warn`, `ignore` |
 
 **Example:**
@@ -285,7 +285,7 @@ rustbridge bundle slim --input <INPUT> --output <OUTPUT> [OPTIONS]
 | `--platforms <PLATFORMS>` | Platforms to keep (comma-separated) |
 | `--variants <VARIANTS>` | Variants to keep (comma-separated, default: `release`) |
 | `--exclude-docs` | Exclude documentation files |
-| `--sign-key <KEY_PATH>` | Re-sign the slimmed bundle |
+| `--sign-key <KEY_PATH>` | Re-sign the slimmed bundle. Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 
 **Example:**
 
@@ -316,6 +316,8 @@ rustbridge bundle list [OPTIONS] <BUNDLE>
 rustbridge bundle list my-plugin-1.0.0.rbp
 rustbridge bundle list --show-build --show-variants my-plugin-1.0.0.rbp
 ```
+
+It also shows the public keys the manifest names, under "Signing keys (named in the manifest, not verified)". `bundle list` does not check the signatures: anyone can sign a bundle and put their own key in its manifest. Load the bundle with the key you got from its publisher to verify it.
 
 ### `bundle extract`
 
@@ -355,21 +357,40 @@ rustbridge keygen [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-o, --output <OUTPUT>` | Output path for secret key (default: `~/.rustbridge/signing.key`) |
+| `--algorithm <ALGORITHM>` | `slh-dsa` (default) or `ed25519` |
 | `-f, --force` | Force overwrite if key already exists |
 
 **Example:**
 
 ```bash
-# Generate key pair at default location
+# Generate an SLH-DSA key pair at the default location
 rustbridge keygen
 
-# Custom output path
-rustbridge keygen --output ./keys/my-signing.key
+# An Ed25519 key pair, at a custom path
+rustbridge keygen --algorithm ed25519 --output ./keys/my-signing-ed25519.key
 ```
 
 The public key is written alongside the secret key with a `.pub` extension.
 
-`keygen` and the commands that sign ask for the key's password. To make a key or sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead. Without the variable or a terminal, they stop with an error rather than wait for a password. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
+**Algorithms.** Both make [minisign](https://jedisct1.github.io/minisign/) keys:
+
+| Algorithm | Public key starts with | Signature files | Verified by |
+|-----------|------------------------|-----------------|-------------|
+| `slh-dsa` | `U0` | `.minisig2` | rustbridge 3.1 loaders (Rust 3.1, Java/Kotlin, C# and Python 2.1, Go v0.12, Erlang 2.1) and later |
+| `ed25519` | `RW` | `.minisig` | Every rustbridge loader |
+
+SLH-DSA-SHA2-128s is a post-quantum signature scheme (FIPS 205), and its signatures are about 7.7 KiB each, against 64 bytes for Ed25519. If some of your users load bundles with an older rustbridge, sign with both keys until they upgrade: give `--sign-key` twice, once with each key.
+
+```bash
+rustbridge keygen --output ~/.rustbridge/signing.key                          # SLH-DSA
+rustbridge keygen --algorithm ed25519 --output ~/.rustbridge/signing-ed25519.key
+rustbridge promote target/bundle/my-plugin-0.1.0-dev.rbp \
+  --sign-key ~/.rustbridge/signing.key --sign-key ~/.rustbridge/signing-ed25519.key
+```
+
+A loader checks the signatures that match the public key it trusts, and ignores the others, so publish both public keys and let each user pick one.
+
+`keygen` and the commands that sign ask for the key's password, once for each key. To make a key or sign without a terminal, such as in CI, put the password in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead; it is used for every key. Without the variable or a terminal, they stop with an error rather than wait for a password. See [Tutorial 05: Production Bundles](./tutorials/05-production-bundles/README.md) for a walkthrough of the signing workflow.
 
 ---
 

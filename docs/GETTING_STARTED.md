@@ -19,13 +19,13 @@ guide walks you through creating a plugin, packaging it, and running it from you
 
 **Before starting this guide**, install the CLI and language libraries from the [Installation Guide](./INSTALL.md):
 
-1. Install the CLI: `cargo install rustbridge-cli`
+1. Install the CLI: `cargo install rustbridge-cli --locked`
 2. Install language libraries for your target language(s)
 
 Verify your installation:
 
 ```bash
-rustbridge --version  # Should show rustbridge 3.0.0 or later
+rustbridge --version  # Should show rustbridge 3.1.0 or later
 ```
 
 > **macOS**: To paste commands that have comments, run `setopt interactive_comments` first. Otherwise zsh treats `#` as
@@ -119,11 +119,6 @@ cp ../../target/bundle/my-plugin-0.1.0.rbp .
 ./gradlew run
 ```
 
-> **Note**: The Kotlin and Java output starts with three `SLF4J(W): No SLF4J providers were found` lines. They
-> are harmless: the Java library logs through SLF4J, and the template doesn't add a logging backend. Add one, such as
-> `logback-classic`, to see the plugin's log messages
-> ([Chapter 2](./tutorials/02-kotlin-consumer/03-logging-callbacks.md) shows how).
-
 ### C#
 
 ```bash
@@ -168,7 +163,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "3.0"
+rustbridge-consumer = "3.1"
 serde = { version = "1.0", features = ["derive"] }
 ```
 
@@ -279,7 +274,7 @@ The `rustbridge new` command generates projects from templates embedded in the C
 
 | Template  | Description                       | Requirements |
 |-----------|-----------------------------------|--------------|
-| rust      | Rust plugin                       | Rust 1.93.1+ |
+| rust      | Rust plugin                       | Rust 1.95+   |
 | kotlin    | Kotlin consumer                   | Java 21+     |
 | java-ffm  | Java FFM consumer                 | Java 21+     |
 | csharp    | C# consumer                       | .NET 10+     |
@@ -293,8 +288,8 @@ The `rustbridge new` command generates projects from templates embedded in the C
 
 The CLI isn't in your PATH. Either:
 
-- Run `cargo install rustbridge-cli` to install from crates.io
-- Or run `cargo install --path crates/rustbridge-cli` if building from source
+- Run `cargo install rustbridge-cli --locked` to install from crates.io
+- Or run `cargo install --locked --path crates/rustbridge-cli` if building from source
 
 ### "Plugin library not found" or "symbol not found"
 

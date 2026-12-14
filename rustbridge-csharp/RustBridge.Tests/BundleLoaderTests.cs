@@ -15,6 +15,11 @@ public class BundleLoaderTests : IDisposable
     private const string SignedBundleKey = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
     private const string OtherKey = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
 
+    // Signed with SLH-DSA only
+    private static readonly string SlhDsaBundle = Path.Combine(AppContext.BaseDirectory, "signed-slh-dsa.rbp");
+    private const string SlhDsaKey = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj";
+    private const string OtherSlhDsaKey = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk";
+
     private readonly string _tempDir;
 
     public BundleLoaderTests()
@@ -108,6 +113,119 @@ public class BundleLoaderTests : IDisposable
                 .WithTrustedPublicKey(OtherKey)
                 .WithEmbeddedKeyIntegrityOnly(true)
                 .Build());
+    }
+
+    [Theory]
+    [InlineData("signed.rbp")]
+    [InlineData("signed-slh-dsa.rbp")]
+    public void ExtractLibrary___SlhDsaTrustedKey___Succeeds(string bundle)
+    {
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(Path.Combine(AppContext.BaseDirectory, bundle))
+            .WithTrustedPublicKey(SlhDsaKey)
+            .Build();
+
+        var library = loader.ExtractLibrary(_tempDir);
+
+        Assert.True(File.Exists(library));
+    }
+
+    [Fact]
+    public void Builder___OtherSlhDsaTrustedKey___ThrowsIOException()
+    {
+        Assert.Throws<IOException>(() =>
+            BundleLoader.Create()
+                .WithBundlePath(SignedBundle)
+                .WithTrustedPublicKey(OtherSlhDsaKey)
+                .Build());
+    }
+
+    [Fact]
+    public void Builder___SlhDsaOnlyBundleWithEd25519Key___ThrowsIOException()
+    {
+        var exception = Assert.Throws<IOException>(() =>
+            BundleLoader.Create()
+                .WithBundlePath(SlhDsaBundle)
+                .WithTrustedPublicKey(SignedBundleKey)
+                .Build());
+
+        Assert.Contains("manifest.json.minisig not found", exception.Message);
+    }
+
+    [Fact]
+    public void ExtractLibrary___Ed25519Key___IgnoresBadSlhDsaSignature()
+    {
+        var bundle = CopyReplacing(SignedBundle, "lib/libtest.so.minisig2", "bad");
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(bundle)
+            .WithTrustedPublicKey(SignedBundleKey)
+            .Build();
+
+        var library = loader.ExtractLibrary(_tempDir);
+
+        Assert.True(File.Exists(library));
+    }
+
+    [Fact]
+    public void ExtractLibrary___SlhDsaKeyWithBadSlhDsaSignature___ThrowsCryptographicException()
+    {
+        var bundle = CopyReplacing(SignedBundle, "lib/libtest.so.minisig2", "bad");
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(bundle)
+            .WithTrustedPublicKey(SlhDsaKey)
+            .Build();
+
+        Assert.Throws<CryptographicException>(() => loader.ExtractLibrary(_tempDir));
+    }
+
+    [Theory]
+    [InlineData("signed.rbp", null, true)]
+    [InlineData("signed-slh-dsa.rbp", null, true)]
+    [InlineData("signed.rbp", "lib/libtest.so.minisig", false)]
+    [InlineData("signed.rbp", "lib/libtest.so.minisig2", false)]
+    public void ExtractLibrary___EmbeddedKeys___ChecksEveryAlgorithm(string bundle, string? broken, bool succeeds)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, bundle);
+        if (broken != null)
+        {
+            path = CopyReplacing(path, broken, "bad");
+        }
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(path)
+            .WithEmbeddedKeyIntegrityOnly(true)
+            .Build();
+
+        var exception = Record.Exception(() => loader.ExtractLibrary(_tempDir));
+
+        Assert.Equal(succeeds, exception == null);
+    }
+
+    [Fact]
+    public void Manifest___SlhDsaOnlyBundle___HasSlhDsaKeyOnly()
+    {
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(SlhDsaBundle)
+            .WithTrustedPublicKey(SlhDsaKey)
+            .Build();
+
+        Assert.Null(loader.Manifest.PublicKey);
+        Assert.Equal(SlhDsaKey, loader.Manifest.SlhDsaPublicKey);
+    }
+
+    /// <summary>
+    /// Copy a bundle into the temporary directory, replacing one file in it.
+    /// </summary>
+    private string CopyReplacing(string source, string name, string contents)
+    {
+        var copy = Path.Combine(_tempDir, $"bundle-{Guid.NewGuid():N}.rbp");
+        File.Copy(source, copy);
+        using (var archive = ZipFile.Open(copy, ZipArchiveMode.Update))
+        {
+            archive.GetEntry(name)!.Delete();
+            using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+            writer.Write(contents);
+        }
+        return copy;
     }
 
     [Fact]

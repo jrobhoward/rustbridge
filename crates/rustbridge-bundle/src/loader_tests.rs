@@ -18,16 +18,84 @@ trusted comment: timestamp:1555779966\tfile:test
 QtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==
 ";
 
+const TEST_ED25519_KEY: &str = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
+const TEST_SLH_DSA_KEY: &str = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj";
+
+fn testdata(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata")
+        .join(name)
+}
+
+/// Check a signature as `SignatureCheck::TrustedKey(public_key)` does.
+fn verify_with_trusted_key(public_key: &str, data: &[u8], signature: &str) -> bool {
+    Algorithm::of_key(public_key).is_some_and(|algorithm| {
+        verify_minisign_signature(algorithm, public_key, data, signature).is_ok()
+    })
+}
+
+/// The names of the cases in a shared vectors file whose result is not the expected one.
+fn wrong_shared_vectors(file: &str) -> Vec<String> {
+    let vectors: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(testdata(file)).unwrap()).unwrap();
+    assert!(!vectors.is_empty());
+
+    vectors
+        .iter()
+        .filter(|vector| {
+            let text = |field: &str| vector[field].as_str().unwrap();
+            let valid = verify_with_trusted_key(
+                text("public_key"),
+                text("data").as_bytes(),
+                text("signature"),
+            );
+            valid != vector["valid"].as_bool().unwrap()
+        })
+        .map(|vector| vector["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Copy a test bundle, replacing one file in it.
+fn copy_bundle_replacing(name: &str, temp_dir: &TempDir, file: &str, contents: &[u8]) -> PathBuf {
+    let mut source = ZipArchive::new(File::open(testdata(name)).unwrap()).unwrap();
+    let path = temp_dir.path().join(name);
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        let entry_name = entry.name().unwrap().to_string();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if entry_name == file {
+            data = contents.to_vec();
+        }
+        zip.start_file(entry_name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&data).unwrap();
+    }
+    zip.finish().unwrap();
+    path
+}
+
+/// Extract the bundle's Linux library, returning whether the file was written.
+fn extract_verified(path: &Path, check: SignatureCheck<'_>) -> BundleResult<bool> {
+    let temp_dir = TempDir::new().unwrap();
+    let mut loader = BundleLoader::open(path).unwrap();
+    loader
+        .extract_library_verified(Platform::LinuxX86_64, "release", temp_dir.path(), check)
+        .map(|library| library.exists())
+}
+
 #[test]
 fn verify_minisign_signature___valid___succeeds() {
-    let result = verify_minisign_signature(PUBLIC_KEY, b"test", SIGNATURE);
+    let result = verify_minisign_signature(Algorithm::Ed25519, PUBLIC_KEY, b"test", SIGNATURE);
 
     assert!(result.is_ok());
 }
 
 #[test]
 fn verify_minisign_signature___legacy_signature___is_rejected() {
-    let result = verify_minisign_signature(PUBLIC_KEY, b"test", LEGACY_SIGNATURE);
+    let result =
+        verify_minisign_signature(Algorithm::Ed25519, PUBLIC_KEY, b"test", LEGACY_SIGNATURE);
 
     assert!(result.is_err());
 }
@@ -36,50 +104,157 @@ fn verify_minisign_signature___legacy_signature___is_rejected() {
 fn verify_minisign_signature___changed_trusted_comment___is_rejected() {
     let signature = SIGNATURE.replace("file:test", "file:other");
 
-    let result = verify_minisign_signature(PUBLIC_KEY, b"test", &signature);
+    let result = verify_minisign_signature(Algorithm::Ed25519, PUBLIC_KEY, b"test", &signature);
 
     assert!(result.is_err());
 }
 
 #[test]
-fn verify_minisign_signature___shared_vectors___match_expected_result() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/minisign_vectors.json");
-    let vectors: Vec<serde_json::Value> =
-        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+fn verify_minisign_signature___key_of_other_algorithm___is_rejected() {
+    let result = verify_minisign_signature(Algorithm::SlhDsa, PUBLIC_KEY, b"test", SIGNATURE);
 
-    let wrong: Vec<&str> = vectors
-        .iter()
-        .filter(|vector| {
-            let text = |field: &str| vector[field].as_str().unwrap();
-            let result = verify_minisign_signature(
-                text("public_key"),
-                text("data").as_bytes(),
-                text("signature"),
-            );
-            result.is_ok() != vector["valid"].as_bool().unwrap()
-        })
-        .map(|vector| vector["name"].as_str().unwrap())
-        .collect();
+    assert!(result.is_err());
+}
 
-    assert!(!vectors.is_empty());
-    assert_eq!(wrong, Vec::<&str>::new());
+#[test]
+fn verify_minisign_signature___shared_ed25519_vectors___match_expected_result() {
+    let wrong = wrong_shared_vectors("minisign_vectors.json");
+
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn verify_minisign_signature___shared_slh_dsa_vectors___match_expected_result() {
+    let wrong = wrong_shared_vectors("minisign2_vectors.json");
+
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn Algorithm___of_key___reads_the_key_prefix() {
+    assert_eq!(
+        Algorithm::of_key(TEST_ED25519_KEY),
+        Some(Algorithm::Ed25519)
+    );
+    assert_eq!(
+        Algorithm::of_key(&format!(" {TEST_SLH_DSA_KEY}\n")),
+        Some(Algorithm::SlhDsa)
+    );
+    assert_eq!(Algorithm::of_key("RUQf6LRCGA9i5"), None);
+    assert_eq!(Algorithm::of_key("R"), None);
 }
 
 // signed.rbp also has a file, a platform and manifest fields that this version does not know
 #[test]
 fn extract_library_verified___signed_bundle_from_future_version___succeeds() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/signed.rbp");
-    let temp_dir = TempDir::new().unwrap();
-    let mut loader = BundleLoader::open(path).unwrap();
-
-    let result = loader.extract_library_verified(
-        Platform::LinuxX86_64,
-        "release",
-        temp_dir.path(),
-        SignatureCheck::TrustedKey("RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn"),
+    let result = extract_verified(
+        &testdata("signed.rbp"),
+        SignatureCheck::TrustedKey(TEST_ED25519_KEY),
     );
 
-    assert!(result.unwrap().exists());
+    assert!(result.unwrap());
+}
+
+#[test]
+fn extract_library_verified___bundle_signed_with_both___accepts_slh_dsa_key() {
+    let result = extract_verified(
+        &testdata("signed.rbp"),
+        SignatureCheck::TrustedKey(TEST_SLH_DSA_KEY),
+    );
+
+    assert!(result.unwrap());
+}
+
+#[test]
+fn extract_library_verified___slh_dsa_only_bundle___accepts_slh_dsa_key() {
+    let result = extract_verified(
+        &testdata("signed-slh-dsa.rbp"),
+        SignatureCheck::TrustedKey(TEST_SLH_DSA_KEY),
+    );
+
+    assert!(result.unwrap());
+}
+
+#[test]
+fn extract_library_verified___slh_dsa_only_bundle___rejects_ed25519_key() {
+    let result = extract_verified(
+        &testdata("signed-slh-dsa.rbp"),
+        SignatureCheck::TrustedKey(TEST_ED25519_KEY),
+    );
+
+    assert!(
+        matches!(result, Err(BundleError::MissingFile(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn extract_library_verified___trusted_key_of_unknown_algorithm___is_rejected() {
+    let key = TEST_ED25519_KEY.replacen("RW", "XX", 1);
+
+    let result = extract_verified(&testdata("signed.rbp"), SignatureCheck::TrustedKey(&key));
+
+    assert!(
+        matches!(result, Err(BundleError::SignatureVerificationFailed(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn extract_library_verified___ed25519_key_ignores_bad_slh_dsa_signature() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = copy_bundle_replacing("signed.rbp", &temp_dir, "lib/libtest.so.minisig2", b"bad");
+
+    let result = extract_verified(&path, SignatureCheck::TrustedKey(TEST_ED25519_KEY));
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn extract_library_verified___slh_dsa_key_with_bad_slh_dsa_signature___is_rejected() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = copy_bundle_replacing("signed.rbp", &temp_dir, "lib/libtest.so.minisig2", b"bad");
+
+    let result = extract_verified(&path, SignatureCheck::TrustedKey(TEST_SLH_DSA_KEY));
+
+    assert!(
+        matches!(result, Err(BundleError::SignatureVerificationFailed(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn extract_library_verified___embedded_keys___checks_both_algorithms() {
+    let temp_dir = TempDir::new().unwrap();
+    let both = testdata("signed.rbp");
+    let slh_dsa_only = testdata("signed-slh-dsa.rbp");
+    let bad_ed25519 =
+        copy_bundle_replacing("signed.rbp", &temp_dir, "lib/libtest.so.minisig", b"bad");
+    let bad_slh_dsa = copy_bundle_replacing(
+        "signed-slh-dsa.rbp",
+        &temp_dir,
+        "lib/libtest.so.minisig2",
+        b"bad",
+    );
+
+    let check = SignatureCheck::EmbeddedKeyIntegrityOnly;
+
+    assert!(extract_verified(&both, check).is_ok());
+    assert!(extract_verified(&slh_dsa_only, check).is_ok());
+    assert!(extract_verified(&bad_ed25519, check).is_err());
+    assert!(extract_verified(&bad_slh_dsa, check).is_err());
+}
+
+#[test]
+fn has_signatures___slh_dsa_only_bundle___is_true() {
+    let loader = BundleLoader::open(testdata("signed-slh-dsa.rbp")).unwrap();
+
+    assert!(loader.has_signatures());
+    assert_eq!(loader.public_key(), None);
+    assert_eq!(
+        loader.manifest().slh_dsa_public_key.as_deref(),
+        Some(TEST_SLH_DSA_KEY)
+    );
 }
 
 // Windows does not let a file be replaced while it is open

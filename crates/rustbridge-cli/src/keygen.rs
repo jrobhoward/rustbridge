@@ -1,7 +1,7 @@
 //! Generate minisign key pairs for signing bundles.
 
 use anyhow::{Context, Result};
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 use std::fs::OpenOptions;
 use std::io::Write;
 #[cfg(unix)]
@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 ///
 /// # Arguments
 /// * `output` - Optional output path for the secret key. If None, uses ~/.rustbridge/signing.key
+/// * `algorithm` - SLH-DSA (post-quantum) or Ed25519
 /// * `force` - If true, overwrites existing keys without prompting
-pub fn run(output: Option<String>, force: bool) -> Result<()> {
+pub fn run(output: Option<String>, algorithm: KeyAlgorithm, force: bool) -> Result<()> {
     // Determine output paths
     let secret_key_path = match output {
         Some(path) => PathBuf::from(path),
@@ -42,7 +43,7 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
         );
     }
 
-    println!("Generating new minisign key pair...");
+    println!("Generating new {algorithm} minisign key pair...");
     println!();
 
     let password = match crate::password::from_environment() {
@@ -52,7 +53,7 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     };
 
     // Generate key pair
-    let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(Some(password.clone()))
+    let KeyPair { pk, sk } = KeyPair::generate_encrypted_keypair(algorithm, Some(password.clone()))
         .context("Failed to generate key pair")?;
 
     // Save secret key
@@ -74,6 +75,14 @@ pub fn run(output: Option<String>, force: bool) -> Result<()> {
     println!("Public key (for distribution):");
     println!("{}", pk.to_base64());
     println!();
+    if algorithm == KeyAlgorithm::SlhDsa {
+        println!(
+            "Loaders before rustbridge 3.1 verify only Ed25519 signatures. To keep bundles \
+             loadable by them, also generate an Ed25519 key (--algorithm ed25519) and sign \
+             with both: --sign-key <this key> --sign-key <Ed25519 key>."
+        );
+        println!();
+    }
     println!("Keep your secret key safe and never commit it to version control!");
 
     Ok(())

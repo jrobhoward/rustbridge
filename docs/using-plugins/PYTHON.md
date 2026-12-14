@@ -30,8 +30,8 @@ For building against rustbridge source instead of the published PyPI package, se
 from rustbridge import BundleLoader
 
 # Verifies the bundle's signatures against the publisher's public key, extracts the
-# library for the current platform and loads it
-loader = BundleLoader(trusted_public_key="RWS...")
+# library for the current platform and loads it. The key is SLH-DSA ("U0...") or Ed25519 ("RW...")
+loader = BundleLoader(trusted_public_key="U0...")
 
 with loader.load("my-plugin-1.0.0.rbp") as plugin:
     response = plugin.call("echo", '{"message": "Hello"}')

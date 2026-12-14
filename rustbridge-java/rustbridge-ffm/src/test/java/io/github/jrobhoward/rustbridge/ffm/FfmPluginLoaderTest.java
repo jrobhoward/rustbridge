@@ -3,6 +3,7 @@ package io.github.jrobhoward.rustbridge.ffm;
 import io.github.jrobhoward.rustbridge.*;
 import org.junit.jupiter.api.*;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,11 +44,16 @@ class FfmPluginLoaderTest {
     }
 
     @Test
-    @Disabled("loadByName searches in standard paths - needs library in java.library.path or current dir")
-    @DisplayName("Plugin can be loaded by name")
-    void loadByName___valid_name___plugin_active() throws PluginException {
+    @DisplayName("Plugin can be loaded by name from any directory in java.library.path")
+    void loadByName___library_in_second_library_path_directory___plugin_active() throws PluginException {
+        String original = System.getProperty("java.library.path");
+        System.setProperty("java.library.path",
+                "/nonexistent/rustbridge" + File.pathSeparator + PLUGIN_PATH.getParent());
+
         try (Plugin plugin = FfmPluginLoader.loadByName("hello_plugin")) {
-            assertNotNull(plugin);
+            assertEquals(LifecycleState.ACTIVE, plugin.getState());
+        } finally {
+            System.setProperty("java.library.path", original);
         }
     }
 

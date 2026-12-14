@@ -14,16 +14,25 @@ use zip::ZipArchive;
 /// How to check a bundle's signatures.
 ///
 /// Only [`TrustedKey`](Self::TrustedKey) shows who made the bundle.
+///
+/// A bundle can be signed with Ed25519 (`.minisig` files), SLH-DSA (`.minisig2` files) or
+/// both. See `docs/BUNDLE_FORMAT.md` for which signatures each value checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignatureCheck<'a> {
     /// Require signatures made with this minisign public key (base64).
     ///
+    /// The key's algorithm chooses the signatures checked: `.minisig` for an Ed25519
+    /// key (`RW...`), `.minisig2` for an SLH-DSA key (`U0...`). The others are ignored.
+    ///
     /// The host must get the key from somewhere other than the bundle, such as
     /// its own configuration.
     TrustedKey(&'a str),
 
-    /// Require signatures that match the key stored in the bundle itself.
+    /// Require signatures that match the keys stored in the bundle itself.
+    ///
+    /// Checks the signatures of every algorithm the manifest has a key for, and fails
+    /// if it has none.
     ///
     /// This detects accidental corruption, but not tampering: anyone can change
     /// a bundle, sign it with their own key and store that key in it.
@@ -218,13 +227,17 @@ impl BundleLoader {
         self.archive.index_for_name(path).is_some()
     }
 
-    /// Check if the bundle has signature files.
+    /// Check if the bundle has signature files, of either algorithm.
     #[must_use]
     pub fn has_signatures(&self) -> bool {
-        self.has_file("manifest.json.minisig")
+        [Algorithm::Ed25519, Algorithm::SlhDsa]
+            .iter()
+            .any(|algorithm| self.has_file(&algorithm.signature_path(MANIFEST_FILE)))
     }
 
-    /// Get the public key from the manifest.
+    /// Get the Ed25519 public key from the manifest.
+    ///
+    /// The SLH-DSA key is in [`Manifest::slh_dsa_public_key`].
     #[must_use]
     pub fn public_key(&self) -> Option<&str> {
         self.manifest.public_key.as_deref()
@@ -234,11 +247,15 @@ impl BundleLoader {
     ///
     /// Always succeeds for [`SignatureCheck::Skip`].
     pub fn verify_manifest_signature(&mut self, check: SignatureCheck<'_>) -> BundleResult<()> {
-        let Some(public_key) = self.key_for(check)? else {
+        let keys = self.keys_for(check)?;
+        if keys.is_empty() {
             return Ok(());
-        };
+        }
         let manifest_data = self.read_file(MANIFEST_FILE)?;
-        self.verify_file_signature(MANIFEST_FILE, &manifest_data, &public_key)
+        for (algorithm, public_key) in &keys {
+            self.verify_file_signature(MANIFEST_FILE, &manifest_data, *algorithm, public_key)?;
+        }
+        Ok(())
     }
 
     /// Verify a library signature.
@@ -256,39 +273,54 @@ impl BundleLoader {
         library_data: &[u8],
         check: SignatureCheck<'_>,
     ) -> BundleResult<()> {
-        let Some(public_key) = self.key_for(check)? else {
-            return Ok(());
-        };
-        self.verify_file_signature(library_path, library_data, &public_key)
+        for (algorithm, public_key) in self.keys_for(check)? {
+            self.verify_file_signature(library_path, library_data, algorithm, &public_key)?;
+        }
+        Ok(())
     }
 
-    /// The key to verify signatures with, or `None` to skip verification.
-    fn key_for(&self, check: SignatureCheck<'_>) -> BundleResult<Option<String>> {
+    /// The keys to verify signatures with, and their algorithms. Empty to skip verification.
+    fn keys_for(&self, check: SignatureCheck<'_>) -> BundleResult<Vec<(Algorithm, String)>> {
         match check {
-            SignatureCheck::TrustedKey(key) => Ok(Some(key.to_string())),
-            SignatureCheck::EmbeddedKeyIntegrityOnly => self
-                .manifest
-                .public_key
-                .clone()
-                .map(Some)
-                .ok_or(BundleError::NoPublicKey),
-            SignatureCheck::Skip => Ok(None),
+            SignatureCheck::TrustedKey(key) => {
+                let algorithm = Algorithm::of_key(key).ok_or_else(|| {
+                    BundleError::SignatureVerificationFailed(
+                        "Invalid public key: unknown algorithm".to_string(),
+                    )
+                })?;
+                Ok(vec![(algorithm, key.to_string())])
+            }
+            SignatureCheck::EmbeddedKeyIntegrityOnly => {
+                let keys: Vec<(Algorithm, String)> = [
+                    (Algorithm::Ed25519, &self.manifest.public_key),
+                    (Algorithm::SlhDsa, &self.manifest.slh_dsa_public_key),
+                ]
+                .into_iter()
+                .filter_map(|(algorithm, key)| Some((algorithm, key.clone()?)))
+                .collect();
+                if keys.is_empty() {
+                    return Err(BundleError::NoPublicKey);
+                }
+                Ok(keys)
+            }
+            SignatureCheck::Skip => Ok(Vec::new()),
         }
     }
 
-    /// Verify `data` against the `.minisig` file stored next to `path`.
+    /// Verify `data` against the signature file of `algorithm` stored next to `path`.
     fn verify_file_signature(
         &mut self,
         path: &str,
         data: &[u8],
+        algorithm: Algorithm,
         public_key: &str,
     ) -> BundleResult<()> {
-        let sig_data = self.read_file(&format!("{path}.minisig"))?;
+        let sig_data = self.read_file(&algorithm.signature_path(path))?;
         let signature = String::from_utf8(sig_data).map_err(|e| {
             BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
         })?;
 
-        verify_minisign_signature(public_key, data, &signature)
+        verify_minisign_signature(algorithm, public_key, data, &signature)
     }
 
     /// Extract and verify a variant of the library for a platform.
@@ -394,14 +426,62 @@ fn replace_file(path: &Path, contents: &[u8]) -> BundleResult<()> {
     Ok(result?)
 }
 
-/// Verify a minisign signature.
+/// A signature algorithm. The public key's first two bytes name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Algorithm {
+    /// Minisign 1: key "Ed", signatures in `.minisig` files.
+    Ed25519,
+    /// Minisign 2, SLH-DSA-SHA2-128s: key "SL", signatures in `.minisig2` files.
+    SlhDsa,
+}
+
+impl Algorithm {
+    /// The algorithm of a base64 public key. "RW" is the base64 form of "Ed" and "U0" of "SL".
+    /// minisign-verify also accepts keys starting "ED", which names a signature algorithm.
+    pub(crate) fn of_key(public_key_base64: &str) -> Option<Self> {
+        match public_key_base64.trim().get(..2) {
+            Some("RW") => Some(Self::Ed25519),
+            Some("U0") => Some(Self::SlhDsa),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Ed25519 => "Ed25519",
+            Self::SlhDsa => "SLH-DSA",
+        }
+    }
+
+    /// The path of the signature file for the file at `path`.
+    pub(crate) fn signature_path(self, path: &str) -> String {
+        match self {
+            Self::Ed25519 => format!("{path}.minisig"),
+            Self::SlhDsa => format!("{path}.minisig2"),
+        }
+    }
+
+    /// The number of lines in a signature file.
+    fn signature_lines(self) -> usize {
+        match self {
+            Self::Ed25519 => 4,
+            Self::SlhDsa => 3,
+        }
+    }
+}
+
+/// Verify a minisign signature made with a key of `algorithm`.
 ///
 /// Minisign format:
-/// - Public key: 2 bytes algorithm ID ("Ed") + 8 bytes key ID + 32 bytes Ed25519 key
-/// - Signature: 2 bytes algorithm ID + 8 bytes key ID + 64 bytes signature
-///   - "ED" (0x45, 0x44) = prehashed with BLAKE2b-512
-///   - "Ed" (0x45, 0x64) = legacy non-prehashed, not accepted
+/// - Public key: 2 bytes algorithm ID ("Ed" or "SL") + 8 bytes key ID + 32 bytes key
+/// - Signature: 2 bytes algorithm ID + 8 bytes key ID + signature
+///   - "ED" (0x45, 0x44) = Ed25519 over BLAKE2b-512 of the data, plus a global signature line
+///   - "Ed" (0x45, 0x64) = legacy Ed25519 not hashed first, not accepted
+///   - "SL" = SLH-DSA-SHA2-128s over SHA-256 of the data and the trusted comment
+///
+/// minisign-verify checks that the signature's algorithm matches the key's.
 fn verify_minisign_signature(
+    algorithm: Algorithm,
     public_key_base64: &str,
     data: &[u8],
     signature_content: &str,
@@ -412,14 +492,14 @@ fn verify_minisign_signature(
     let public_key = PublicKey::from_base64(public_key_base64).map_err(|e| {
         BundleError::SignatureVerificationFailed(format!("Invalid public key: {e}"))
     })?;
-    // "RW" is the base64 form of "Ed". minisign-verify also accepts "ED", which is for signatures
-    if !public_key_base64.starts_with("RW") {
-        return Err(BundleError::SignatureVerificationFailed(
-            "Invalid public key: unknown algorithm".to_string(),
-        ));
+    if Algorithm::of_key(public_key_base64) != Some(algorithm) {
+        return Err(BundleError::SignatureVerificationFailed(format!(
+            "Invalid public key: not an {} key",
+            algorithm.name()
+        )));
     }
 
-    if !has_minisign_format(signature_content) {
+    if !has_minisign_format(signature_content, algorithm.signature_lines()) {
         return Err(BundleError::SignatureVerificationFailed(
             "Invalid signature format".to_string(),
         ));
@@ -434,11 +514,14 @@ fn verify_minisign_signature(
         .map_err(|e| BundleError::SignatureVerificationFailed(e.to_string()))
 }
 
-/// Check the parts of the signature format that `minisign-verify` does not: exactly four
-/// lines, and comments without control characters.
-fn has_minisign_format(signature_content: &str) -> bool {
+/// Check the parts of the signature format that `minisign-verify` does not: exactly
+/// `line_count` lines, and comments without control characters.
+fn has_minisign_format(signature_content: &str, line_count: usize) -> bool {
     let lines: Vec<&str> = signature_content.lines().collect();
-    let [untrusted_comment, _, trusted_comment, _] = lines[..] else {
+    if lines.len() != line_count {
+        return false;
+    }
+    let [untrusted_comment, _, trusted_comment, ..] = lines[..] else {
         return false;
     };
     let has_control = |line: &str| line.contains(|c: char| c.is_ascii_control() && c != '\t');

@@ -2,15 +2,17 @@
 
 use std::fmt;
 
-use minisign::{SecretKey, SecretKeyBox};
+use minisign::{PublicKey, SecretKey, SecretKeyBox};
 
+use crate::loader::Algorithm;
 use crate::{BundleError, BundleResult};
 
 /// A decrypted minisign secret key and its public key, used to sign bundles.
 ///
-/// Built from the key files `rustbridge keygen` (or `minisign -G`) writes. The
-/// minisign library's own types are not part of this crate's API, so
-/// upgrading that library is not a breaking change here.
+/// The key can be Ed25519 (minisign 1, `.minisig` signatures) or SLH-DSA (minisign 2,
+/// `.minisig2` signatures). Built from the key files `rustbridge keygen` (or
+/// `minisign -G`) writes. The minisign library's own types are not part of this
+/// crate's API, so upgrading that library is not a breaking change here.
 ///
 /// The `Debug` output shows the public key only.
 #[derive(Clone)]
@@ -31,7 +33,8 @@ impl SigningKey {
     /// # Errors
     ///
     /// [`BundleError::InvalidSigningKey`] if `secret_key_file` is not a
-    /// minisign secret key, or the password is wrong.
+    /// minisign secret key, the password is wrong, or `public_key_base64` is not
+    /// the secret key's public key.
     pub fn from_minisign(
         secret_key_file: &str,
         password: Option<String>,
@@ -47,8 +50,16 @@ impl SigningKey {
         .map_err(|_| {
             BundleError::InvalidSigningKey("invalid password or corrupted key file".into())
         })?;
+        let derived = PublicKey::from_secret_key(&secret_key)
+            .map_err(|e| BundleError::InvalidSigningKey(format!("invalid secret key: {e}")))?
+            .to_base64();
+        if public_key_base64.into().trim() != derived {
+            return Err(BundleError::InvalidSigningKey(
+                "the public key does not match the secret key".into(),
+            ));
+        }
         Ok(Self {
-            public_key_base64: public_key_base64.into(),
+            public_key_base64: derived,
             secret_key,
         })
     }
@@ -59,7 +70,16 @@ impl SigningKey {
         &self.public_key_base64
     }
 
-    /// Sign data. Returns the contents of a `.minisig` file.
+    /// The key's algorithm, which chooses the signature files and the manifest field.
+    pub(crate) fn algorithm(&self) -> Algorithm {
+        match self.secret_key.algorithm() {
+            minisign::KeyAlgorithm::Ed25519 => Algorithm::Ed25519,
+            minisign::KeyAlgorithm::SlhDsa => Algorithm::SlhDsa,
+        }
+    }
+
+    /// Sign data. Returns the contents of a `.minisig` (Ed25519) or `.minisig2` (SLH-DSA)
+    /// file.
     pub(crate) fn sign(&self, data: &[u8]) -> BundleResult<String> {
         let signature_box = minisign::sign(
             None, // No public key needed for signing

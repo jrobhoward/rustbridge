@@ -26,10 +26,16 @@ public class BundleManifest
     public Dictionary<string, PlatformInfo>? Platforms { get; set; }
 
     /// <summary>
-    /// Minisign public key (base64).
+    /// Ed25519 minisign public key (base64, "RW..."), present if the bundle has .minisig signatures.
     /// </summary>
     [JsonPropertyName("public_key")]
     public string? PublicKey { get; set; }
+
+    /// <summary>
+    /// SLH-DSA minisign public key (base64, "U0..."), present if the bundle has .minisig2 signatures.
+    /// </summary>
+    [JsonPropertyName("slh_dsa_public_key")]
+    public string? SlhDsaPublicKey { get; set; }
 
     /// <summary>
     /// Schema files in the bundle.

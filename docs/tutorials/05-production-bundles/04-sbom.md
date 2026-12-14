@@ -123,11 +123,14 @@ SBOM:
   CycloneDX: sbom/sbom.cdx.json
   SPDX: sbom/sbom.spdx.json
 
+Signing keys (named in the manifest, not verified):
+  SLH-DSA (.minisig2): U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
 Files:
   manifest.json
-  manifest.json.minisig
+  manifest.json.minisig2
   lib/linux-x86_64/release/libjson_plugin.so
-  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-x86_64/release/libjson_plugin.so.minisig2
   sbom/sbom.cdx.json
   sbom/sbom.spdx.json
 ```

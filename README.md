@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jrobhoward/rustbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/jrobhoward/rustbridge/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE-MIT)
-[![Rust](https://img.shields.io/badge/rust-1.93.1%2B-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.95%2B-orange.svg)](https://www.rust-lang.org)
 [![Java](https://img.shields.io/badge/java-21%2B-red.svg)](https://openjdk.org)
 [![.NET](https://img.shields.io/badge/.NET-8.0%2B-purple.svg)](https://dotnet.microsoft.com)
 [![Python](https://img.shields.io/badge/python-3.11%2B-green.svg)](https://www.python.org)
@@ -91,7 +91,7 @@ rustbridge handles the messy bits. You get:
 
 rustbridge is stable and in maintenance. I plan to update it two or three times a year, and sooner for security advisories or GitHub issues that need it.
 
-- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 1.x or 2.x to 3.0
+- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 3.0 to 3.1, or from 1.x or 2.x to 3.0
 - [Roadmap](https://github.com/jrobhoward/rustbridge/blob/main/docs/ROADMAP.md) — Ideas for later
 - [Support policy](https://github.com/jrobhoward/rustbridge/blob/main/docs/VERSIONING.md#support-policy) — Which versions get fixes
 
@@ -104,7 +104,7 @@ An `.rbp` bundle may also include:
 | Feature            | Description                                                    |
 |--------------------|----------------------------------------------------------------|
 | **Multi-platform** | Linux, macOS, Windows (x64 + ARM64) and FreeBSD (x64) may be bundled in one file |
-| **Code signing**   | Minisign signatures for authenticity verification              |
+| **Code signing**   | Minisign signatures (Ed25519, post-quantum SLH-DSA, or both)   |
 | **SBOM**           | CycloneDX and SPDX for supply chain transparency               |
 | **Variants**       | Release + debug builds, custom feature flags                   |
 | **Checksums**      | SHA256 verification of all binaries                            |
@@ -182,7 +182,7 @@ first plugin and call it from Java
 | Kotlin   | 2.3+      | [docs/using-plugins/KOTLIN.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/KOTLIN.md)     |
 | C#       | .NET 8.0+ | [docs/using-plugins/CSHARP.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/CSHARP.md)     |
 | Python   | 3.11+     | [docs/using-plugins/PYTHON.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/PYTHON.md)     |
-| Rust     | 1.93.1+   | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
+| Rust     | 1.95+     | [docs/using-plugins/RUST.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/RUST.md)         |
 | Go       | 1.26+     | [docs/using-plugins/GO.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/GO.md) (Tier 2)    |
 | Erlang   | OTP 27+   | [docs/using-plugins/ERLANG.md](https://github.com/jrobhoward/rustbridge/blob/main/docs/using-plugins/ERLANG.md) (Tier 2) |
 
@@ -195,12 +195,12 @@ first plugin and call it from Java
 Install the CLI and language libraries from published packages:
 
 ```bash
-cargo install rustbridge-cli                                                # CLI (crates.io)
+cargo install rustbridge-cli --locked                                       # CLI (crates.io)
 pip install rustbridge                                                      # Python (PyPI)
 dotnet add package RustBridge.Core && dotnet add package RustBridge.Native   # C# (NuGet)
 ```
 
-Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0`.
+Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0`.
 
 📖 **[Full Installation Guide](https://github.com/jrobhoward/rustbridge/blob/main/docs/INSTALL.md)** — All languages
 and package managers.

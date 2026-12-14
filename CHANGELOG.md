@@ -10,6 +10,45 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## 2026-12-13 — Rust 3.1.0
+
+**Published:** Rust crates 3.1.0 (crates.io), rustbridge-cli 3.1.0, Java/Kotlin 2.1.0 (Maven Central),
+C# 2.1.0 (NuGet), Python 2.1.0 (PyPI), Go rustbridge-go/v0.12.0. Erlang 2.1.0 (not published)
+
+A minor release in every ecosystem: nothing that compiled or loaded with 3.0 needs to change.
+In short:
+
+- **Post-quantum signatures.** Bundles can be signed with SLH-DSA-SHA2-128s (minisign 2), with Ed25519 as before, or with both. Every loader verifies both kinds, and the trusted key's algorithm chooses which signatures it checks. `rustbridge keygen` makes SLH-DSA keys by default; loaders before 3.1 verify only Ed25519, so sign with both keys while your users upgrade
+- **`cargo install rustbridge-cli` works again**, with Cargo versions that picked a `minisign` patch release that broke the 3.0.0 build
+- **Rust 1.95** is the minimum supported version, up from 1.93.1
+
+See [docs/UPGRADING.md](./docs/UPGRADING.md#from-30-to-31).
+
+### Added
+- **Rust**: Bundles can be signed with SLH-DSA (post-quantum, minisign 2), alone or with Ed25519; see [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md#code-signing-optional). The loader verifies `.minisig2` files: `SignatureCheck::TrustedKey` with an SLH-DSA key (`U0...`) checks the SLH-DSA signatures and an Ed25519 key (`RW...`) the Ed25519 ones, and `SignatureCheck::EmbeddedKeyIntegrityOnly` checks every algorithm the manifest has a key for. New optional manifest field `slh_dsa_public_key` (`Manifest::slh_dsa_public_key`)
+- **Rust**: `SigningKey::from_minisign` accepts SLH-DSA keys, and `BundleBuilder::with_signing_key` keeps one key per algorithm: call it with an Ed25519 key and an SLH-DSA key to sign with both. A second key of the same algorithm replaces the first, as before
+- **Java/Kotlin**: Bundles signed with SLH-DSA load: `trustedPublicKey("U0...")` checks the bundle's `.minisig2` signatures, and an Ed25519 key (`RW...`) its `.minisig` signatures, as before. `embeddedKeyIntegrityOnly(true)` checks every algorithm the manifest has a key for. Verified with Bouncy Castle, already a dependency. New manifest field `BundleManifest.slhDsaPublicKey`
+- **C#**: Bundles signed with SLH-DSA load: `WithTrustedPublicKey("U0...")` checks the bundle's `.minisig2` signatures, and an Ed25519 key (`RW...`) its `.minisig` signatures, as before. `WithEmbeddedKeyIntegrityOnly(true)` checks every algorithm the manifest has a key for. New manifest property `BundleManifest.SlhDsaPublicKey`. `RustBridge.Core` now depends on `BouncyCastle.Cryptography` 2.7.0, for SLH-DSA
+- **Python**: Bundles signed with SLH-DSA load: `trusted_public_key="U0..."` checks the bundle's `.minisig2` signatures, and an Ed25519 key (`RW...`) its `.minisig` signatures, as before. `embedded_key_integrity_only=True` checks every algorithm the manifest has a key for. SLH-DSA-SHA2-128s verification is written in Python with `hashlib` (no new dependency) and checked against NIST's FIPS 205 test vectors. New manifest field `BundleManifest.slh_dsa_public_key`
+- **Go**: Bundles signed with SLH-DSA load: `WithTrustedPublicKey("U0...")` checks the bundle's `.minisig2` signatures, and an Ed25519 key (`RW...`) its `.minisig` signatures, as before. `WithEmbeddedKeyIntegrityOnly()` checks every algorithm the manifest has a key for. SLH-DSA-SHA2-128s verification is written in Go with `crypto/sha256` (no new module dependency) and checked against NIST's FIPS 205 test vectors. New manifest field `BundleManifest.SlhDsaPublicKey`
+- **Erlang**: Bundles signed with SLH-DSA load: `trusted_public_key => <<"U0...">>` checks the bundle's `.minisig2` signatures, and an Ed25519 key (`RW...`) its `.minisig` signatures, as before. `embedded_key_integrity_only => true` checks every algorithm the manifest has a key for. The port driver verifies them with the Rust loader
+- **CLI**: `rustbridge keygen --algorithm slh-dsa|ed25519`. `--sign-key` can be given twice, with an Ed25519 key and an SLH-DSA key, to sign with both, in `pack`, `promote`, `bundle create`, `bundle combine` and `bundle slim`. `RUSTBRIDGE_SIGNING_KEY_PASSWORD` is used for every key; without it the CLI asks for each key's password. `bundle list` shows the keys the manifest names
+
+### Changed
+- **Rust**: The minimum supported Rust version rises from 1.93.1 to 1.95, for every crate and the Erlang port driver, because `parking_lot` 0.13 needs it. As [VERSIONING.md](./docs/VERSIONING.md) says, this is a minor release
+- **Rust**: Update `parking_lot` 0.12 → 0.13, used inside `rustbridge-ffi` and `rustbridge-logging`
+- **Rust**: Update `minisign` 0.10 → 0.11 (bundle signing, inside `rustbridge-bundle` and `rustbridge-cli`) and `minisign-verify` 0.3.0 → 0.3.2
+- **Rust**: `SigningKey::from_minisign` refuses a public key that is not the secret key's own, with `BundleError::InvalidSigningKey`. Before, the bundle was written with the wrong key in its manifest and failed verification later
+- **CLI**: `rustbridge keygen` makes an SLH-DSA key by default, as minisign does. Loaders before rustbridge 3.1 verify only Ed25519 signatures: to keep bundles loadable by them, also make an Ed25519 key with `--algorithm ed25519` and sign with both
+- **CLI**: A signing key whose `.pub` file holds another key's public key is refused, with the reason. Before, any error loading a key was reported as "Invalid password or corrupted key file"
+- **CLI**: Java and Kotlin projects made by `rustbridge new` include an SLF4J backend, `slf4j-simple`, so they no longer start with SLF4J's "No SLF4J providers were found" warning, and rustbridge's own warnings are printed. They also use Gradle 9.9.4, Gson 2.15.0, JUnit 6.1.3 and Kotlin 2.5.0
+- **Rust**: The install instructions use `cargo install rustbridge-cli --locked`, so the CLI builds with the dependency versions it was tested with
+
+### Fixed
+- **Rust**: `cargo install rustbridge-cli` 3.0.0 fails to build with Cargo versions that do not use the lock file shipped in the crate (for example Rust 1.93.1): they pick `minisign` 0.10.1, a patch release that changed how keys are generated. 3.1.0 builds with the new API. With 3.0.0, `cargo install rustbridge-cli --locked` works
+- **Java/Kotlin**: `FfmPluginLoader.loadByName` searches each directory in `java.library.path`. It treated the whole property as one directory, so it found nothing when the property held more than one
+- **Docs**: [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md) showed a `rustbridge bundle info` command and a `--json` option, which do not exist. The examples use `bundle list`
+
 ## 2026-12-11 — Rust 3.0.0
 
 **Published:** Rust crates 3.0.0 (crates.io), rustbridge-cli 3.0.0, Java/Kotlin 2.0.0 (Maven Central),

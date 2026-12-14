@@ -14,6 +14,7 @@ import java.security.SignatureException;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +25,10 @@ class BundleLoaderTest {
     private static final Path SIGNED_BUNDLE = Path.of("../../crates/rustbridge-bundle/testdata/signed.rbp");
     private static final String SIGNED_BUNDLE_KEY = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
     private static final String OTHER_KEY = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
+    // Signed with SLH-DSA only
+    private static final Path SLH_DSA_BUNDLE = Path.of("../../crates/rustbridge-bundle/testdata/signed-slh-dsa.rbp");
+    private static final String SLH_DSA_KEY = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj";
+    private static final String OTHER_SLH_DSA_KEY = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk";
 
     @TempDir
     Path tempDir;
@@ -129,6 +134,117 @@ class BundleLoaderTest {
 
             assertTrue(Files.exists(library));
         }
+    }
+
+    @Test
+    void extractLibrary___slh_dsa_trusted_key___succeeds() throws Exception {
+        for (Path bundle : List.of(SIGNED_BUNDLE, SLH_DSA_BUNDLE)) {
+            try (BundleLoader loader = BundleLoader.builder()
+                    .bundlePath(bundle)
+                    .trustedPublicKey(SLH_DSA_KEY)
+                    .build()) {
+
+                Path library = loader.extractLibrary(tempDir.resolve(bundle.getFileName().toString()));
+
+                assertTrue(Files.exists(library), bundle.toString());
+            }
+        }
+    }
+
+    @Test
+    void builder___other_slh_dsa_trusted_key___throws_exception() {
+        assertThrows(IOException.class, () ->
+                BundleLoader.builder()
+                        .bundlePath(SIGNED_BUNDLE)
+                        .trustedPublicKey(OTHER_SLH_DSA_KEY)
+                        .build());
+    }
+
+    @Test
+    void builder___slh_dsa_only_bundle_with_ed25519_key___throws_exception() {
+        IOException exception = assertThrows(IOException.class, () ->
+                BundleLoader.builder()
+                        .bundlePath(SLH_DSA_BUNDLE)
+                        .trustedPublicKey(SIGNED_BUNDLE_KEY)
+                        .build());
+
+        assertTrue(exception.getMessage().contains("manifest.json.minisig not found"), exception.getMessage());
+    }
+
+    @Test
+    void extractLibrary___ed25519_key___ignores_bad_slh_dsa_signature() throws Exception {
+        Path bundle = copyReplacing(SIGNED_BUNDLE, "lib/libtest.so.minisig2", "bad");
+
+        try (BundleLoader loader = BundleLoader.builder()
+                .bundlePath(bundle)
+                .trustedPublicKey(SIGNED_BUNDLE_KEY)
+                .build()) {
+
+            Path library = loader.extractLibrary();
+
+            assertTrue(Files.exists(library));
+        }
+    }
+
+    @Test
+    void extractLibrary___slh_dsa_key_with_bad_slh_dsa_signature___throws_exception() throws Exception {
+        Path bundle = copyReplacing(SIGNED_BUNDLE, "lib/libtest.so.minisig2", "bad");
+
+        try (BundleLoader loader = BundleLoader.builder()
+                .bundlePath(bundle)
+                .trustedPublicKey(SLH_DSA_KEY)
+                .build()) {
+
+            assertThrows(SignatureException.class, loader::extractLibrary);
+        }
+    }
+
+    @Test
+    void extractLibrary___embedded_keys___checks_both_algorithms() throws Exception {
+        Path badEd25519 = copyReplacing(SIGNED_BUNDLE, "lib/libtest.so.minisig", "bad");
+        Path badSlhDsa = copyReplacing(SIGNED_BUNDLE, "lib/libtest.so.minisig2", "bad");
+
+        for (Path bundle : List.of(SIGNED_BUNDLE, SLH_DSA_BUNDLE)) {
+            try (BundleLoader loader = BundleLoader.builder().bundlePath(bundle).embeddedKeyIntegrityOnly(true).build()) {
+                assertTrue(Files.exists(loader.extractLibrary(tempDir.resolve(bundle.getFileName().toString()))));
+            }
+        }
+        for (Path bundle : List.of(badEd25519, badSlhDsa)) {
+            try (BundleLoader loader = BundleLoader.builder().bundlePath(bundle).embeddedKeyIntegrityOnly(true).build()) {
+                assertThrows(SignatureException.class, loader::extractLibrary, bundle.toString());
+            }
+        }
+    }
+
+    @Test
+    void getManifest___slh_dsa_only_bundle___has_slh_dsa_key_only() throws Exception {
+        try (BundleLoader loader = BundleLoader.builder()
+                .bundlePath(SLH_DSA_BUNDLE)
+                .trustedPublicKey(SLH_DSA_KEY)
+                .build()) {
+
+            assertNull(loader.getManifest().publicKey);
+            assertEquals(SLH_DSA_KEY, loader.getManifest().slhDsaPublicKey);
+        }
+    }
+
+    /**
+     * Copy a bundle into the temporary directory, replacing one file in it.
+     */
+    private Path copyReplacing(Path source, String name, String contents) throws IOException {
+        Path copy = Files.createTempFile(tempDir, "bundle", ".rbp");
+        try (var in = new ZipInputStream(Files.newInputStream(source));
+             var out = new ZipOutputStream(Files.newOutputStream(copy))) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                byte[] data = entry.getName().equals(name)
+                        ? contents.getBytes(StandardCharsets.UTF_8)
+                        : in.readAllBytes();
+                out.putNextEntry(new ZipEntry(entry.getName()));
+                out.write(data);
+                out.closeEntry();
+            }
+        }
+        return copy;
     }
 
     @Test

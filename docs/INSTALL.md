@@ -7,9 +7,13 @@ rustbridge is published to standard package registries. Install the CLI and lang
 Install the rustbridge CLI from [crates.io](https://crates.io/crates/rustbridge-cli):
 
 ```bash
-cargo install rustbridge-cli
+cargo install rustbridge-cli --locked
 rustbridge --version  # Verify installation
 ```
+
+`--locked` builds the CLI with the dependency versions it was tested with. Without it, Cargo
+may pick newer versions, and a dependency that breaks its API in a minor or patch release then
+stops the install.
 
 ## Language Libraries
 
@@ -22,8 +26,8 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")       // Java 21+
-    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Optional: Kotlin extensions
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")       // Java 21+
+    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.1.0")  // Optional: Kotlin extensions
 }
 ```
 
@@ -33,9 +37,13 @@ Or for Maven:
 <dependency>
     <groupId>io.github.jrobhoward.rustbridge</groupId>
     <artifactId>rustbridge-ffm</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
 </dependency>
 ```
+
+rustbridge logs its warnings and errors through SLF4J. If your application has no SLF4J backend yet, add one, such as
+`org.slf4j:slf4j-simple:2.0.20` (runtime only), or SLF4J prints `No SLF4J providers were found` at startup. Projects
+made with `rustbridge new` already have it.
 
 ### C#
 
@@ -69,7 +77,7 @@ Or manually in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "3.0"
+rustbridge-consumer = "3.1"
 ```
 
 **Note**: Rust consumers must be created as separate projects with `cargo new` to avoid Cargo workspace conflicts.

@@ -198,7 +198,8 @@ usually needs the same change in `src/main/java22`; `testJava25` catches a misse
   Jackson type, so that Jackson's next major version does not force a major version of
   rustbridge. Keep Jackson types out of the public API.
 - **`MinisignVerifierTest`** runs the signature vectors shared by every host's verifier, from
-  `crates/rustbridge-bundle/testdata/minisign_vectors.json`. When a verifier changes, add new
+  `crates/rustbridge-bundle/testdata/minisign_vectors.json` (Ed25519) and `minisign2_vectors.json`
+  (SLH-DSA). When a verifier changes, add new
   cases there rather than only in Java, so that all six verifiers keep accepting and rejecting the
   same inputs.
 

@@ -57,7 +57,7 @@ class BundleLoader:
 
     Example:
         # Load with signature verification (default)
-        loader = BundleLoader(trusted_public_key="RWS...")
+        loader = BundleLoader(trusted_public_key="U0...")  # or an Ed25519 key, "RW..."
         with loader.load("my-plugin-1.0.0.rbp") as plugin:
             response = plugin.call("echo", '{"message": "hello"}')
 
@@ -80,9 +80,10 @@ class BundleLoader:
             verify_signatures: Whether to verify minisign signatures (default: True).
             trusted_public_key: The minisign public key that signatures must match. Required
                 unless verify_signatures is False. Get it from the plugin's author, not from
-                the bundle.
+                the bundle. An Ed25519 key ("RW...") checks the bundle's Ed25519 signatures and
+                an SLH-DSA key ("U0...") its SLH-DSA signatures; the others are ignored.
             embedded_key_integrity_only: Without a trusted_public_key, verify signatures
-                against the key inside the bundle. This detects corruption, but not tampering:
+                against the keys inside the bundle, of every algorithm it has a key for. This detects corruption, but not tampering:
                 anyone can change a bundle and sign it again with their own key.
         """
         self._verify_signatures = verify_signatures
@@ -742,42 +743,62 @@ class BundleLoader:
             self._verify_manifest_signature(zip_file, manifest)
         return manifest
 
-    def _verification_key(self, manifest: BundleManifest) -> str:
-        """Get the public key that signatures must match."""
+    def _verifiers(self, manifest: BundleManifest) -> list[MinisignVerifier]:
+        """Get the verifiers that signatures must pass.
+
+        The trusted key's, or with embedded_key_integrity_only one for each key in the manifest.
+        A key's algorithm chooses the signature files checked: .minisig for an Ed25519 key,
+        .minisig2 for an SLH-DSA key. Signatures of other algorithms are ignored.
+        """
         if self._trusted_public_key:
-            return self._trusted_public_key
+            return [MinisignVerifier(self._trusted_public_key)]
         if not self._embedded_key_integrity_only:
             raise PluginException(
                 "No trusted public key to verify the bundle's signatures with. Pass one as "
                 "trusted_public_key, or turn verification off with verify_signatures=False."
             )
-        if not manifest.public_key:
+        verifiers = []
+        for key, field_name, suffix in (
+            (manifest.public_key, "public_key", ".minisig"),
+            (manifest.slh_dsa_public_key, "slh_dsa_public_key", ".minisig2"),
+        ):
+            if key:
+                verifier = MinisignVerifier(key)
+                if verifier.signature_suffix != suffix:
+                    raise PluginException(
+                        f"The manifest's {field_name} is a key of the wrong algorithm"
+                    )
+                verifiers.append(verifier)
+        if not verifiers:
             raise PluginException("The bundle does not contain a public key")
-        return manifest.public_key
+        return verifiers
+
+    def _read_signature(
+        self, zip_file: zipfile.ZipFile, path: str, verifier: MinisignVerifier
+    ) -> str:
+        """Read the signature of path that verifier checks."""
+        sig_path = path + verifier.signature_suffix
+        try:
+            sig_data = self._read_zip_entry(zip_file, sig_path)
+        except PluginException:
+            raise PluginException(
+                f"Signature verification enabled but {sig_path} not found in bundle"
+            ) from None
+        return sig_data.decode("utf-8")
 
     def _verify_manifest_signature(
         self, zip_file: zipfile.ZipFile, manifest: BundleManifest
     ) -> None:
         """Verify the manifest signature."""
-        public_key = self._verification_key(manifest)
+        verifiers = self._verifiers(manifest)
 
         # Read manifest data
         manifest_data = self._read_zip_entry(zip_file, "manifest.json")
 
-        # Read signature
-        try:
-            sig_data = self._read_zip_entry(zip_file, "manifest.json.minisig")
-        except PluginException:
-            raise PluginException(
-                "Signature verification enabled but manifest.json.minisig not found in bundle"
-            )
-
-        signature = sig_data.decode("utf-8")
-
-        # Verify
-        verifier = MinisignVerifier(public_key)
-        if not verifier.verify(manifest_data, signature):
-            raise PluginException("Manifest signature verification failed")
+        for verifier in verifiers:
+            signature = self._read_signature(zip_file, "manifest.json", verifier)
+            if not verifier.verify(manifest_data, signature):
+                raise PluginException("Manifest signature verification failed")
 
     def _verify_library_signature(
         self,
@@ -787,25 +808,12 @@ class BundleLoader:
         library_data: bytes,
     ) -> None:
         """Verify the library signature."""
-        public_key = self._verification_key(manifest)
-
-        # Read signature
-        sig_path = library_path + ".minisig"
-        try:
-            sig_data = self._read_zip_entry(zip_file, sig_path)
-        except PluginException:
-            raise PluginException(
-                f"Signature verification enabled but {sig_path} not found in bundle"
-            )
-
-        signature = sig_data.decode("utf-8")
-
-        # Verify
-        verifier = MinisignVerifier(public_key)
-        if not verifier.verify(library_data, signature):
-            raise PluginException(
-                f"Library signature verification failed: {library_path}"
-            )
+        for verifier in self._verifiers(manifest):
+            signature = self._read_signature(zip_file, library_path, verifier)
+            if not verifier.verify(library_data, signature):
+                raise PluginException(
+                    f"Library signature verification failed: {library_path}"
+                )
 
     @staticmethod
     def _read_zip_entry(zip_file: zipfile.ZipFile, path: str) -> bytes:

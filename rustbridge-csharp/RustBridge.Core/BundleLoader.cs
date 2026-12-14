@@ -21,7 +21,7 @@ namespace RustBridge;
 /// // Load with signature verification
 /// using var loader = BundleLoader.Create()
 ///     .WithBundlePath("my-plugin-1.0.0.rbp")
-///     .WithTrustedPublicKey("RWS...")
+///     .WithTrustedPublicKey("U0...") // or an Ed25519 key, "RW..."
 ///     .Build();
 ///
 /// string libPath = loader.ExtractLibrary();
@@ -545,13 +545,18 @@ public sealed class BundleLoader : IDisposable
     }
 
     /// <summary>
-    /// Get the public key that signatures must match.
+    /// Get the verifiers that signatures must pass: the trusted key's, or with embedded-key
+    /// integrity checking one for each key in the manifest.
+    /// <para>
+    /// A key's algorithm chooses the signature files checked: .minisig for an Ed25519 key,
+    /// .minisig2 for an SLH-DSA key. Signatures of other algorithms are ignored.
+    /// </para>
     /// </summary>
-    private string GetVerificationKey()
+    private List<MinisignVerifier> GetVerifiers()
     {
         if (!string.IsNullOrEmpty(_trustedPublicKey))
         {
-            return _trustedPublicKey;
+            return [new MinisignVerifier(_trustedPublicKey)];
         }
         if (!_embeddedKeyIntegrityOnly)
         {
@@ -559,51 +564,72 @@ public sealed class BundleLoader : IDisposable
                 "No trusted public key to verify the bundle's signatures with. Set one with " +
                 "WithTrustedPublicKey(), or turn verification off with WithSignatureVerification(false).");
         }
-        if (string.IsNullOrEmpty(Manifest.PublicKey))
+        var verifiers = new List<MinisignVerifier>();
+        if (!string.IsNullOrEmpty(Manifest.PublicKey))
+        {
+            verifiers.Add(EmbeddedVerifier(Manifest.PublicKey, "public_key", ".minisig"));
+        }
+        if (!string.IsNullOrEmpty(Manifest.SlhDsaPublicKey))
+        {
+            verifiers.Add(EmbeddedVerifier(Manifest.SlhDsaPublicKey, "slh_dsa_public_key", ".minisig2"));
+        }
+        if (verifiers.Count == 0)
         {
             throw new IOException("The bundle does not contain a public key");
         }
-        return Manifest.PublicKey;
+        return verifiers;
+    }
+
+    /// <summary>
+    /// A verifier for a key from the manifest, which must be of the algorithm its field is for.
+    /// </summary>
+    private static MinisignVerifier EmbeddedVerifier(string key, string field, string suffix)
+    {
+        var verifier = new MinisignVerifier(key);
+        if (verifier.SignatureSuffix != suffix)
+        {
+            throw new IOException($"The manifest's {field} is a key of the wrong algorithm");
+        }
+        return verifier;
+    }
+
+    /// <summary>
+    /// Read the signature of <paramref name="path"/> that <paramref name="verifier"/> checks.
+    /// </summary>
+    private string ReadSignature(string path, MinisignVerifier verifier)
+    {
+        var sigPath = path + verifier.SignatureSuffix;
+        var sigEntry = _zipArchive.GetEntry(sigPath)
+            ?? throw new IOException(
+                $"Signature verification enabled but {sigPath} not found in bundle");
+        return System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry));
     }
 
     private void VerifyManifestSignature()
     {
-        var publicKey = GetVerificationKey();
+        var verifiers = GetVerifiers();
 
         // Read manifest data
         var manifestEntry = _zipArchive.GetEntry("manifest.json")!;
         var manifestData = ReadZipEntry(manifestEntry);
 
-        // Read signature
-        var sigEntry = _zipArchive.GetEntry("manifest.json.minisig")
-            ?? throw new IOException(
-                "Signature verification enabled but manifest.json.minisig not found in bundle");
-        var signature = System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry));
-
-        // Verify
-        var verifier = new MinisignVerifier(publicKey);
-        if (!verifier.Verify(manifestData, signature))
+        foreach (var verifier in verifiers)
         {
-            throw new IOException("Manifest signature verification failed");
+            if (!verifier.Verify(manifestData, ReadSignature("manifest.json", verifier)))
+            {
+                throw new IOException("Manifest signature verification failed");
+            }
         }
     }
 
     private void VerifyLibrarySignature(string libraryPath, byte[] libraryData)
     {
-        var publicKey = GetVerificationKey();
-
-        // Read signature
-        var sigPath = libraryPath + ".minisig";
-        var sigEntry = _zipArchive.GetEntry(sigPath)
-            ?? throw new IOException(
-                $"Signature verification enabled but {sigPath} not found in bundle");
-        var signature = System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry));
-
-        // Verify
-        var verifier = new MinisignVerifier(publicKey);
-        if (!verifier.Verify(libraryData, signature))
+        foreach (var verifier in GetVerifiers())
         {
-            throw new CryptographicException($"Library signature verification failed: {libraryPath}");
+            if (!verifier.Verify(libraryData, ReadSignature(libraryPath, verifier)))
+            {
+                throw new CryptographicException($"Library signature verification failed: {libraryPath}");
+            }
         }
     }
 
@@ -695,7 +721,11 @@ public sealed class BundleLoader : IDisposable
         /// plugin's author, not from the bundle.
         /// </para>
         /// </summary>
-        /// <param name="publicKey">Minisign public key in base64 format (e.g., "RWS...").</param>
+        /// <param name="publicKey">
+        /// Minisign public key in base64 format. An Ed25519 key ("RW...") checks the bundle's Ed25519
+        /// signatures and an SLH-DSA key ("U0...") its SLH-DSA signatures; signatures of the other
+        /// algorithm are ignored.
+        /// </param>
         public Builder WithTrustedPublicKey(string? publicKey)
         {
             TrustedPublicKey = publicKey;
@@ -703,7 +733,8 @@ public sealed class BundleLoader : IDisposable
         }
 
         /// <summary>
-        /// Without a trusted public key, verify signatures against the key inside the bundle.
+        /// Without a trusted public key, verify signatures against the keys inside the bundle:
+        /// those of every algorithm the manifest has a key for.
         /// <para>
         /// <b>WARNING:</b> This detects corruption, but not tampering: anyone can
         /// change a bundle and sign it again with their own key.

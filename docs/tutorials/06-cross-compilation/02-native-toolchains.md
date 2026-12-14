@@ -167,19 +167,22 @@ Platforms:
   windows-x86_64:
     Variants: release
 
+Signing keys (named in the manifest, not verified):
+  SLH-DSA (.minisig2): U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
 Files:
   manifest.json
-  manifest.json.minisig
+  manifest.json.minisig2
   lib/linux-x86_64/release/libjson_plugin.so
-  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-x86_64/release/libjson_plugin.so.minisig2
   lib/linux-aarch64/release/libjson_plugin.so
-  lib/linux-aarch64/release/libjson_plugin.so.minisig
+  lib/linux-aarch64/release/libjson_plugin.so.minisig2
   lib/darwin-aarch64/release/libjson_plugin.dylib
-  lib/darwin-aarch64/release/libjson_plugin.dylib.minisig
+  lib/darwin-aarch64/release/libjson_plugin.dylib.minisig2
   lib/darwin-x86_64/release/libjson_plugin.dylib
-  lib/darwin-x86_64/release/libjson_plugin.dylib.minisig
+  lib/darwin-x86_64/release/libjson_plugin.dylib.minisig2
   lib/windows-x86_64/release/json_plugin.dll
-  lib/windows-x86_64/release/json_plugin.dll.minisig
+  lib/windows-x86_64/release/json_plugin.dll.minisig2
 ```
 
 ## Build Scripts

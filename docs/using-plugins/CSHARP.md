@@ -16,8 +16,8 @@ This guide walks you through using rustbridge plugins from C# using P/Invoke.
 
 ```xml
 <ItemGroup>
-    <PackageReference Include="RustBridge.Core" Version="2.0.0" />
-    <PackageReference Include="RustBridge.Native" Version="2.0.0" />
+    <PackageReference Include="RustBridge.Core" Version="2.1.0" />
+    <PackageReference Include="RustBridge.Native" Version="2.1.0" />
 </ItemGroup>
 ```
 
@@ -43,7 +43,7 @@ using RustBridge.Native;
 // Load bundle and extract library for current platform
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("my-plugin-1.0.0.rbp")
-    .WithTrustedPublicKey("RWS...")  // The publisher's public key
+    .WithTrustedPublicKey("U0...")  // The publisher's public key: SLH-DSA ("U0...") or Ed25519 ("RW...")
     .Build();
 
 string libraryPath = bundleLoader.ExtractLibrary();

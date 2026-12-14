@@ -32,8 +32,17 @@
     concurrent_calls___multiple_processes___all_succeed/1,
     log_callback___receives_log_messages/1,
     load_bundle___hello_plugin___is_active/1,
-    load_bundle___no_trusted_key___returns_error/1
+    load_bundle___no_trusted_key___returns_error/1,
+    load_bundle___slh_dsa_trusted_key___passes_signature_checks/1,
+    load_bundle___other_slh_dsa_key___returns_verification_error/1,
+    load_bundle___slh_dsa_only_bundle_with_ed25519_key___returns_error/1,
+    load_bundle___embedded_keys___passes_signature_checks/1
 ]).
+
+%% Keys of the shared signed test bundles in crates/rustbridge-bundle/testdata.
+-define(ED25519_KEY, <<"RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn">>).
+-define(SLH_DSA_KEY, <<"U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj">>).
+-define(OTHER_SLH_DSA_KEY, <<"U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk">>).
 
 %% Note: rejected_request_count stress test is not applicable to the Erlang
 %% consumer. The Port-based architecture serializes all calls through a
@@ -61,7 +70,11 @@ all() ->
         concurrent_calls___multiple_processes___all_succeed,
         log_callback___receives_log_messages,
         load_bundle___hello_plugin___is_active,
-        load_bundle___no_trusted_key___returns_error
+        load_bundle___no_trusted_key___returns_error,
+        load_bundle___slh_dsa_trusted_key___passes_signature_checks,
+        load_bundle___other_slh_dsa_key___returns_verification_error,
+        load_bundle___slh_dsa_only_bundle_with_ed25519_key___returns_error,
+        load_bundle___embedded_keys___passes_signature_checks
     ].
 
 init_per_suite(Config) ->
@@ -90,7 +103,8 @@ init_per_suite(Config) ->
 
     case filelib:is_file(LibPath) of
         true ->
-            [{lib_path, LibPath}, {bundle_path, BundlePath} | Config];
+            TestData = filename:join([WorkspaceRoot, "crates", "rustbridge-bundle", "testdata"]),
+            [{lib_path, LibPath}, {bundle_path, BundlePath}, {testdata, TestData} | Config];
         false ->
             {skip, {hello_plugin_not_found, LibPath}}
     end.
@@ -363,3 +377,56 @@ load_bundle___no_trusted_key___returns_error(_Config) ->
     {error, Reason} = rustbridge_plugin:start_link_bundle("plugin.rbp", #{}, #{}),
 
     {204, _Message} = Reason.
+
+%% The shared signed bundles hold a placeholder in place of a real library, so a load whose
+%% signatures pass fails afterwards, loading the library (code 2). A failed signature check
+%% stops the load earlier, as a bundle error (code 11).
+
+load_bundle___slh_dsa_trusted_key___passes_signature_checks(Config) ->
+    process_flag(trap_exit, true),
+
+    Results = [
+        rustbridge_plugin:start_link_bundle(
+            test_bundle(Config, Name), #{}, #{trusted_public_key => ?SLH_DSA_KEY}
+        )
+     || Name <- ["signed.rbp", "signed-slh-dsa.rbp"]
+    ],
+
+    [{error, {2, _}}, {error, {2, _}}] = Results.
+
+load_bundle___other_slh_dsa_key___returns_verification_error(Config) ->
+    process_flag(trap_exit, true),
+
+    {error, {11, Message}} = rustbridge_plugin:start_link_bundle(
+        test_bundle(Config, "signed.rbp"), #{}, #{trusted_public_key => ?OTHER_SLH_DSA_KEY}
+    ),
+
+    true = binary:match(Message, <<"verification failed">>) =/= nomatch.
+
+load_bundle___slh_dsa_only_bundle_with_ed25519_key___returns_error(Config) ->
+    process_flag(trap_exit, true),
+
+    {error, {11, Message}} = rustbridge_plugin:start_link_bundle(
+        test_bundle(Config, "signed-slh-dsa.rbp"), #{}, #{trusted_public_key => ?ED25519_KEY}
+    ),
+
+    true = binary:match(Message, <<"manifest.json.minisig">>) =/= nomatch.
+
+load_bundle___embedded_keys___passes_signature_checks(Config) ->
+    process_flag(trap_exit, true),
+
+    Results = [
+        rustbridge_plugin:start_link_bundle(
+            test_bundle(Config, Name), #{}, #{embedded_key_integrity_only => true}
+        )
+     || Name <- ["signed.rbp", "signed-slh-dsa.rbp"]
+    ],
+
+    [{error, {2, _}}, {error, {2, _}}] = Results.
+
+%% Copy a shared test bundle into this test's own directory: loading one extracts its library
+%% next to it, which would otherwise leave files in the repository's testdata.
+test_bundle(Config, Name) ->
+    Copy = filename:join(?config(priv_dir, Config), Name),
+    {ok, _} = file:copy(filename:join(?config(testdata, Config), Name), Copy),
+    Copy.

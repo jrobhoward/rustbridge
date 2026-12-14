@@ -24,7 +24,7 @@ pub fn create(
     libraries: &[(String, String, String)], // (platform, variant, path)
     output: Option<String>,
     schema_files: &[(String, String)],
-    sign_key_path: Option<String>,
+    sign_key_paths: &[String],
     generate_header: Option<String>,
     generate_schema: Option<String>,
     notices_path: Option<String>,
@@ -37,18 +37,7 @@ pub fn create(
 
     // Create manifest
     let manifest = Manifest::new(name, version);
-    let mut builder = BundleBuilder::new(manifest);
-
-    // Load signing key if provided
-    if let Some(key_path) = sign_key_path {
-        println!("  Loading signing key: {key_path}");
-
-        let signing_key = load_signing_key(&key_path)
-            .with_context(|| format!("Failed to load signing key from {key_path}"))?;
-
-        builder = builder.with_signing_key(signing_key);
-        println!("  Bundle will be signed");
-    }
+    let mut builder = with_signing_keys(BundleBuilder::new(manifest), sign_key_paths)?;
 
     // Add libraries with variant support
     for (platform_str, variant, lib_path) in libraries {
@@ -209,7 +198,7 @@ pub fn create(
 pub fn combine(
     bundle_paths: &[String],
     output_path: &str,
-    sign_key_path: Option<String>,
+    sign_key_paths: &[String],
     schema_mismatch_mode: &str,
 ) -> Result<()> {
     println!(
@@ -266,15 +255,7 @@ pub fn combine(
     manifest.notices = first_manifest.notices.clone();
     manifest.license_file = first_manifest.license_file.clone();
 
-    let mut builder = BundleBuilder::new(manifest);
-
-    // Load signing key if provided
-    if let Some(key_path) = &sign_key_path {
-        println!("  Loading signing key: {key_path}");
-        let signing_key = load_signing_key(key_path)
-            .with_context(|| format!("Failed to load signing key from {key_path}"))?;
-        builder = builder.with_signing_key(signing_key);
-    }
+    let mut builder = with_signing_keys(BundleBuilder::new(manifest), sign_key_paths)?;
 
     // Track platforms already added to detect conflicts
     let mut added_platforms: HashMap<String, HashMap<String, String>> = HashMap::new();
@@ -470,7 +451,7 @@ pub fn slim(
     platforms: Option<Vec<String>>,
     variants: Vec<String>,
     exclude_docs: bool,
-    sign_key_path: Option<String>,
+    sign_key_paths: &[String],
 ) -> Result<()> {
     println!("Slimming bundle: {input_path} -> {output_path}");
 
@@ -509,15 +490,7 @@ pub fn slim(
         manifest.set_sbom(sbom.clone());
     }
 
-    let mut builder = BundleBuilder::new(manifest);
-
-    // Load signing key if provided
-    if let Some(key_path) = &sign_key_path {
-        println!("  Loading signing key: {key_path}");
-        let signing_key = load_signing_key(key_path)
-            .with_context(|| format!("Failed to load signing key from {key_path}"))?;
-        builder = builder.with_signing_key(signing_key);
-    }
+    let mut builder = with_signing_keys(BundleBuilder::new(manifest), sign_key_paths)?;
 
     // Filter and copy platforms/variants
     for (platform_str, platform_info) in &source_manifest.platforms {
@@ -733,6 +706,21 @@ pub fn list(bundle_path: &str, show_build: bool, show_variants: bool) -> Result<
         println!("\nLicense: {license_file}");
     }
 
+    // The keys are only those the bundle says it was signed with: nothing is verified here
+    println!("\nSigning keys (named in the manifest, not verified):");
+    let keys = [
+        ("Ed25519 (.minisig)", &manifest.public_key),
+        ("SLH-DSA (.minisig2)", &manifest.slh_dsa_public_key),
+    ];
+    if keys.iter().all(|(_, key)| key.is_none()) {
+        println!("  (not signed)");
+    }
+    for (algorithm, key) in keys {
+        if let Some(key) = key {
+            println!("  {algorithm}: {key}");
+        }
+    }
+
     println!("\nFiles:");
     for file in loader.list_files() {
         println!("  {file}");
@@ -930,21 +918,25 @@ fn chrono_lite_now() -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}Z")
 }
 
-/// Load a signing key from a file.
-///
-/// Takes the password to decrypt the key from `RUSTBRIDGE_SIGNING_KEY_PASSWORD`, or else prompts for it.
-fn load_signing_key(key_path: &str) -> Result<SigningKey> {
-    // Read the secret key file
-    let key_str = fs::read_to_string(key_path).context("Failed to read key file")?;
+/// A signing key file, read but not yet decrypted.
+struct KeyFile {
+    path: String,
+    secret_key: String,
+    public_key: String,
+    algorithm: &'static str,
+}
+
+/// Read a secret key file and the public key file next to it (same path, `.pub` extension).
+fn read_key_file(key_path: &str) -> Result<KeyFile> {
+    let secret_key = fs::read_to_string(key_path).context("Failed to read key file")?;
 
     // Check the format before prompting for a password
-    SecretKeyBox::from_string(&key_str).context("Invalid key file format")?;
+    SecretKeyBox::from_string(&secret_key).context("Invalid key file format")?;
 
-    // Read the public key file (same path with .pub extension)
     // Minisign .pub format is two lines:
     //   untrusted comment: minisign public key <key_id>
     //   <base64_public_key>
-    let pub_key_path = std::path::Path::new(key_path).with_extension("pub");
+    let pub_key_path = Path::new(key_path).with_extension("pub");
     let pub_key_data = fs::read_to_string(&pub_key_path)
         .with_context(|| format!("Failed to read public key file: {}", pub_key_path.display()))?;
     let public_key = pub_key_data
@@ -953,18 +945,77 @@ fn load_signing_key(key_path: &str) -> Result<SigningKey> {
         .ok_or_else(|| anyhow::anyhow!("Invalid public key file format: expected 2 lines"))?
         .trim()
         .to_string();
+    let algorithm = key_algorithm(&public_key).ok_or_else(|| {
+        anyhow::anyhow!(
+            "Unknown key algorithm in public key file: {}",
+            pub_key_path.display()
+        )
+    })?;
 
-    let password = match crate::password::from_environment() {
-        Some(password) => password,
-        None => crate::password::prompt(&format!(
-            "Enter password for signing key (or set {}): ",
-            crate::password::PASSWORD_VARIABLE
-        ))?,
-    };
+    Ok(KeyFile {
+        path: key_path.to_string(),
+        secret_key,
+        public_key,
+        algorithm,
+    })
+}
 
-    // Decrypt the key
-    SigningKey::from_minisign(&key_str, Some(password), public_key)
-        .map_err(|_| anyhow::anyhow!("Invalid password or corrupted key file"))
+/// The algorithm of a base64 minisign public key, from its first two characters.
+fn key_algorithm(public_key: &str) -> Option<&'static str> {
+    match public_key.get(..2) {
+        Some("RW") => Some("Ed25519"),
+        Some("U0") => Some("SLH-DSA"),
+        _ => None,
+    }
+}
+
+/// Load the signing keys at `key_paths`: at most one of each algorithm.
+///
+/// Every key file is read and checked before any password is asked for. Takes the
+/// password for every key from `RUSTBRIDGE_SIGNING_KEY_PASSWORD`, or else prompts for
+/// each key's.
+fn load_signing_keys(key_paths: &[String]) -> Result<Vec<SigningKey>> {
+    let mut files: Vec<KeyFile> = Vec::new();
+    for key_path in key_paths {
+        let file = read_key_file(key_path)
+            .with_context(|| format!("Failed to load signing key from {key_path}"))?;
+        if let Some(other) = files.iter().find(|other| other.algorithm == file.algorithm) {
+            anyhow::bail!(
+                "{} and {} are both {} keys. Give at most one key of each algorithm \
+                 (Ed25519 and SLH-DSA).",
+                other.path,
+                file.path,
+                file.algorithm
+            );
+        }
+        files.push(file);
+    }
+
+    files
+        .into_iter()
+        .map(|file| {
+            let password = match crate::password::from_environment() {
+                Some(password) => password,
+                None => crate::password::prompt(&format!(
+                    "Enter password for signing key {} (or set {}): ",
+                    file.path,
+                    crate::password::PASSWORD_VARIABLE
+                ))?,
+            };
+            SigningKey::from_minisign(&file.secret_key, Some(password), file.public_key)
+                .with_context(|| format!("Failed to load signing key from {}", file.path))
+        })
+        .collect()
+}
+
+/// Sign the bundle with the keys at `key_paths`, if any.
+fn with_signing_keys(mut builder: BundleBuilder, key_paths: &[String]) -> Result<BundleBuilder> {
+    for (key, path) in load_signing_keys(key_paths)?.into_iter().zip(key_paths) {
+        let algorithm = key_algorithm(key.public_key_base64()).unwrap_or("unknown");
+        println!("  Signing with {algorithm} key: {path}");
+        builder = builder.with_signing_key(key);
+    }
+    Ok(builder)
 }
 
 #[cfg(test)]
@@ -1001,7 +1052,7 @@ mod tests {
             &libs,
             Some(output.to_string_lossy().to_string()),
             &[],
-            None,
+            &[],
             None,
             None,
             None,
@@ -1046,7 +1097,7 @@ mod tests {
             &libs,
             Some(output.to_string_lossy().to_string()),
             &[],
-            None,
+            &[],
             None,
             None,
             None,
@@ -1086,7 +1137,7 @@ mod tests {
             &libs,
             Some(output.to_string_lossy().to_string()),
             &[],
-            None,
+            &[],
             None,
             None,
             None,
@@ -1132,7 +1183,7 @@ mod tests {
             &libs,
             Some(full_bundle.to_string_lossy().to_string()),
             &[],
-            None,
+            &[],
             None,
             None,
             None,
@@ -1151,7 +1202,7 @@ mod tests {
             None,
             vec!["release".to_string()],
             false,
-            None,
+            &[],
         )
         .unwrap();
 

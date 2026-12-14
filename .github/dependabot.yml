@@ -6,19 +6,17 @@ updates:
     directories: ["/", "/rustbridge-erlang/port-driver"]
     schedule:
       interval: weekly
-    # parking_lot 0.13 needs Rust 1.95, above the MSRV (1.93.1). Remove with the next MSRV raise.
-    # minisign 0.11 makes SLH-DSA (Minisign 2) the default, which the six verifiers don't accept; see docs/ROADMAP.md.
-    ignore:
-      - dependency-name: "parking_lot"
-        versions: [">= 0.13"]
-      - dependency-name: "minisign"
-        versions: [">= 0.11"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: gradle
-    directories: ["/rustbridge-java"]
+    # The CLI templates pin the versions that new projects start with. The C# template
+    # (Consumer.csproj.tmpl) is not a file Dependabot reads: update it by hand at release.
+    directories:
+      - "/rustbridge-java"
+      - "/crates/rustbridge-cli/templates/java-ffm"
+      - "/crates/rustbridge-cli/templates/kotlin"
     schedule:
       interval: weekly
     # Stay on the Jackson 3.1 LTS line (supported to Feb 2028); patches still come through.

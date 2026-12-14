@@ -36,10 +36,10 @@
 //! ```ignore
 //! use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 //!
-//! // Load only if signed with a key you trust
+//! // Load only if signed with a key you trust: SLH-DSA ("U0...") or Ed25519 ("RW...")
 //! let plugin = NativePluginLoader::load_bundle(
 //!     "my-plugin-1.0.0.rbp",
-//!     SignatureCheck::TrustedKey("RWS..."),
+//!     SignatureCheck::TrustedKey("U0..."),
 //! )?;
 //!
 //! // Load an unsigned bundle (development only)

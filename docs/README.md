@@ -8,7 +8,7 @@ This directory contains the technical documentation for rustbridge.
 |----------|-------------|
 | [GETTING_STARTED.md](./GETTING_STARTED.md) | Quick start guide for new users |
 | [INSTALL.md](./INSTALL.md) | Installation instructions |
-| [UPGRADING.md](./UPGRADING.md) | Moving from 1.x or 2.x to 3.0 |
+| [UPGRADING.md](./UPGRADING.md) | Moving from 3.0 to 3.1, and from 1.x or 2.x to 3.0 |
 | [CLI.md](./CLI.md) | CLI reference (`new`, `pack`, `promote`, `bundle`, `keygen`, `generate-header`) |
 | [creating-plugins/](./creating-plugins/README.md) | Guide to creating your first plugin |
 | [using-plugins/](./using-plugins/README.md) | Loading and using plugins from host languages |
@@ -58,7 +58,7 @@ This directory contains the technical documentation for rustbridge.
 | Kotlin | [KOTLIN.md](./using-plugins/KOTLIN.md) | Java 21+, Kotlin 2.3+ |
 | C# | [CSHARP.md](./using-plugins/CSHARP.md) | .NET 8.0+ |
 | Python | [PYTHON.md](./using-plugins/PYTHON.md) | Python 3.11+ |
-| Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.93.1+ |
+| Rust | [RUST.md](./using-plugins/RUST.md) | Rust 1.95+ |
 | Go | [GO.md](./using-plugins/GO.md) | Go 1.26+ (Tier 2) |
 | Erlang | [ERLANG.md](./using-plugins/ERLANG.md) | Erlang/OTP 27+ (Tier 2) |
 
@@ -90,7 +90,7 @@ Step-by-step tutorials for common tasks:
 
 | Component | Minimum Version |
 |-----------|----------------|
-| Rust | 1.93.1 (Edition 2024) |
+| Rust | 1.95 (Edition 2024) |
 | Java | 21+ (22+ recommended for FFM) |
 | .NET | 8.0+ |
 | Python | 3.11+ |

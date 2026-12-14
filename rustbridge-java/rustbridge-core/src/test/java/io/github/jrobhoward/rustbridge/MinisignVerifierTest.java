@@ -186,11 +186,37 @@ class MinisignVerifierTest {
     }
 
     /**
-     * The signature test cases shared by every loader.
+     * The Ed25519 signature test cases shared by every loader.
      */
     @TestFactory
     Stream<DynamicTest> verify___shared_vector___matches_expected_result() throws IOException {
-        Path path = Path.of("../../crates/rustbridge-bundle/testdata/minisign_vectors.json");
+        return sharedVectors("minisign_vectors.json");
+    }
+
+    /**
+     * The SLH-DSA signature test cases shared by every loader.
+     */
+    @TestFactory
+    Stream<DynamicTest> verify___shared_slh_dsa_vector___matches_expected_result() throws IOException {
+        return sharedVectors("minisign2_vectors.json");
+    }
+
+    @Test
+    void signatureSuffix___slh_dsa_key___is_minisig2() throws Exception {
+        MinisignVerifier verifier = new MinisignVerifier("U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj");
+
+        assertEquals(".minisig2", verifier.signatureSuffix());
+    }
+
+    @Test
+    void signatureSuffix___ed25519_key___is_minisig() throws Exception {
+        MinisignVerifier verifier = new MinisignVerifier(ORACLE_PUBLIC_KEY);
+
+        assertEquals(".minisig", verifier.signatureSuffix());
+    }
+
+    private static Stream<DynamicTest> sharedVectors(String file) throws IOException {
+        Path path = Path.of("../../crates/rustbridge-bundle/testdata").resolve(file);
         JsonNode vectors = JsonMapper.getInstance().readTree(path.toFile());
 
         return StreamSupport.stream(vectors.spliterator(), false)
