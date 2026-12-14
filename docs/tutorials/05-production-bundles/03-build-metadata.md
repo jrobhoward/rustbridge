@@ -47,7 +47,7 @@ The build information is stored in `manifest.json`:
     "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
     "host": "x86_64-unknown-linux-gnu",
-    "compiler": "rustc 1.93.1",
+    "compiler": "rustc 1.95.0",
     "rustbridge_version": "3.1.0",
     "git": {
       "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
@@ -128,7 +128,7 @@ If not in a git repository, the `git` section is omitted:
     "built_by": "local",
     "built_at": "2025-01-30T14:32:00Z",
     "host": "x86_64-unknown-linux-gnu",
-    "compiler": "rustc 1.93.1",
+    "compiler": "rustc 1.95.0",
     "rustbridge_version": "3.1.0"
   }
 }
@@ -178,7 +178,7 @@ Custom metadata appears in `build_info.custom`:
   "build_info": {
     "built_at": "2025-01-30T14:32:00Z",
     "host": "x86_64-unknown-linux-gnu",
-    "compiler": "rustc 1.93.1",
+    "compiler": "rustc 1.95.0",
     "git": {
       "commit": "a1b2c3d4...",
       "branch": "main"
@@ -203,7 +203,7 @@ Build Info:
   Built by: local
   Built at: 2025-01-30T14:32:00Z
   Host: x86_64-unknown-linux-gnu
-  Compiler: rustc 1.93.1
+  Compiler: rustc 1.95.0
   Git commit: a1b2c3d4...
   Git branch: main
   Custom metadata:
@@ -304,7 +304,7 @@ unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
   "built_by": "local",
   "built_at": "2025-01-30T14:32:00Z",
   "host": "x86_64-unknown-linux-gnu",
-  "compiler": "rustc 1.93.1",
+  "compiler": "rustc 1.95.0",
   "rustbridge_version": "3.1.0",
   "git": {
     "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
