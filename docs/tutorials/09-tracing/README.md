@@ -21,7 +21,7 @@ cd lookup-plugin
 In `Cargo.toml`, turn on the feature:
 
 ```toml
-rustbridge = { version = "3.0", features = ["probes"] }
+rustbridge = { version = "3.1", features = ["probes"] }
 ```
 
 In `src/lib.rs`, make some requests slow. Add the `if` block to the `"echo"` handler:

@@ -26,7 +26,7 @@ Add `rustbridge-consumer` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "3.0"
+rustbridge-consumer = "3.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ```

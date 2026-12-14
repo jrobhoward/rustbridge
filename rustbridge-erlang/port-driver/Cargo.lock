@@ -445,7 +445,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rustbridge-bundle"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "hex",
  "minisign-verify",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-consumer"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "libloading",
  "rustbridge-bundle",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-port-driver"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64",
  "rustbridge-consumer",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "rustbridge-transport"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rustbridge-core",
  "serde",

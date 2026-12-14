@@ -168,7 +168,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rustbridge-consumer = "3.0"
+rustbridge-consumer = "3.1"
 serde = { version = "1.0", features = ["derive"] }
 ```
 

@@ -30,9 +30,9 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.0.0")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.0.0")  // Kotlin extensions
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.1.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.1.0")  // Kotlin extensions
     implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
 
     // Optional: for coroutine support

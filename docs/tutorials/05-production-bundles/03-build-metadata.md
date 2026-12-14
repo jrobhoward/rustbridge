@@ -48,7 +48,7 @@ The build information is stored in `manifest.json`:
     "built_at": "2025-01-30T14:32:00Z",
     "host": "x86_64-unknown-linux-gnu",
     "compiler": "rustc 1.93.1",
-    "rustbridge_version": "3.0.0",
+    "rustbridge_version": "3.1.0",
     "git": {
       "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
       "branch": "main",
@@ -129,7 +129,7 @@ If not in a git repository, the `git` section is omitted:
     "built_at": "2025-01-30T14:32:00Z",
     "host": "x86_64-unknown-linux-gnu",
     "compiler": "rustc 1.93.1",
-    "rustbridge_version": "3.0.0"
+    "rustbridge_version": "3.1.0"
   }
 }
 ```
@@ -305,7 +305,7 @@ unzip -p json-plugin-0.1.0.rbp manifest.json | jq '.build_info'
   "built_at": "2025-01-30T14:32:00Z",
   "host": "x86_64-unknown-linux-gnu",
   "compiler": "rustc 1.93.1",
-  "rustbridge_version": "3.0.0",
+  "rustbridge_version": "3.1.0",
   "git": {
     "commit": "a1b2c3d4e5f6789012345678901234567890abcd",
     "branch": "main",

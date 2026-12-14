@@ -6,12 +6,12 @@ rustbridge is a monorepo with six language ecosystems. Each ecosystem is version
 
 | Ecosystem | Version | Registry | Package(s) |
 |-----------|---------|----------|------------|
-| Rust | 3.0.0 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
-| Java/Kotlin | 2.0.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
-| C# | 2.0.0 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
-| Python | 2.0.0 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
-| Erlang | 2.0.0 | not published ([why](#erlang)) | `rustbridge` |
-| Go | 0.11.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge/rustbridge-go) | `github.com/jrobhoward/rustbridge/rustbridge-go` (git-tagged) |
+| Rust | 3.1.0 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
+| Java/Kotlin | 2.1.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
+| C# | 2.1.0 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
+| Python | 2.1.0 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
+| Erlang | 2.1.0 | not published ([why](#erlang)) | `rustbridge` |
+| Go | 0.12.0 | [Go modules](https://pkg.go.dev/github.com/jrobhoward/rustbridge/rustbridge-go) | `github.com/jrobhoward/rustbridge/rustbridge-go` (git-tagged) |
 
 ## Why Independent Versioning?
 
@@ -87,7 +87,7 @@ The `rustbridge new` CLI scaffolds consumer projects with package references. Te
 
 | Template | File | Version field |
 |----------|------|---------------|
-| Rust plugin | `rust/Cargo.toml.tmpl` | `rustbridge = "3.0"` (semver-compatible range) |
+| Rust plugin | `rust/Cargo.toml.tmpl` | `rustbridge = "3.1"` (semver-compatible range) |
 | Java FFM | `java-ffm/build.gradle.kts` | `rustbridge-core:X.Y.Z`, `rustbridge-ffm:X.Y.Z` |
 | Kotlin | `kotlin/build.gradle.kts` | `rustbridge-core:X.Y.Z`, `rustbridge-ffm:X.Y.Z`, `rustbridge-kotlin:X.Y.Z` |
 | C# | `csharp/Consumer.csproj.tmpl` | `RustBridge.Core` Version, `RustBridge.Native` Version |

@@ -10,6 +10,20 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## TBD — Rust 3.1.0
+
+**Published:** Rust crates 3.1.0 (crates.io), rustbridge-cli 3.1.0, Java/Kotlin 2.1.0 (Maven Central),
+C# 2.1.0 (NuGet), Python 2.1.0 (PyPI), Go rustbridge-go/v0.12.0. Erlang 2.1.0 (not published)
+
+A minor release in every ecosystem: nothing that compiled or loaded with 3.0 needs to change.
+In short:
+
+- **Post-quantum signatures.** Bundles can be signed with SLH-DSA-SHA2-128s (minisign 2), with Ed25519 as before, or with both. Every loader verifies both kinds, and the trusted key's algorithm chooses which signatures it checks. `rustbridge keygen` makes SLH-DSA keys by default; loaders before 3.1 verify only Ed25519, so sign with both keys while your users upgrade
+- **`cargo install rustbridge-cli` works again**, with Cargo versions that picked a `minisign` patch release that broke the 3.0.0 build
+- **Rust 1.95** is the minimum supported version, up from 1.93.1
+
+See [docs/UPGRADING.md](./docs/UPGRADING.md#from-30-to-31).
+
 ### Added
 - **Rust**: Bundles can be signed with SLH-DSA (post-quantum, minisign 2), alone or with Ed25519; see [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md#code-signing-optional). The loader verifies `.minisig2` files: `SignatureCheck::TrustedKey` with an SLH-DSA key (`U0...`) checks the SLH-DSA signatures and an Ed25519 key (`RW...`) the Ed25519 ones, and `SignatureCheck::EmbeddedKeyIntegrityOnly` checks every algorithm the manifest has a key for. New optional manifest field `slh_dsa_public_key` (`Manifest::slh_dsa_public_key`)
 - **Rust**: `SigningKey::from_minisign` accepts SLH-DSA keys, and `BundleBuilder::with_signing_key` keeps one key per algorithm: call it with an Ed25519 key and an SLH-DSA key to sign with both. A second key of the same algorithm replaces the first, as before
@@ -31,6 +45,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ### Fixed
 - **Rust**: `cargo install rustbridge-cli` 3.0.0 fails to build with Cargo versions that do not use the lock file shipped in the crate (for example Rust 1.93.1): they pick `minisign` 0.10.1, a patch release that changed how keys are generated. 3.1.0 builds with the new API. With 3.0.0, `cargo install rustbridge-cli --locked` works
+- **Docs**: [BUNDLE_FORMAT.md](./docs/BUNDLE_FORMAT.md) showed a `rustbridge bundle info` command and a `--json` option, which do not exist. The examples use `bundle list`
 
 ## 2026-12-11 — Rust 3.0.0
 
