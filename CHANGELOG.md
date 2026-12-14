@@ -10,6 +10,11 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Changed
+- **Rust**: `rustbridge new` generates Rust projects with `edition = "2024"`, matching the edition rustbridge itself uses
+- **Rust**: The C# consumer from `rustbridge new --csharp` uses `JsonNamingPolicy.SnakeCaseLower`, which matches the snake_case field names of Rust structs; it used camelCase, which only works for one-word fields
+- **Rust**: `rustbridge new --python` prints how to create a virtual environment, and that Python 3.11 or later is needed
+
 ## 2026-12-13 — Rust 3.1.0
 
 **Published:** Rust crates 3.1.0 (crates.io), rustbridge-cli 3.1.0, Java/Kotlin 2.1.0 (Maven Central),

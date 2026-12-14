@@ -425,9 +425,11 @@ fn print_consumer_instructions(ctx: &TemplateContext, options: &NewOptions) {
     }
 
     if options.python {
-        println!("\nPython consumer:");
+        println!("\nPython consumer (requires Python 3.11+):");
         println!("  cd consumers/python");
         println!("  cp ../../target/bundle/{} .", ctx.bundle_path);
+        println!("  python3 -m venv .venv");
+        println!("  source .venv/bin/activate   # Windows: .venv\\Scripts\\activate");
         println!("  pip install -r requirements.txt");
         println!("  python main.py");
     }

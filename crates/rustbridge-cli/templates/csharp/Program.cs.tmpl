@@ -2,10 +2,11 @@ using System.Text.Json;
 using RustBridge;
 using RustBridge.Native;
 
-// Use camelCase to match Rust's serde conventions
+// serde uses a Rust struct's field names as written, which are snake_case.
+// SnakeCaseLower turns a C# property such as DurationMs into duration_ms to match.
 var jsonOptions = new JsonSerializerOptions
 {
-    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
 };
 
 // Update this path to your .rbp bundle file
