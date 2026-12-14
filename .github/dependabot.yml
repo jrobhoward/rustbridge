@@ -11,7 +11,12 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: gradle
-    directories: ["/rustbridge-java"]
+    # The CLI templates pin the versions that new projects start with. The C# template
+    # (Consumer.csproj.tmpl) is not a file Dependabot reads: update it by hand at release.
+    directories:
+      - "/rustbridge-java"
+      - "/crates/rustbridge-cli/templates/java-ffm"
+      - "/crates/rustbridge-cli/templates/kotlin"
     schedule:
       interval: weekly
     # Stay on the Jackson 3.1 LTS line (supported to Feb 2028); patches still come through.

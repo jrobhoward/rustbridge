@@ -173,7 +173,7 @@ impl NativePluginLoader {
     /// ```ignore
     /// let plugin = NativePluginLoader::load_bundle(
     ///     "my-plugin-1.0.0.rbp",
-    ///     SignatureCheck::TrustedKey("RWS..."),
+    ///     SignatureCheck::TrustedKey("U0..."),
     /// )?;
     /// ```
     pub fn load_bundle<P: AsRef<Path>>(
@@ -199,7 +199,7 @@ impl NativePluginLoader {
     ///     "my-plugin-1.0.0.rbp",
     ///     &PluginConfig::default(),
     ///     None,
-    ///     SignatureCheck::TrustedKey("RWS..."),
+    ///     SignatureCheck::TrustedKey("U0..."),
     /// )?;
     /// ```
     pub fn load_bundle_with_config<P: AsRef<Path>>(
@@ -232,7 +232,7 @@ impl NativePluginLoader {
     ///     "debug",
     ///     &PluginConfig::default(),
     ///     None,
-    ///     SignatureCheck::TrustedKey("RWS..."),
+    ///     SignatureCheck::TrustedKey("U0..."),
     /// )?;
     /// ```
     pub fn load_bundle_variant_with_config<P: AsRef<Path>>(

@@ -25,10 +25,11 @@ Example:
 
     response = plugin.call_raw(1, MyRequest(...), MyResponse)
 
-    # Bundle loading (with signature verification)
+    # Bundle loading (with signature verification). The key is the publisher's:
+    # SLH-DSA ("U0...") or Ed25519 ("RW...")
     from rustbridge import BundleLoader
 
-    loader = BundleLoader(trusted_public_key="RWS...")
+    loader = BundleLoader(trusted_public_key="U0...")
     with loader.load("my-plugin-1.0.0.rbp") as plugin:
         response = plugin.call("echo", '{"message": "hello"}')
 """
