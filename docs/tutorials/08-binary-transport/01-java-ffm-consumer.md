@@ -8,7 +8,7 @@ Complete the [project setup](./README.md#project-setup) from the chapter introdu
 
 1. Scaffold the project with `rustbridge new thumbnail-plugin --all`
 2. Replace `src/lib.rs` with the thumbnail plugin implementation
-3. Add the `image` dependency to `Cargo.toml`
+3. Replace `Cargo.toml` to add the `image` dependency
 4. Build the plugin and create the bundle
 5. Copy the bundle to `consumers/java-ffm/`
 6. Copy a test image to `consumers/java-ffm/`

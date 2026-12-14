@@ -59,8 +59,7 @@ Your workspace will contain the tutorial projects:
 $RUSTBRIDGE_WORKSPACE/
 ├── regex-plugin/            # Chapter 1: Your regex plugin
 ├── regex-kotlin-app/        # Chapter 2: Kotlin consumer project
-├── json-plugin/             # Chapter 3: Your JSON plugin
-├── json-java-app/           # Chapter 4: Java consumer project
+├── json-plugin/             # Chapter 3: Your JSON plugin (Chapter 4 uses its Java consumer)
 └── ...                      # Other tutorial projects
 ```
 
