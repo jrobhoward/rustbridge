@@ -41,7 +41,7 @@ Length: 18
 
 ## Understanding the Generated Code
 
-Look at `main.py`:
+Look at `main.py`, shown here without its shebang line, docstring and comments:
 
 ```python
 import json

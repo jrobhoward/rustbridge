@@ -31,10 +31,12 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 ## Testing
 
 - **Move the C# tests to xunit v3.** xunit v2 is a legacy version. This does not affect users.
-- **Follow the tutorials on Windows and macOS.** The review after 3.1 followed them on x86-64 Linux, and checked [Chapter 6](./tutorials/06-cross-compilation/03-cross-compilation.md) and [Chapter 9](./tutorials/09-tracing/README.md) on an ARM64 Raspberry Pi. The Windows (PowerShell) and macOS steps have not been tried.
+- **Follow the tutorials on Windows, and the rest of them on macOS.** The review after 3.1 followed them on x86-64 Linux, and checked [Chapter 6](./tutorials/06-cross-compilation/03-cross-compilation.md) and [Chapter 9](./tutorials/09-tracing/README.md) on an ARM64 Raspberry Pi. On an Apple Silicon Mac, Getting Started and Chapters 1 to 9 work with the published packages, except two steps that were not run: tracing with `sudo dtrace` in Chapter 9, and running the `darwin-x86_64` library built in Chapter 6. The Windows (PowerShell) steps have not been tried.
 - **Check the package versions in the tutorials automatically.** Dependabot updates the CLI templates, but not the versions written in the tutorials, such as `jackson-module-kotlin` in the Kotlin chapter or `json-schema-validator` in the production bundles chapter. A script could list them and compare each with the latest release.
 
 ## Packages
+
+- **Say "unknown message type" once for an unknown binary message ID (Rust host).** The plugin answers an unknown binary message ID with error code 6 and the message `Unknown message ID: 999`. `rustbridge-consumer` turns code 6 into `PluginError::UnknownMessageType`, whose message adds `unknown message type:` in front, so users see `unknown message type: Unknown message ID: 999`. [Binary Transport](./tutorials/08-binary-transport/05-rust-consumer.md) shows this output. It has been the same since 3.0. Changing either text changes what hosts print, so check the other hosts' messages for code 6 at the same time.
 
 - **Publish the Erlang package to Hex.** See [Versioning](./VERSIONING.md#erlang) for what it needs.
 - **Make the Erlang port driver handle calls at the same time, and stop cleanly.** The driver handles one request at a time, so one slow call holds up the rest and `max_concurrent_ops` is never reached. Stopping a plugin does not wait for the driver to exit, anything a plugin prints to standard output breaks the message framing, and a driver that dies is not always reported as `port_crashed`.

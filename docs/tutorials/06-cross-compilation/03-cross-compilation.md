@@ -15,6 +15,12 @@ Build a single `.rbp` bundle and Java JAR that work on:
 This tutorial assumes you're on **Ubuntu 24.04 x86_64**. The concepts apply to other distributions with minor
 adjustments.
 
+> **macOS and Windows**: The `aarch64-linux-gnu-gcc` cross-linker in Steps 2 and 3 comes from Ubuntu's packages, so
+> on macOS those steps fail with ``linker `aarch64-linux-gnu-gcc` not found``. Build the Linux libraries with
+> [`cross`](#alternative-using-cross) instead, which needs Docker or Podman, or on a Linux machine or CI runner. On a
+> Mac, you can follow Steps 4 to 6 with a bundle of both macOS architectures instead, as in
+> [Native Toolchains](./02-native-toolchains.md#both-macos-architectures-from-one-mac-optional).
+
 You should have completed the json-plugin from earlier tutorials:
 
 ```

@@ -29,7 +29,7 @@ Length: 14
 
 ## Understanding the Generated Code
 
-Look at `Program.cs`:
+Look at `Program.cs`, shown here without its comments:
 
 ```csharp
 using System.Text.Json;
