@@ -413,7 +413,7 @@ foreach (OutputFormat format in Enum.GetValues<OutputFormat>())
     var quality = format == OutputFormat.Png ? 0u : 80u;
     var (response, elapsed) = ThumbnailHelpers.CreateThumbnailTimed(
         plugin, imageData, 150, 150, format, quality);
-    Console.WriteLine($"  {format}: {response.ThumbnailData.Length} bytes in {elapsed.TotalMilliseconds:F0} ms");
+    Console.WriteLine($"  {format} -> {response.Format}: {response.ThumbnailData.Length} bytes in {elapsed.TotalMilliseconds:F0} ms");
 }
 
 // Demo 7: Async processing
@@ -443,25 +443,11 @@ return 0;
 
 ## Update the Project File
 
-Update the `.csproj` file to enable unsafe code:
+The code above uses `unsafe` blocks, which C# refuses to compile by default. In the `.csproj` file, add this line
+inside the `<PropertyGroup>`, and leave the rest of the file as it is:
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
-
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="RustBridge.Core" Version="2.1.0" />
-    <PackageReference Include="RustBridge.Native" Version="2.1.0" />
-  </ItemGroup>
-
-</Project>
 ```
 
 ## Run the Demo
@@ -470,7 +456,7 @@ Update the `.csproj` file to enable unsafe code:
 dotnet run
 ```
 
-Expected output:
+Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```
 === Binary Transport Demo (C#) ===
@@ -504,9 +490,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  Jpeg: 4123 bytes in 8 ms
-  Png: 12456 bytes in 15 ms
-  WebP: 4123 bytes in 8 ms
+  Jpeg -> Jpeg: 4123 bytes in 8 ms
+  Png -> Png: 12456 bytes in 15 ms
+  WebP -> Jpeg: 4123 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
   50x38: 9 ms

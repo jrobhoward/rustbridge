@@ -381,8 +381,8 @@ public class Main {
                 System.out.println("  Saved: thumbnail-200xN.png");
             }
 
-            // Demo 3: Performance comparison
-            System.out.println("\nDemo 3: Performance comparison (10 iterations)");
+            // Demo 3: Timing
+            System.out.println("\nDemo 3: Timing (10 iterations)");
             int iterations = 10;
 
             try (Arena arena = Arena.ofConfined()) {
@@ -430,7 +430,7 @@ public class Main {
 
 ## Check build.gradle.kts
 
-The generated `build.gradle.kts` already enables FFM, so you don't need to change it:
+The generated `build.gradle.kts` already enables FFM, so you don't need to change it. These are the parts that do it:
 
 ```kotlin
 java {
@@ -444,6 +444,12 @@ java {
 // Java 22+ has FFM as a stable feature and doesn't need this flag
 val needsPreview = provider {
     java.toolchain.languageVersion.get().asInt() == 21
+}
+
+tasks.withType<JavaCompile> {
+    if (needsPreview.get()) {
+        options.compilerArgs.add("--enable-preview")
+    }
 }
 
 tasks.withType<JavaExec> {
@@ -463,7 +469,7 @@ tasks.withType<JavaExec> {
 ./gradlew run
 ```
 
-Expected output:
+Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```
 === Binary Transport Demo (Java FFM) ===
@@ -480,7 +486,7 @@ Demo 2: Create PNG thumbnail (200x0 = proportional height)
   Processing time: 15.67 ms
   Saved: thumbnail-200xN.png
 
-Demo 3: Performance comparison (10 iterations)
+Demo 3: Timing (10 iterations)
   Average time per thumbnail: 8.45 ms
   Throughput: 118.3 thumbnails/sec
 
@@ -548,7 +554,8 @@ byte version = response.get(ValueLayout.JAVA_BYTE, RESP_VERSION_OFFSET);
 
 ## Error Handling
 
-Handle common errors:
+Handle common errors. `PluginException` is in `io.github.jrobhoward.rustbridge`, so add
+`import io.github.jrobhoward.rustbridge.PluginException;` to `Main.java`:
 
 ```java
 try {

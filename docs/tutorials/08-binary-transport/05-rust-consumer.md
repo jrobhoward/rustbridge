@@ -25,15 +25,9 @@ cd thumbnail-rust-consumer
 
 ## Add Dependencies
 
-Update `Cargo.toml`:
+In `Cargo.toml`, add this line under the `[dependencies]` line that `cargo new` wrote:
 
 ```toml
-[package]
-name = "thumbnail-consumer"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
 rustbridge-consumer = "3.1"
 ```
 
@@ -276,8 +270,8 @@ fn main() -> ConsumerResult<()> {
         println!("  Saved: thumbnail-200xN.png");
     }
 
-    // Demo 3: Performance comparison
-    println!("\nDemo 3: Performance comparison (10 iterations)");
+    // Demo 3: Timing
+    println!("\nDemo 3: Timing (10 iterations)");
     {
         let iterations = 10;
         let request = create_request(100, 100, FORMAT_JPEG, 80, &image_data);
@@ -330,7 +324,7 @@ cd $RUSTBRIDGE_WORKSPACE/thumbnail-rust-consumer
 cargo run --release
 ```
 
-Expected output:
+Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```
 === Binary Transport Demo (Rust) ===
@@ -347,7 +341,7 @@ Demo 2: Create PNG thumbnail (200x0 = proportional height)
   Processing time: 15.67ms
   Saved: thumbnail-200xN.png
 
-Demo 3: Performance comparison (10 iterations)
+Demo 3: Timing (10 iterations)
   Average time per thumbnail: 8.45 ms
   Throughput: 118.3 thumbnails/sec
 
@@ -385,7 +379,8 @@ struct ThumbnailRequestHeader {
 Key points:
 - `#[repr(C)]` ensures C-compatible layout
 - `_reserved` provides alignment padding
-- `transmute` for zero-copy serialization (careful with endianness!)
+- `transmute` turns the header into bytes in the machine's byte order. The plugin runs in the same process, so it
+  reads them in the same order
 
 ### Header Parsing
 
@@ -405,7 +400,8 @@ A byte slice is not necessarily aligned for the struct, so casting its pointer t
 
 ### Memory Ownership
 
-The binary transport follows "Rust allocates, Rust frees":
+The binary transport follows rustbridge's usual rule, "Rust allocates, host frees". Here the host is your Rust
+program, and `call_raw` does the freeing:
 
 ```rust
 // plugin.call_raw returns owned Vec<u8>
@@ -462,7 +458,7 @@ let log_callback: LogCallbackFn = Arc::new(|level, target, message| {
 let config = PluginConfig::default().with_log_level(LogLevel::Debug);
 
 let plugin = NativePluginLoader::load_bundle_with_config(
-    "thumbnail-plugin-0.1.0.rbp",
+    "../thumbnail-plugin/target/bundle/thumbnail-plugin-0.1.0.rbp",
     &config,
     Some(log_callback),
     SignatureCheck::Skip,
@@ -495,8 +491,7 @@ Key takeaways:
 
 1. **JSON transport** is flexible and works for most use cases
 2. **Binary transport** provides 7x faster latency and ~25% smaller payloads for binary data
-3. **Backpressure queues** control memory and throttle producers
-4. **Rust consumers** can dynamically load plugins just like other language consumers
+3. **Rust consumers** can dynamically load plugins just like other language consumers
 
 For more information, see:
 - [docs/TRANSPORT.md](../../TRANSPORT.md) - Transport layer details

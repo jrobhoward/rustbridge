@@ -5,9 +5,9 @@ In this chapter, you'll build an image thumbnail generator plugin that uses bina
 ## What You'll Build
 
 ```
-+-----------------------------------------------------------------------------+
-|                       Binary Transport Architecture                          |
-+-----------------------------------------------------------------------------+
++------------------------------------------------------------------------------+
+|                        Binary Transport Architecture                         |
++------------------------------------------------------------------------------+
 |                                                                              |
 |  Host Application                                                            |
 |  ----------------                                                            |
@@ -17,11 +17,11 @@ In this chapter, you'll build an image thumbnail generator plugin that uses bina
 |  | PNG/JPEG               |  -->  | + Raw Image Bytes (10 KB)         |      |
 |  +------------------------+       +-----------------------------------+      |
 |                                              |                               |
-|                                              | plugin.call_raw(100, data)   |
+|                                              | plugin.call_raw(100, data)    |
 |                                              v                               |
-|  +-----------------------------------------------------------------------------+
-|  |                           FFI Boundary                                      |
-|  +-----------------------------------------------------------------------------+
+|  +------------------------------------------------------------------------+  |
+|  |                              FFI Boundary                              |  |
+|  +------------------------------------------------------------------------+  |
 |                                              |                               |
 |                                              v                               |
 |  Rust Plugin                                                                 |
@@ -34,7 +34,7 @@ In this chapter, you'll build an image thumbnail generator plugin that uses bina
 |  | Encode to output format           |       +---------------------------+   |
 |  +-----------------------------------+                                       |
 |                                                                              |
-+-----------------------------------------------------------------------------+
++------------------------------------------------------------------------------+
 ```
 
 ## Why Binary Transport?
@@ -88,6 +88,19 @@ When NOT to use binary transport:
 - Debugging readability matters
 - Small payloads where JSON overhead is negligible
 - Cross-language compatibility is the priority
+
+## Prerequisites
+
+Before starting this chapter:
+
+- **Completed the [Getting Started Guide](../../GETTING_STARTED.md)** (understanding plugin structure and message types)
+- **Read [TRANSPORT.md](../../TRANSPORT.md)** (binary transport concepts)
+- **Language-specific setup**:
+  - Java FFM: JDK 21+ (22+ recommended)
+  - Kotlin: JDK 21+ (22+ recommended)
+  - C#: .NET 10 SDK
+  - Python: Python 3.11+
+  - Rust: Rust 1.95+
 
 ## Project Setup
 
@@ -227,7 +240,7 @@ Replace `src/lib.rs` with the thumbnail plugin:
 //! thumbnail-plugin - Image thumbnail generator using binary transport
 
 use rustbridge::prelude::*;
-use rustbridge::{serde_json, tracing, PluginHandle, register_binary_handler};
+use rustbridge::{PluginHandle, register_binary_handler, serde_json, tracing};
 use std::io::Cursor;
 
 // ============================================================================
@@ -303,7 +316,7 @@ pub struct ThumbnailPlugin;
 
 impl ThumbnailPlugin {
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
     fn handle_echo(&self, req: EchoRequest) -> PluginResult<EchoResponse> {
@@ -369,7 +382,8 @@ fn handle_thumbnail_create(_handle: &PluginHandle, request: &[u8]) -> PluginResu
 
     // Parse header (safe: validated size, repr(C) struct). The bytes are not
     // necessarily aligned for the struct, so copy it out instead of casting.
-    let header = unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<ThumbnailRequestHeader>()) };
+    let header =
+        unsafe { std::ptr::read_unaligned(request.as_ptr().cast::<ThumbnailRequestHeader>()) };
 
     // Validate version
     if header.version != ThumbnailRequestHeader::VERSION {
@@ -504,7 +518,7 @@ The plugin builds the `image` crate without WebP support, so it answers a WebP r
 
 ## Add Dependencies
 
-Update `Cargo.toml` to add the `image` crate:
+Replace `Cargo.toml` with this. It adds the `image` crate, the C header generation used below, and a release profile:
 
 ```toml
 [package]
@@ -597,18 +611,6 @@ Python using ctypes for struct definitions and binary data handling.
 
 Rust using `rustbridge-consumer` for loading plugins from Rust applications.
 
-## Prerequisites
-
-Before starting this chapter:
-
-- **Completed the [Getting Started Guide](../../GETTING_STARTED.md)** (understanding plugin structure and message types)
-- **Read docs/TRANSPORT.md** (binary transport concepts)
-- **Language-specific setup**:
-  - Java FFM: JDK 21+ (22+ recommended)
-  - Kotlin: JDK 21+ (22+ recommended)
-  - C#: .NET 10 SDK
-  - Python: Python 3.11+
-
 ## Key Concepts
 
 ### Header + Payload Pattern
@@ -657,7 +659,7 @@ By completing this chapter, you'll understand:
 - Header + payload pattern for variable data
 - Binary buffer handling in each language
 - Memory ownership across the FFI boundary
-- Performance comparison between transports
+- Why binary transport is faster than JSON
 
 ## Next Steps
 

@@ -28,11 +28,9 @@ such as `python3.13 -m venv .venv` from Homebrew.
 
 ## Verify the Generated Consumer
 
-Copy the bundle and verify it works:
+You copied the bundle and the test image here in the chapter introduction. Check that the generated consumer works:
 
 ```bash
-cp ../../target/bundle/thumbnail-plugin-0.1.0.rbp .
-cp ../../consumers/test-image.jpg .
 python main.py
 ```
 
@@ -514,7 +512,7 @@ def main() -> None:
             thumb, elapsed = create_thumbnail_timed(
                 plugin, image_data, 150, 150, fmt, quality
             )
-            print(f"  {fmt.name}: {len(thumb.thumbnail_data)} bytes in {elapsed * 1000:.0f} ms")
+            print(f"  {fmt.name} -> {thumb.format.name}: {len(thumb.thumbnail_data)} bytes in {elapsed * 1000:.0f} ms")
 
         # Demo 7: Parallel processing with ThreadPoolExecutor
         print("\nDemo 7: Parallel thumbnail generation")
@@ -556,7 +554,7 @@ if __name__ == "__main__":
 python main.py
 ```
 
-Expected output:
+Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```
 === Binary Transport Demo (Python) ===
@@ -590,9 +588,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  JPEG: 4123 bytes in 8 ms
-  PNG: 12456 bytes in 15 ms
-  WEBP: 4123 bytes in 8 ms
+  JPEG -> JPEG: 4123 bytes in 8 ms
+  PNG -> PNG: 12456 bytes in 15 ms
+  WEBP -> JPEG: 4123 bytes in 8 ms
 
 Demo 7: Parallel thumbnail generation
   50x38: 9 ms

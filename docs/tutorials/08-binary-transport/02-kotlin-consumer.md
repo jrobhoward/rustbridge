@@ -427,7 +427,7 @@ fun main(args: Array<String>) {
             val (thumb, time) = ffmPlugin.createThumbnailTimed(
                 imageData, 150, 150, format, quality
             )
-            println("  ${format.name}: ${thumb.thumbnailData.size} bytes in ${time.inWholeMilliseconds} ms")
+            println("  ${format.name} -> ${thumb.format.name}: ${thumb.thumbnailData.size} bytes in ${time.inWholeMilliseconds} ms")
         }
     }
 
@@ -438,7 +438,7 @@ fun main(args: Array<String>) {
 
 ## Check build.gradle.kts
 
-The generated `build.gradle.kts` already enables FFM, so you don't need to change it:
+The generated `build.gradle.kts` already enables FFM, so you don't need to change it. These are the parts that do it:
 
 ```kotlin
 kotlin {
@@ -450,6 +450,12 @@ kotlin {
 // Java 22+ has FFM as a stable feature and doesn't need this flag
 val needsPreview = provider {
     java.toolchain.languageVersion.get().asInt() == 21
+}
+
+tasks.withType<org.gradle.api.tasks.compile.JavaCompile> {
+    if (needsPreview.get()) {
+        options.compilerArgs.add("--enable-preview")
+    }
 }
 
 tasks.withType<JavaExec> {
@@ -469,7 +475,7 @@ tasks.withType<JavaExec> {
 ./gradlew run
 ```
 
-Expected output:
+Expected output (your byte counts and times will differ: they depend on your image and machine):
 
 ```
 === Binary Transport Demo (Kotlin) ===
@@ -503,9 +509,9 @@ Demo 5: Performance benchmark (20 iterations)
   Throughput: 119.0 thumbnails/sec
 
 Demo 6: Format comparison (150x150)
-  JPEG: 4123 bytes in 8 ms
-  PNG: 12456 bytes in 15 ms
-  WEBP: 4123 bytes in 8 ms
+  JPEG -> JPEG: 4123 bytes in 8 ms
+  PNG -> PNG: 12456 bytes in 15 ms
+  WEBP -> JPEG: 4123 bytes in 8 ms
 
 === Demo Complete ===
 ```
@@ -564,6 +570,9 @@ Kotlin data classes provide:
 - Automatic `equals()`, `hashCode()`, `toString()`
 - Destructuring support
 - Copy with modifications
+
+A generated `equals()` compares a `ByteArray` property by reference, not by contents, so `ThumbnailResponse` overrides
+`equals()` and `hashCode()` to use `contentEquals()` and `contentHashCode()` (shown in full earlier, left out here):
 
 ```kotlin
 data class ThumbnailResponse(
