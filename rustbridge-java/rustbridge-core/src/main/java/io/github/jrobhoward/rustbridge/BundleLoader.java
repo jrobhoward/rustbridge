@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
@@ -30,7 +31,7 @@ import java.util.zip.ZipFile;
  * // Load with signature verification
  * BundleLoader loader = BundleLoader.builder()
  *     .bundlePath("my-plugin-1.0.0.rbp")
- *     .trustedPublicKey("RWS...")
+ *     .trustedPublicKey("U0...") // or an Ed25519 key, "RW..."
  *     .build();
  *
  * Path libPath = loader.extractLibrary();
@@ -428,51 +429,84 @@ public class BundleLoader implements AutoCloseable {
     }
 
     /**
-     * Get the public key that signatures must match.
+     * Get the verifiers that signatures must pass: the trusted key's, or with
+     * {@code embeddedKeyIntegrityOnly} one for each key in the manifest.
+     *
+     * <p>A key's algorithm chooses the signature files checked: {@code .minisig} for an Ed25519
+     * key, {@code .minisig2} for an SLH-DSA key. Signatures of other algorithms are ignored.
      */
-    private String verificationKey() throws IOException {
-        if (trustedPublicKey != null) {
-            return trustedPublicKey;
+    private List<MinisignVerifier> verifiers() throws IOException {
+        try {
+            if (trustedPublicKey != null) {
+                return List.of(new MinisignVerifier(trustedPublicKey));
+            }
+            if (!embeddedKeyIntegrityOnly) {
+                throw new IOException(
+                        "No trusted public key to verify the bundle's signatures with. Set one with " +
+                                "trustedPublicKey(), or turn verification off with verifySignatures(false)."
+                );
+            }
+            List<MinisignVerifier> verifiers = new ArrayList<>();
+            if (manifest.publicKey != null) {
+                verifiers.add(embeddedVerifier(manifest.publicKey, "public_key", ".minisig"));
+            }
+            if (manifest.slhDsaPublicKey != null) {
+                verifiers.add(embeddedVerifier(manifest.slhDsaPublicKey, "slh_dsa_public_key", ".minisig2"));
+            }
+            if (verifiers.isEmpty()) {
+                throw new IOException("The bundle does not contain a public key");
+            }
+            return verifiers;
+        } catch (InvalidKeyException e) {
+            throw new IOException("Invalid public key", e);
         }
-        if (!embeddedKeyIntegrityOnly) {
+    }
+
+    /**
+     * A verifier for a key from the manifest, which must be of the algorithm its field is for.
+     */
+    private static MinisignVerifier embeddedVerifier(String key, String field, String suffix)
+            throws InvalidKeyException {
+        MinisignVerifier verifier = new MinisignVerifier(key);
+        if (!verifier.signatureSuffix().equals(suffix)) {
+            throw new InvalidKeyException("The manifest's " + field + " is a key of the wrong algorithm");
+        }
+        return verifier;
+    }
+
+    /**
+     * Read the signature of {@code path} that {@code verifier} checks.
+     */
+    private String readSignature(String path, MinisignVerifier verifier) throws IOException {
+        String sigPath = path + verifier.signatureSuffix();
+        ZipEntry sigEntry = zipFile.getEntry(sigPath);
+        if (sigEntry == null) {
             throw new IOException(
-                    "No trusted public key to verify the bundle's signatures with. Set one with " +
-                            "trustedPublicKey(), or turn verification off with verifySignatures(false)."
+                    "Signature verification enabled but " + sigPath + " not found in bundle"
             );
         }
-        if (manifest.publicKey == null) {
-            throw new IOException("The bundle does not contain a public key");
-        }
-        return manifest.publicKey;
+        return new String(readZipEntry(sigEntry), StandardCharsets.UTF_8);
     }
 
     /**
      * Verify the manifest signature.
      */
     private void verifyManifestSignature() throws IOException {
-        String publicKey = verificationKey();
+        List<MinisignVerifier> verifiers = verifiers();
 
         // Read manifest data
         ZipEntry manifestEntry = zipFile.getEntry("manifest.json");
         byte[] manifestData = readZipEntry(manifestEntry);
 
-        // Read signature
-        ZipEntry sigEntry = zipFile.getEntry("manifest.json.minisig");
-        if (sigEntry == null) {
-            throw new IOException(
-                    "Signature verification enabled but manifest.json.minisig not found in bundle"
-            );
-        }
-        String signature = new String(readZipEntry(sigEntry));
-
-        // Verify
-        try {
-            MinisignVerifier verifier = new MinisignVerifier(publicKey);
-            if (!verifier.verify(manifestData, signature)) {
-                throw new IOException("Manifest signature verification failed");
+        for (MinisignVerifier verifier : verifiers) {
+            String signature = readSignature("manifest.json", verifier);
+            try {
+                if (!verifier.verify(manifestData, signature)) {
+                    throw new IOException("Manifest signature verification failed");
+                }
+            } catch (SignatureException e) {
+                throw new IOException("Manifest signature verification failed", e);
             }
-        } catch (InvalidKeyException | SignatureException e) {
-            throw new IOException("Manifest signature verification failed", e);
         }
     }
 
@@ -481,26 +515,11 @@ public class BundleLoader implements AutoCloseable {
      */
     private void verifyLibrarySignature(String libraryPath, byte[] libraryData)
             throws IOException, SignatureException {
-        String publicKey = verificationKey();
-
-        // Read signature
-        String sigPath = libraryPath + ".minisig";
-        ZipEntry sigEntry = zipFile.getEntry(sigPath);
-        if (sigEntry == null) {
-            throw new IOException(
-                    "Signature verification enabled but " + sigPath + " not found in bundle"
-            );
-        }
-        String signature = new String(readZipEntry(sigEntry));
-
-        // Verify
-        try {
-            MinisignVerifier verifier = new MinisignVerifier(publicKey);
+        for (MinisignVerifier verifier : verifiers()) {
+            String signature = readSignature(libraryPath, verifier);
             if (!verifier.verify(libraryData, signature)) {
                 throw new SignatureException("Library signature verification failed: " + libraryPath);
             }
-        } catch (InvalidKeyException e) {
-            throw new SignatureException("Library signature verification failed", e);
         }
     }
 
@@ -613,7 +632,11 @@ public class BundleLoader implements AutoCloseable {
          * <p>Required unless signature verification is turned off. Get the key from the
          * plugin's author, not from the bundle.
          *
-         * @param publicKey minisign public key in base64 format (e.g., "RWS...")
+         * <p>An Ed25519 key ({@code RW...}) checks the bundle's Ed25519 signatures and an
+         * SLH-DSA key ({@code U0...}) its SLH-DSA signatures; signatures of the other algorithm
+         * are ignored.
+         *
+         * @param publicKey minisign public key in base64 format (e.g., "RW..." or "U0...")
          */
         public @NotNull Builder trustedPublicKey(@Nullable String publicKey) {
             this.trustedPublicKey = publicKey;
@@ -621,7 +644,8 @@ public class BundleLoader implements AutoCloseable {
         }
 
         /**
-         * Without a trusted public key, verify signatures against the key inside the bundle.
+         * Without a trusted public key, verify signatures against the keys inside the bundle:
+         * those of every algorithm the manifest has a key for.
          *
          * <p><strong>WARNING:</strong> This detects corruption, but not tampering: anyone can
          * change a bundle and sign it again with their own key.
@@ -658,7 +682,10 @@ public class BundleLoader implements AutoCloseable {
         public Map<String, PlatformInfo> platforms;
 
         @JsonProperty("public_key")
-        public String publicKey; // Minisign public key (base64)
+        public String publicKey; // Ed25519 minisign public key (base64, "RW..."), for .minisig files
+
+        @JsonProperty("slh_dsa_public_key")
+        public String slhDsaPublicKey; // SLH-DSA minisign public key (base64, "U0..."), for .minisig2 files
 
         public Map<String, SchemaInfo> schemas; // Schema files in the bundle
 
