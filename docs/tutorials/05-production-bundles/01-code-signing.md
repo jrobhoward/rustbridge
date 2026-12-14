@@ -10,7 +10,16 @@ Code signing provides:
 - **Integrity**: Detect tampering or corruption
 - **Non-repudiation**: Prove who built the bundle
 
-rustbridge uses [minisign](https://jedisct1.github.io/minisign/), a simple and secure signature scheme.
+rustbridge uses [minisign](https://jedisct1.github.io/minisign/), a simple and secure signature scheme, with one of two
+algorithms:
+
+| Algorithm | Public key starts with | Signature files | Loaders that verify it |
+|-----------|------------------------|-----------------|------------------------|
+| SLH-DSA (post-quantum, the default) | `U0` | `.minisig2` | rustbridge 3.1 (Java/Kotlin, C# and Python 2.1, Go v0.12) and later |
+| Ed25519 | `RW` | `.minisig` | Every version |
+
+SLH-DSA-SHA2-128s (FIPS 205) is designed to stay secure against quantum computers. Its signatures are larger, about
+7.7 KiB each against 64 bytes, which matters little next to a native library.
 
 ## Generate a Signing Key
 
@@ -20,7 +29,7 @@ Create a new key pair (one-time setup):
 rustbridge keygen
 ```
 
-This creates two files:
+This creates an SLH-DSA key pair in two files:
 
 - `~/.rustbridge/signing.key` - Secret key (keep secure!)
 - `~/.rustbridge/signing.pub` - Public key (distribute to consumers)
@@ -35,6 +44,15 @@ rustbridge keygen --output my-project.key
 ```
 
 This creates `my-project.key` (secret) and `my-project.pub` (public).
+
+### Ed25519 Keys
+
+```bash
+rustbridge keygen --algorithm ed25519 --output ~/.rustbridge/signing-ed25519.key
+```
+
+Use an Ed25519 key if your users load bundles with a rustbridge release before 3.1, which cannot verify SLH-DSA
+signatures. To serve both, sign with both keys, as shown below.
 
 ## Create a Signed Bundle
 
@@ -52,6 +70,18 @@ rustbridge pack --sign-key ~/.rustbridge/signing.key
 You'll be prompted for the key password. In CI, where there is no terminal, put it in the
 `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable instead.
 
+### Signing With Both Keys
+
+Give `--sign-key` twice, once with an SLH-DSA key and once with an Ed25519 key:
+
+```bash
+rustbridge pack --sign-key ~/.rustbridge/signing.key --sign-key ~/.rustbridge/signing-ed25519.key
+```
+
+You'll be asked for each key's password (`RUSTBRIDGE_SIGNING_KEY_PASSWORD` is used for both). The bundle then has a
+`.minisig2` and a `.minisig` signature for each file. A loader checks the signatures that match the key it trusts and
+ignores the others, so older loaders keep working with your Ed25519 key while newer ones can use the SLH-DSA key.
+
 ## What Gets Signed?
 
 The bundle now includes signature files:
@@ -68,18 +98,24 @@ Platforms:
   linux-x86_64:
     Variants: release
 
+Signing keys (named in the manifest, not verified):
+  SLH-DSA (.minisig2): U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
 Files:
   manifest.json
-  manifest.json.minisig
+  manifest.json.minisig2
   lib/linux-x86_64/release/libjson_plugin.so
-  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-x86_64/release/libjson_plugin.so.minisig2
 ```
 
-The manifest also includes the public key:
+An Ed25519 key writes `.minisig` files instead, and signing with both keys writes both.
+
+The manifest also includes the public key, in `slh_dsa_public_key` for an SLH-DSA key or `public_key` for an Ed25519
+key:
 
 ```json
 {
-  "public_key": "RWTxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "slh_dsa_public_key": "U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   ...
 }
 ```
@@ -88,7 +124,8 @@ The manifest also includes the public key:
 
 Loaders verify signatures by default, and need your public key (the contents of
 `~/.rustbridge/signing.pub`, without the comment line) to do it. Loading fails if the key is
-missing, or if the bundle was signed with a different one.
+missing, or if the bundle was signed with a different one. The examples use an SLH-DSA key (`U0...`); an Ed25519 key
+(`RW...`) works the same way, and checks the bundle's Ed25519 signatures instead.
 
 To try it, copy the signed bundle to your consumer project first.
 
@@ -97,7 +134,7 @@ To try it, copy the signed bundle to your consumer project first.
 ```java
 var bundleLoader = BundleLoader.builder()
     .bundlePath("json-plugin-0.1.0.rbp")
-    .trustedPublicKey("RWTxxxxxxxx...")
+    .trustedPublicKey("U0xxxxxxxx...")
     .build();
 
 // Disable verification (development only!)
@@ -112,7 +149,7 @@ var bundleLoader = BundleLoader.builder()
 ```python
 from rustbridge import BundleLoader
 
-loader = BundleLoader(trusted_public_key="RWTxxxxxxxx...")
+loader = BundleLoader(trusted_public_key="U0xxxxxxxx...")
 plugin = loader.load("json-plugin-0.1.0.rbp")
 
 # Disable verification (development only!)
@@ -124,7 +161,7 @@ loader = BundleLoader(verify_signatures=False)
 ```csharp
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("json-plugin-0.1.0.rbp")
-    .WithTrustedPublicKey("RWTxxxxxxxx...")
+    .WithTrustedPublicKey("U0xxxxxxxx...")
     .Build();
 
 // Disable verification (development only!)
@@ -174,8 +211,8 @@ to the loader as the trusted key, as shown above.
 
 You've learned to:
 
-- Generate minisign key pairs with `rustbridge keygen`
-- Create signed bundles with `--sign-key`
+- Generate minisign key pairs with `rustbridge keygen`, SLH-DSA or Ed25519
+- Create signed bundles with `--sign-key`, with one key or both
 - Verify signatures in consumer code
 - Distribute public keys securely
 

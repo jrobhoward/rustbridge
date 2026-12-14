@@ -8,7 +8,7 @@ This directory contains the technical documentation for rustbridge.
 |----------|-------------|
 | [GETTING_STARTED.md](./GETTING_STARTED.md) | Quick start guide for new users |
 | [INSTALL.md](./INSTALL.md) | Installation instructions |
-| [UPGRADING.md](./UPGRADING.md) | Moving from 1.x or 2.x to 3.0 |
+| [UPGRADING.md](./UPGRADING.md) | Moving from 3.0 to 3.1, and from 1.x or 2.x to 3.0 |
 | [CLI.md](./CLI.md) | CLI reference (`new`, `pack`, `promote`, `bundle`, `keygen`, `generate-header`) |
 | [creating-plugins/](./creating-plugins/README.md) | Guide to creating your first plugin |
 | [using-plugins/](./using-plugins/README.md) | Loading and using plugins from host languages |

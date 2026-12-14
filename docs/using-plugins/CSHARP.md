@@ -43,7 +43,7 @@ using RustBridge.Native;
 // Load bundle and extract library for current platform
 using var bundleLoader = BundleLoader.Create()
     .WithBundlePath("my-plugin-1.0.0.rbp")
-    .WithTrustedPublicKey("RWS...")  // The publisher's public key
+    .WithTrustedPublicKey("U0...")  // The publisher's public key: SLH-DSA ("U0...") or Ed25519 ("RW...")
     .Build();
 
 string libraryPath = bundleLoader.ExtractLibrary();

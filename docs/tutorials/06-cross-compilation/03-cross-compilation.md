@@ -115,13 +115,16 @@ Platforms:
   linux-x86_64:
     Variants: release
 
+Signing keys (named in the manifest, not verified):
+  SLH-DSA (.minisig2): U0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
 Files:
   manifest.json
-  manifest.json.minisig
+  manifest.json.minisig2
   lib/linux-x86_64/release/libjson_plugin.so
-  lib/linux-x86_64/release/libjson_plugin.so.minisig
+  lib/linux-x86_64/release/libjson_plugin.so.minisig2
   lib/linux-aarch64/release/libjson_plugin.so
-  lib/linux-aarch64/release/libjson_plugin.so.minisig
+  lib/linux-aarch64/release/libjson_plugin.so.minisig2
 ```
 
 ## Step 5: Build the Java Consumer JAR
@@ -160,7 +163,7 @@ String bundlePath = args.length > 0 ? args[0] : "json-plugin-0.1.0.rbp";
 
 var bundleLoader = BundleLoader.builder()
     .bundlePath(bundlePath)
-    .trustedPublicKey("RWS...")  // your public key
+    .trustedPublicKey("U0...")  // your public key
     .build();
 ```
 

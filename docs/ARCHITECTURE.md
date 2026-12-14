@@ -632,7 +632,7 @@ let plugin = NativePluginLoader::load_bundle_with_config(
     "myplugin-1.0.0.rbp",
     &PluginConfig::default(),
     None,   // log callback
-    SignatureCheck::TrustedKey("RWS..."),
+    SignatureCheck::TrustedKey("U0..."),  // SLH-DSA ("U0...") or Ed25519 ("RW...") key
 )?;
 ```
 
@@ -697,7 +697,7 @@ All consumer languages implement the same core feature set. The Rust consumer us
 | Plugin config | Yes | Yes | Yes | Yes | Yes | Yes |
 | Bundle loading (.rbp) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Bundle variant selection | Yes | Yes | Yes | Yes | Yes | Yes |
-| Signature verification (minisign) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Signature verification (minisign: Ed25519, SLH-DSA) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Logging callbacks | Yes | Yes | Yes | Yes | Yes | Yes |
 | Dynamic log level | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lifecycle management | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -734,7 +734,8 @@ my-plugin-1.0.0.rbp (ZIP archive)
 ├── schema/                          # Optional schemas
 │   ├── messages.json                # JSON Schema
 │   └── messages.h                   # C headers
-└── manifest.json.minisig            # Optional signature
+├── manifest.json.minisig            # Optional signature (Ed25519)
+└── manifest.json.minisig2           # Optional signature (SLH-DSA)
 ```
 
 ### Manifest Schema
@@ -760,6 +761,7 @@ my-plugin-1.0.0.rbp (ZIP archive)
         }
     },
     "public_key": "RWQ...",
+    "slh_dsa_public_key": "U0...",
     "build_info": {
         "timestamp": "2025-01-30T12:00:00Z",
         "commit": "abc123",
@@ -943,7 +945,8 @@ rustbridge new my-plugin
 # Generate C headers from Rust types
 rustbridge generate-header --source src/messages.rs --output include/messages.h
 
-# Generate minisign key pair (the public key is written beside it, as signing.pub)
+# Generate an SLH-DSA minisign key pair (the public key is written beside it, as signing.pub);
+# --algorithm ed25519 makes an Ed25519 key, for loaders before 3.1
 rustbridge keygen --output keys/signing.key
 
 # Create bundle (single-platform, auto-detected)

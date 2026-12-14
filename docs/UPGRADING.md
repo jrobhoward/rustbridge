@@ -1,12 +1,29 @@
-# Upgrading to 3.0
+# Upgrading
 
-This guide is for plugins and applications that use rustbridge 1.x or 2.x. The [changelog](../CHANGELOG.md) lists every change.
+- [From 3.0 to 3.1](#from-30-to-31)
+- [From 1.x or 2.x to 3.0](#from-1x-or-2x-to-30)
+
+The [changelog](../CHANGELOG.md) lists every change.
+
+## From 3.0 to 3.1
+
+3.1 is a minor release: nothing that compiled or loaded with 3.0 needs to change. The host packages that go with it are Java/Kotlin, C# and Python 2.1, Go v0.12 and Erlang 2.1.
+
+- **Rust 1.95.** Plugins and Rust applications need Rust 1.95 or later, up from 1.93.1, because a dependency (`parking_lot` 0.13) needs it.
+- **SLH-DSA signatures.** Bundles can now be signed with SLH-DSA-SHA2-128s, a post-quantum algorithm, as well as Ed25519. The 3.1 loaders verify both: a trusted key starting `U0` checks the bundle's SLH-DSA signatures (`.minisig2` files), and one starting `RW` its Ed25519 signatures (`.minisig` files), as before. See [Code Signing](./BUNDLE_FORMAT.md#code-signing-optional).
+- **`rustbridge keygen` makes SLH-DSA keys by default.** Loaders before 3.1 cannot verify SLH-DSA signatures, and fail to load a bundle that has only those. If your users have not all upgraded, keep signing with your Ed25519 key (`rustbridge keygen --algorithm ed25519` makes a new one), or sign with both: give `--sign-key` twice, once with each key. Your existing Ed25519 keys keep working.
+- **The CLI refuses a mismatched key pair.** Signing stops with an error if the `.pub` file next to a secret key holds a different key, rather than putting the wrong public key in the manifest.
+- **Install the CLI with `--locked`:** `cargo install rustbridge-cli --locked`. It builds with the dependency versions rustbridge was tested with.
+
+## From 1.x or 2.x to 3.0
+
+This part is for plugins and applications that use rustbridge 1.x or 2.x.
 
 Plugins and the applications that load them can be upgraded separately, in any order. The C ABI and the `.rbp` bundle format have not changed, with one exception: a bundle that contains a FreeBSD library (`freebsd-x86_64`) is rejected by Rust and Erlang applications older than 3.0 and 2.0, so leave FreeBSD out of bundles for them. Some fixes need both sides on 3.0, though: for example, closing a plugin again after a refused close (see [below](#closing-a-plugin-from-its-own-log-callback)) needs a 3.0 plugin and a 3.0 host package. Upgrade both to get all of them.
 
 The same goes for speed. A 3.0 plugin takes less time to return a JSON response, and lets calls on many threads run without contending. The Java and Kotlin packages need 2.0 too for calls on several threads to scale: with 1.x, they still contend in the host. The Python package needs 2.0 to copy large requests and responses in one step, not byte by byte. See [Benchmark Results](./BENCHMARK_RESULTS.md#changes-since-100).
 
-## Plugins
+### Plugins
 
 1. Use Rust 1.95 or later.
 2. In `Cargo.toml`, change the `rustbridge` version to `"3.0"`.
@@ -34,7 +51,7 @@ These compile unchanged but behave differently:
 - **Hosts get JSON responses exactly as the plugin wrote them.** Previously their keys were sorted and their whitespace removed.
 - **Binary transport:** if your plugin reads request or response structs by casting a byte pointer to a struct reference, as the old examples did, read them with `ptr::read_unaligned` instead. The cast is undefined behaviour when the bytes are not aligned.
 
-## Applications that load plugins
+### Applications that load plugins
 
 The Java, Kotlin, C# and Python packages go from 1.x to 2.0.
 
@@ -96,7 +113,7 @@ Other changes by language:
   - `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging` and `rustbridge-transport` expose less. Depend on `rustbridge` where you can.
 - **C**: `RbLogCallback` in `include/rustbridge_types.h` has a `target` parameter that the header used to leave out. Add it to your callback.
 
-## Closing a plugin from its own log callback
+### Closing a plugin from its own log callback
 
 A log callback may run on one of the plugin's own threads. Closing the plugin from there is refused: the plugin keeps running and its library stays loaded, because unloading it under that thread could crash the process. Previously the close failed partway.
 
@@ -112,7 +129,7 @@ Close the plugin again from another thread, and it stops and unloads as usual. A
 
 See "Closing a Plugin from Its Own Callbacks" in [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md).
 
-## Signing keys
+### Signing keys
 
 `rustbridge keygen` now creates secret keys that only you can read. Keys made with earlier versions may be readable by other users:
 

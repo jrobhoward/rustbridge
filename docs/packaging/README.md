@@ -200,7 +200,9 @@ Code signing ensures bundle authenticity and integrity. rustbridge uses [minisig
 rustbridge keygen --output ~/.rustbridge/signing.key
 ```
 
-This creates:
+This creates an SLH-DSA key pair (post-quantum). Loaders before rustbridge 3.1 verify only Ed25519 signatures: for
+them, make an Ed25519 key with `--algorithm ed25519`, or sign with both keys by giving `--sign-key` twice. See
+[`keygen`](../CLI.md#keygen). The files are:
 - `~/.rustbridge/signing.key` - Secret key (keep secure!)
 - `~/.rustbridge/signing.pub` - Public key (distribute with your plugin)
 
@@ -217,17 +219,18 @@ rustbridge bundle create \
 
 ### What Gets Signed
 
-- `manifest.json` → `manifest.json.minisig`
-- Each library file → `lib/{platform}/{variant}/*.minisig`
+- `manifest.json` → `manifest.json.minisig2` (SLH-DSA) or `manifest.json.minisig` (Ed25519)
+- Each library file → `lib/{platform}/{variant}/*.minisig2` or `*.minisig`
 
 ### Verification
 
-Host loaders verify signatures by default, and need your public key to do it:
+Host loaders verify signatures by default, and need your public key to do it. An SLH-DSA key (`U0...`) checks the
+`.minisig2` signatures, and an Ed25519 key (`RW...`) the `.minisig` ones:
 
 ```java
 BundleLoader.builder()
     .bundlePath("my-plugin.rbp")
-    .trustedPublicKey("RWS...")
+    .trustedPublicKey("U0...")
     .build();
 ```
 

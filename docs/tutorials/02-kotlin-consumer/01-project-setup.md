@@ -160,6 +160,9 @@ Platforms:
   linux-x86_64:
     Variants: release
 
+Signing keys (named in the manifest, not verified):
+  (not signed)
+
 Files:
   manifest.json
   lib/linux-x86_64/release/libregex_plugin.so

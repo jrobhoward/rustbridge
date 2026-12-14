@@ -39,8 +39,8 @@ with NativePluginLoader.load_with_config("libmyplugin.so", config) as plugin:
 ```python
 from rustbridge import BundleLoader, PluginConfig
 
-# Load a bundle signed with the publisher's key
-loader = BundleLoader(trusted_public_key="RWS...")
+# Load a bundle signed with the publisher's key: SLH-DSA ("U0...") or Ed25519 ("RW...")
+loader = BundleLoader(trusted_public_key="U0...")
 with loader.load("my-plugin-1.0.0.rbp") as plugin:
     response = plugin.call("echo", '{"message": "hello"}')
 
@@ -99,7 +99,7 @@ config = (PluginConfig.defaults()
 
 ### Bundle Loading
 
-- `BundleLoader(trusted_public_key="RWS...")` - Create a loader
+- `BundleLoader(trusted_public_key="U0...")` - Create a loader
 - `loader.load(path)` - Load plugin from bundle
 - `loader.load_with_config(path, config, callback)` - Load with configuration
 - `loader.get_manifest(path)` - Read bundle manifest
@@ -124,7 +124,7 @@ cargo build -p hello-plugin --release
 ## Requirements
 
 - Python 3.11+
-- PyNaCl (for Ed25519 signature verification)
+- PyNaCl (for Ed25519 signature verification; SLH-DSA signatures are verified by rustbridge itself)
 
 ## License
 

@@ -123,7 +123,7 @@ A `.rbp` bundle is a ZIP file containing native libraries for multiple platforms
 
 ### Signature Verification
 
-Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher:
+Bundles can be signed for authenticity. Verification is **enabled by default**, and needs the public key of the plugin's publisher. That is an SLH-DSA key (`U0...`), which checks the bundle's SLH-DSA signatures, or an Ed25519 key (`RW...`), which checks its Ed25519 signatures:
 
 ```kotlin
 // Development - skip verification
@@ -135,7 +135,7 @@ BundleLoader.builder()
 // Production - verify
 BundleLoader.builder()
     .bundlePath("plugin.rbp")
-    .trustedPublicKey("RWS...")
+    .trustedPublicKey("U0...")
     .build()
 ```
 

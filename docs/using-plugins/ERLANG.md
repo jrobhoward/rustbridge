@@ -77,10 +77,10 @@ end,
 ### From a Bundle
 
 ```erlang
-%% Load from a .rbp bundle signed with the publisher's key
+%% Load from a .rbp bundle signed with the publisher's key: SLH-DSA (<<"U0...">>) or Ed25519 (<<"RW...">>)
 {ok, Plugin} = rustbridge_plugin:start_link_bundle(
     "my-plugin-1.0.0.rbp", #plugin_config{},
-    #{trusted_public_key => <<"RWQ...">>}).
+    #{trusted_public_key => <<"U0...">>}).
 
 %% Named plugin, without signature verification (development only)
 {ok, NamedPlugin} = rustbridge_plugin:start_link_bundle(

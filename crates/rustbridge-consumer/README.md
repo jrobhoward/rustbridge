@@ -48,7 +48,7 @@ fn main() -> ConsumerResult<()> {
         "my-plugin-1.0.0.rbp",
         &config,
         None,  // No log callback
-        SignatureCheck::TrustedKey("RWS..."),  // The publisher's public key
+        SignatureCheck::TrustedKey("U0..."),  // The publisher's key: SLH-DSA ("U0...") or Ed25519 ("RW...")
     )?;
 
     // Make typed calls with automatic serialization

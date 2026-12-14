@@ -368,11 +368,12 @@ use rustbridge_consumer::{NativePluginLoader, SignatureCheck};
 
 let plugin = NativePluginLoader::load_bundle(
     "my-plugin-1.0.0.rbp",
-    SignatureCheck::TrustedKey("RWS..."),
+    SignatureCheck::TrustedKey("U0..."),
 )?;
 ```
 
-Get the key from the plugin's publisher, not from the bundle.
+Get the key from the plugin's publisher, not from the bundle. An SLH-DSA key (`U0...`)
+checks the bundle's SLH-DSA signatures, and an Ed25519 key (`RW...`) its Ed25519 signatures.
 `SignatureCheck::EmbeddedKeyIntegrityOnly` checks against the key stored in the
 bundle, which detects corruption but not tampering. See the
 [trust model](../BUNDLE_FORMAT.md#trust-model).

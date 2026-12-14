@@ -13,12 +13,12 @@ and Software Bill of Materials (SBOM).
 │  my-plugin-0.1.0.rbp                                                        │
 │  ────────────────────                                                       │
 │  ├── manifest.json              ← Plugin metadata + checksums               │
-│  ├── manifest.json.minisig      ← Code signature (minisign)                 │
+│  ├── manifest.json.minisig2     ← Code signature (minisign)                 │
 │  ├── lib/                                                                   │
 │  │   └── linux-x86_64/                                                      │
 │  │       └── release/                                                       │
 │  │           ├── libplugin.so                                               │
-│  │           └── libplugin.so.minisig                                       │
+│  │           └── libplugin.so.minisig2                                      │
 │  ├── schema/                                                                │
 │  │   └── messages.json          ← JSON Schema for validation                │
 │  └── sbom/                                                                  │

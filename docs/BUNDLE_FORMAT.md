@@ -808,11 +808,11 @@ rustbridge bundle slim \
 # List contents
 rustbridge bundle list my-plugin-1.0.0.rbp
 
-# Detailed info with build metadata
-rustbridge bundle info --show-build --show-variants my-plugin-1.0.0.rbp
+# With build metadata and every variant
+rustbridge bundle list --show-build --show-variants my-plugin-1.0.0.rbp
 
-# JSON output for scripting
-rustbridge bundle info --json my-plugin-1.0.0.rbp
+# The manifest itself, as JSON for scripting
+unzip -p my-plugin-1.0.0.rbp manifest.json
 ```
 
 ## Loading Bundles

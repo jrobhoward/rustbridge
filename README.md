@@ -91,7 +91,7 @@ rustbridge handles the messy bits. You get:
 
 rustbridge is stable and in maintenance. I plan to update it two or three times a year, and sooner for security advisories or GitHub issues that need it.
 
-- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 1.x or 2.x to 3.0
+- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 3.0 to 3.1, or from 1.x or 2.x to 3.0
 - [Roadmap](https://github.com/jrobhoward/rustbridge/blob/main/docs/ROADMAP.md) — Ideas for later
 - [Support policy](https://github.com/jrobhoward/rustbridge/blob/main/docs/VERSIONING.md#support-policy) — Which versions get fixes
 
@@ -104,7 +104,7 @@ An `.rbp` bundle may also include:
 | Feature            | Description                                                    |
 |--------------------|----------------------------------------------------------------|
 | **Multi-platform** | Linux, macOS, Windows (x64 + ARM64) and FreeBSD (x64) may be bundled in one file |
-| **Code signing**   | Minisign signatures for authenticity verification              |
+| **Code signing**   | Minisign signatures (Ed25519, post-quantum SLH-DSA, or both)   |
 | **SBOM**           | CycloneDX and SPDX for supply chain transparency               |
 | **Variants**       | Release + debug builds, custom feature flags                   |
 | **Checksums**      | SHA256 verification of all binaries                            |
