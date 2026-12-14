@@ -28,7 +28,6 @@ import io.github.jrobhoward.rustbridge.LogCallback
 import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.PluginConfig
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
-import java.nio.file.Path
 
 fun main(args: Array<String>) {
     val bundlePath = "regex-plugin-0.1.0.rbp"
@@ -125,7 +124,17 @@ plugin.setLogLevel(LogLevel.TRACE)
 
 ## Integrate with SLF4J
 
-For production applications, integrate with your logging framework:
+For production applications, send plugin logs to your logging framework. To call SLF4J from your own code, first add its
+API to `build.gradle.kts`:
+
+```kotlin
+dependencies {
+    // ... existing dependencies ...
+    implementation("org.slf4j:slf4j-api:2.0.20")
+}
+```
+
+Then pass a callback that forwards each message to an SLF4J logger:
 
 ```kotlin
 import org.slf4j.LoggerFactory
@@ -153,20 +162,18 @@ BundleLoader.builder()
     }
 ```
 
-The template already has an SLF4J backend, `slf4j-simple`, which prints INFO messages and above to standard error.
-To call SLF4J from your own code, add its API to `build.gradle.kts`:
+The template already has an SLF4J backend, `slf4j-simple`, which prints INFO messages and above to standard error. It
+drops DEBUG and TRACE messages even when the plugin's log level lets them through. To see them, create
+`src/main/resources/simplelogger.properties` containing:
 
-```kotlin
-dependencies {
-    // ... existing dependencies ...
-    implementation("org.slf4j:slf4j-api:2.0.20")
-}
+```properties
+org.slf4j.simpleLogger.defaultLogLevel=debug
 ```
 
 To use another backend, such as Logback, replace the `slf4j-simple` line rather than adding a second backend:
 
 ```kotlin
-    runtimeOnly("ch.qos.logback:logback-classic:1.5.38")
+    runtimeOnly("ch.qos.logback:logback-classic:1.6.8")
 ```
 
 ## Structured Logging

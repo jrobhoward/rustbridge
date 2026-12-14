@@ -17,12 +17,15 @@ The `rustbridge new` command creates a Rust plugin at the root with consumers in
 
 ```
 regex-kotlin-app/
+├── .gitignore
 ├── Cargo.toml                 # Rust plugin
 ├── src/
 │   └── lib.rs
 └── consumers/
     └── kotlin/
+        ├── .gitignore
         ├── build.gradle.kts
+        ├── gradle.properties
         ├── settings.gradle.kts
         ├── gradle/
         ├── gradlew
@@ -34,6 +37,10 @@ regex-kotlin-app/
                         └── example/
                             └── Main.kt
 ```
+
+The Rust plugin at the root is the template's echo plugin. This chapter doesn't use it: the Kotlin app loads your regex
+plugin from Chapter 1 instead. You can also ignore the next steps that `rustbridge new` printed, which are about the echo
+plugin.
 
 > **Tip**: If you're a git user, at this point, you may want to run `git init`, `git add .` and `git commit` from
 > `regex-kotlin-app/` (the root). At the end of each tutorial section, you can commit your progress.

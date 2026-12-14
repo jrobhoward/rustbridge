@@ -159,10 +159,9 @@ cargo new my-consumer
 cd my-consumer
 ```
 
-Add to `Cargo.toml`:
+In `Cargo.toml`, add these lines under the `[dependencies]` line that `cargo new` wrote:
 
 ```toml
-[dependencies]
 rustbridge-consumer = "3.1"
 serde = { version = "1.0", features = ["derive"] }
 ```
@@ -226,15 +225,15 @@ The template plugin implements an "echo" message type:
 
 Follow the step-by-step tutorials to learn advanced topics:
 
-- **[Tutorials](./tutorials/README.md)** - Production bundles, cross-compilation, backpressure, and binary transport
+- **[Tutorials](./tutorials/README.md)** - Build a regex plugin and a JSON plugin, call them from Kotlin and Java, then move on to production bundles, cross-compilation, backpressure, binary transport and tracing
 
 ### Language Guides
 
-The language guides below walk you through evolving the echo template into a  
+The language guides below walk you through evolving the echo template into a
 calculator with multiple message types:
 
 > **Note:** These guides are generally accurate but may not reflect the latest
-> changes. For the most current approach, see the                              
+> changes. For the most current approach, see the
 [Tutorials](./tutorials/README.md).
 
 | Language   | Guide                                                      |

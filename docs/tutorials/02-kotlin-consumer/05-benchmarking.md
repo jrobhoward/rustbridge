@@ -12,7 +12,9 @@ Rust has two main build profiles:
 | Debug   | `cargo build`           | None          | Development |
 | Release | `cargo build --release` | Full          | Production  |
 
-Release builds are typically **10-100x faster** for compute-heavy operations.
+Release builds are usually several times faster. In this chapter's benchmark the difference is about 5–7x, because each
+call also spends time crossing the FFI boundary and converting JSON. Code that spends longer in Rust, such as heavy
+computation, can gain 10x or more.
 
 ## Create a Bundle with Both Variants
 
@@ -46,7 +48,6 @@ import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.Plugin
 import io.github.jrobhoward.rustbridge.PluginConfig
 import io.github.jrobhoward.rustbridge.ffm.FfmPluginLoader
-import java.nio.file.Path
 
 data class MatchRequest(val pattern: String, val text: String)
 data class MatchResponse(val matches: Boolean, val cached: Boolean)
@@ -234,7 +235,7 @@ Speedup: 13.4x
 
 **Key findings:**
 
-- Release is significantly faster than debug
+- Release is about 7x faster than debug here
 - Caching provides ~13x speedup
 
 ## Optimization Tips

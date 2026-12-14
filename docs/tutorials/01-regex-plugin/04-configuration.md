@@ -13,6 +13,7 @@ Between `// Message Types` and `// Plugin Implementation`, add a new struct to r
 
 /// Plugin configuration data (parsed from config.data JSON)
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PluginConfigData {
     /// Maximum number of compiled regex patterns to cache
     pub cache_size: usize,
@@ -20,7 +21,7 @@ pub struct PluginConfigData {
 
 impl Default for PluginConfigData {
     fn default() -> Self {
-        Self { cache_size: 100 }
+        Self { cache_size: DEFAULT_CACHE_SIZE }
     }
 }
 ```
@@ -32,6 +33,9 @@ When the host initializes the plugin, they can now pass:
   "cache_size": 500
 }
 ```
+
+`#[serde(default)]` fills in any field the host leaves out from `Default`, so a configuration without `cache_size`
+still loads, with the default size. Without it, the plugin would fail to start with `missing field 'cache_size'`.
 
 ## Update the Plugin Struct
 
@@ -185,13 +189,14 @@ pub struct MatchResponse {
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PluginConfigData {
     pub cache_size: usize,
 }
 
 impl Default for PluginConfigData {
     fn default() -> Self {
-        Self { cache_size: 100 }
+        Self { cache_size: DEFAULT_CACHE_SIZE }
     }
 }
 

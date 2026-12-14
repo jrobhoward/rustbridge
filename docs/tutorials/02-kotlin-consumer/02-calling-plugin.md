@@ -117,10 +117,14 @@ Exception in thread "main" io.github.jrobhoward.rustbridge.PluginException: hand
     [invalid
     ^
 error: unclosed character class
-        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.parseResultBuffer(FfmPlugin.java:270)
-        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:109)
-        at com.example.MainKt.main(Main.kt:21)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.parseResultBuffer(FfmPlugin.java:368)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.callNative(FfmPlugin.java:144)
+        at io.github.jrobhoward.rustbridge.ffm.FfmPlugin.call(FfmPlugin.java:117)
+        at com.example.MainKt.main(Main.kt:22)
 ```
+
+Gradle then reports `BUILD FAILED`, because the program ended with an exception. The line numbers in your stack trace
+may differ.
 
 Remove the invalid `var request` line and uncomment the original.
 
@@ -149,6 +153,9 @@ BundleLoader.builder()
         }
     }
 ```
+
+The output looks the same as before: a cache of 10 patterns is still plenty for these calls. In the next section, the
+plugin's log messages show the configured size.
 
 ## What's Next?
 

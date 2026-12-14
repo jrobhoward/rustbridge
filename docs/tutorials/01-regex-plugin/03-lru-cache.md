@@ -20,7 +20,7 @@ Edit `Cargo.toml`:
 [dependencies]
 rustbridge = "3.1"
 serde = { version = "1.0", features = ["derive"] }
-regex = "1.10"
+regex = "1.13"
 
 # Add this line
 lru = "0.19"

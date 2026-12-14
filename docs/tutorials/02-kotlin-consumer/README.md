@@ -34,7 +34,7 @@ In this chapter, you'll load your regex plugin from Kotlin, make type-safe calls
 ## Sections
 
 ### [01: Project Setup](./01-project-setup.md)
-Copy the Kotlin template, configure Gradle, and build your plugin bundle.
+Generate a Kotlin project with `rustbridge new`, and copy in your plugin bundle.
 
 ### [02: Calling the Plugin](./02-calling-plugin.md)
 Load the bundle, initialize the plugin, and make JSON calls.
