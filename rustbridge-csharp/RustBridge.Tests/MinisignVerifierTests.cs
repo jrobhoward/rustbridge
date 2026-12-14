@@ -307,10 +307,11 @@ public class MinisignVerifierTests
     #endregion
 
     /// <summary>
-    /// The signature test cases shared by every loader.
+    /// The signature test cases shared by every loader: Ed25519 and SLH-DSA.
     /// </summary>
     [Theory]
-    [MemberData(nameof(SharedVectors))]
+    [MemberData(nameof(SharedVectors), "minisign_vectors.json")]
+    [MemberData(nameof(SharedVectors), "minisign2_vectors.json")]
     public void Verify___SharedVector___MatchesExpectedResult(
         string name, string publicKey, string data, string signature, bool valid)
     {
@@ -327,10 +328,10 @@ public class MinisignVerifierTests
         Assert.True(valid == result, name);
     }
 
-    public static IEnumerable<object[]> SharedVectors()
+    public static IEnumerable<object[]> SharedVectors(string file)
     {
         using var json = JsonDocument.Parse(File.ReadAllText(
-            Path.Combine(AppContext.BaseDirectory, "minisign_vectors.json")));
+            Path.Combine(AppContext.BaseDirectory, file)));
         return json.RootElement.EnumerateArray().Select(vector => new object[]
         {
             vector.GetProperty("name").GetString()!,
