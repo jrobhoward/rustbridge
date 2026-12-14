@@ -233,9 +233,11 @@ Build Info:
 
 ## Variant-Specific Build Info
 
-Each library variant can also have its own build metadata. The CLI doesn't write it: tools that build bundles with the
-Rust `rustbridge-bundle` crate can set it with `BundleBuilder::add_library_variant_with_build`. In the manifest it looks
-like this:
+Each library variant can also have its own build metadata, in a free-form `build` field. The CLI doesn't write it:
+tools that build bundles with the Rust `rustbridge-bundle` crate can set it with
+`BundleBuilder::add_library_variant_with_build`. (`rustbridge bundle combine` does give each variant its own copy of
+the `build_info` from the bundle it came from: see [Chapter 6](../06-cross-compilation/02-native-toolchains.md).) In the
+manifest, `build` looks like this:
 
 ```json
 {

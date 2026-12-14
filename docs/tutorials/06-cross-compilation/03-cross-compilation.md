@@ -12,7 +12,7 @@ Build a single `.rbp` bundle and Java JAR that work on:
 
 ## Prerequisites
 
-This tutorial assumes you're on **Ubuntu 22.04 x86_64**. The concepts apply to other distributions with minor
+This tutorial assumes you're on **Ubuntu 24.04 x86_64**. The concepts apply to other distributions with minor
 adjustments.
 
 You should have completed the json-plugin from earlier tutorials:
@@ -73,6 +73,15 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
 
 The ARM64 library is at `target/aarch64-unknown-linux-gnu/release/libjson_plugin.so`.
 
+The library needs at least the glibc version of the toolchain that linked it. Ubuntu 24.04's cross-compiler makes it
+need glibc 2.34, so it won't load on older systems such as Debian 11 or Raspberry Pi OS 11 (glibc 2.31). To support
+those, build with [`cross`](#alternative-using-cross) instead, whose images link against an older glibc (2.30 for
+this plugin), or build on the oldest system you support. To check what a library needs:
+
+```bash
+objdump -T target/aarch64-unknown-linux-gnu/release/libjson_plugin.so | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1
+```
+
 Verify the architectures:
 
 ```bash
@@ -85,7 +94,9 @@ file target/aarch64-unknown-linux-gnu/release/libjson_plugin.so
 
 ## Step 4: Create Multi-Platform Bundle
 
-Bundle both libraries into a single signed `.rbp` file:
+Bundle both libraries into a single signed `.rbp` file. If you don't have a signing key yet, create one first with
+`rustbridge keygen` ([Chapter 5](../05-production-bundles/01-code-signing.md)). You'll be asked for the key's password;
+where there is no terminal, put it in the `RUSTBRIDGE_SIGNING_KEY_PASSWORD` environment variable.
 
 ```bash
 rustbridge bundle create \
@@ -96,8 +107,6 @@ rustbridge bundle create \
   --sign-key ~/.rustbridge/signing.key \
   --output json-plugin-0.1.0.rbp
 ```
-
-> **Note**: If you don't have a signing key, create one with `rustbridge keygen`.
 
 Verify the bundle contains both platforms:
 
@@ -135,17 +144,13 @@ Navigate to your Java consumer project and build a fat JAR with all dependencies
 cd $RUSTBRIDGE_WORKSPACE/json-plugin/consumers/java-ffm
 ```
 
-Add the Shadow plugin and the `tasks.shadowJar` block to `build.gradle.kts` if not already present:
+In `build.gradle.kts`, add the Shadow plugin to the `plugins` block, and add a `tasks.shadowJar` block:
 
 ```kotlin
 plugins {
     java
     application
-    id("com.gradleup.shadow") version "8.3.6"
-}
-
-application {
-    mainClass.set("com.example.Main")
+    id("com.gradleup.shadow") version "9.6.1"
 }
 
 tasks.shadowJar {
@@ -211,7 +216,9 @@ java --enable-preview --enable-native-access=ALL-UNNAMED \
 The same JAR and `.rbp` file work on both platforms—the bundle loader extracts the ARM64 library automatically.
 
 The Pi needs the same Java version as the machine that built the JAR, or a newer one. Gradle compiles for the Java it
-runs on, so a JAR built on Java 24 fails on Java 22 with `UnsupportedClassVersionError`.
+runs on, so a JAR built on Java 25 fails on a Pi with Java 21, with `UnsupportedClassVersionError`. Check `java -version`
+on the Pi, and build the JAR with that version (set `JAVA_HOME` before running `./gradlew shadowJar`), or install a newer
+Java on the Pi.
 
 > **Tip**: On Java 22+, FFM is stable, so you can leave out `--enable-preview`.
 

@@ -35,6 +35,7 @@ rustbridge bundle create \
 On an ARM64 machine (Raspberry Pi, AWS Graviton, etc.):
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
 cargo build --release
 
 rustbridge bundle create \
@@ -46,7 +47,7 @@ rustbridge bundle create \
 
 ## Building on macOS
 
-### macOS Apple Silicon (M1/M2/M3)
+### macOS Apple Silicon (M-series)
 
 ```bash
 cd $RUSTBRIDGE_WORKSPACE/json-plugin
@@ -64,6 +65,7 @@ rustbridge bundle create \
 On an Intel Mac:
 
 ```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
 cargo build --release
 
 rustbridge bundle create \
@@ -73,32 +75,31 @@ rustbridge bundle create \
   --output json-plugin-darwin-x86_64.rbp
 ```
 
-### Universal macOS Binary (Optional)
+### Both macOS Architectures From One Mac (Optional)
 
-Build for both architectures on Apple Silicon:
+A Mac can build for both architectures. Bundle each library under its own platform:
 
 ```bash
-# Add Intel target
-rustup target add x86_64-apple-darwin
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
+
+# Add the targets
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 # Build both
 cargo build --release --target aarch64-apple-darwin
 cargo build --release --target x86_64-apple-darwin
 
-# Create universal binary with lipo
-lipo -create \
-  target/aarch64-apple-darwin/release/libjson_plugin.dylib \
-  target/x86_64-apple-darwin/release/libjson_plugin.dylib \
-  -output libjson_plugin.dylib
-
-# Bundle with universal binary
+# Bundle both
 rustbridge bundle create \
   --name json-plugin \
   --version 0.1.0 \
-  --lib darwin-aarch64:libjson_plugin.dylib \
-  --lib darwin-x86_64:libjson_plugin.dylib \
+  --lib darwin-aarch64:target/aarch64-apple-darwin/release/libjson_plugin.dylib \
+  --lib darwin-x86_64:target/x86_64-apple-darwin/release/libjson_plugin.dylib \
   --output json-plugin-darwin.rbp
 ```
+
+The loader picks the library for the Mac it runs on, so a universal binary made with `lipo` gains nothing in a bundle.
+It would only double the bundle's size. Use `lipo` only when you ship the library outside a bundle.
 
 ## Building on Windows
 
@@ -151,6 +152,9 @@ rustbridge bundle combine \
 rustbridge bundle list json-plugin-0.1.0.rbp
 ```
 
+`bundle combine` writes bundle format v1.1, while bundles from one build are v1.0. In v1.1, each library keeps the
+build information of the bundle it came from (see [BUNDLE_FORMAT.md](../../BUNDLE_FORMAT.md)).
+
 ```
 Bundle: json-plugin v0.1.0
 Bundle format: v1.1
@@ -190,6 +194,8 @@ Files:
 Create a build script for each platform:
 
 ### Linux/macOS (`build.sh`)
+
+Save this as `build.sh` in `$RUSTBRIDGE_WORKSPACE/json-plugin`, then run it with `chmod +x build.sh && ./build.sh 0.1.0`.
 
 ```bash
 #!/bin/bash

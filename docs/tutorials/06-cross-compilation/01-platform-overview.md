@@ -15,6 +15,9 @@ These are the main platforms that rustbridge supports:
 | Windows x64         | `windows-x86_64`  | `x86_64-pc-windows-msvc`    | `{name}.dll`      |
 | Windows ARM64       | `windows-aarch64` | `aarch64-pc-windows-msvc`   | `{name}.dll`      |
 
+FreeBSD x86_64 (`freebsd-x86_64`, target `x86_64-unknown-freebsd`) also has a platform key, but only the Rust and Python
+hosts load it, and it isn't tested in CI. See [BUNDLE_FORMAT.md](../../BUNDLE_FORMAT.md#platform-keys).
+
 ## Library Naming Conventions
 
 ### Unix (Linux, macOS)
@@ -42,7 +45,9 @@ A Rust target triple has three or four parts: `{arch}-{vendor}-{os}[-{env}]`
 | `os`     | `linux`, `darwin`, `windows` | Operating system           |
 | `env`    | `gnu`, `msvc`                | ABI/environment (optional) |
 
-> **Note**: `musl` targets (`x86_64-unknown-linux-musl`) do not support shared libraries (`cdylib`), so they cannot be used for rustbridge plugins.
+> **Note**: `musl` targets (`x86_64-unknown-linux-musl`) link statically by default, and then can't build a shared
+> library (`cdylib`). You can force a dynamic build, but rustbridge has no platform key for musl: a `linux-x86_64`
+> library is assumed to use glibc. So musl-based systems, such as Alpine Linux, aren't supported.
 
 ### Common Targets
 
@@ -66,8 +71,9 @@ rustup target add aarch64-unknown-linux-gnu
 rustup target add x86_64-apple-darwin
 rustup target add aarch64-apple-darwin
 
-# Windows
+# Windows (both architectures)
 rustup target add x86_64-pc-windows-msvc
+rustup target add aarch64-pc-windows-msvc
 ```
 
 ## Platform Detection
@@ -106,11 +112,12 @@ String platformKey = osKey + "-" + archKey;  // e.g., "linux-x86_64"
 ```python
 import platform
 
-os_map = {"Linux": "linux", "Darwin": "darwin", "Windows": "windows"}
-arch_map = {"x86_64": "x86_64", "AMD64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}
+os_map = {"linux": "linux", "darwin": "darwin", "windows": "windows"}
+arch_map = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}
 
-os_key = os_map.get(platform.system(), "unknown")
-arch_key = arch_map.get(platform.machine(), "unknown")
+# Windows reports "AMD64" or "ARM64", so compare in lower case
+os_key = os_map.get(platform.system().lower(), "unknown")
+arch_key = arch_map.get(platform.machine().lower(), "unknown")
 
 platform_key = f"{os_key}-{arch_key}"  # e.g., "darwin-aarch64"
 ```
