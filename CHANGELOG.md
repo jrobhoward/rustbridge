@@ -41,7 +41,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md#from-30-to-31).
 - **Rust**: `SigningKey::from_minisign` refuses a public key that is not the secret key's own, with `BundleError::InvalidSigningKey`. Before, the bundle was written with the wrong key in its manifest and failed verification later
 - **CLI**: `rustbridge keygen` makes an SLH-DSA key by default, as minisign does. Loaders before rustbridge 3.1 verify only Ed25519 signatures: to keep bundles loadable by them, also make an Ed25519 key with `--algorithm ed25519` and sign with both
 - **CLI**: A signing key whose `.pub` file holds another key's public key is refused, with the reason. Before, any error loading a key was reported as "Invalid password or corrupted key file"
-- **CLI**: Java and Kotlin projects made by `rustbridge new` include an SLF4J backend, `slf4j-simple`, so they no longer start with SLF4J's "No SLF4J providers were found" warning, and rustbridge's own warnings are printed. They also use Gradle 9.9.3, Gson 2.15.0, JUnit 6.1.3 and Kotlin 2.4.21
+- **CLI**: Java and Kotlin projects made by `rustbridge new` include an SLF4J backend, `slf4j-simple`, so they no longer start with SLF4J's "No SLF4J providers were found" warning, and rustbridge's own warnings are printed. They also use Gradle 9.9.4, Gson 2.15.0, JUnit 6.1.3 and Kotlin 2.5.0
 - **Rust**: The install instructions use `cargo install rustbridge-cli --locked`, so the CLI builds with the dependency versions it was tested with
 
 ### Fixed
