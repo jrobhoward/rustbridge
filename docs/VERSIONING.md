@@ -153,8 +153,17 @@ Publish the host packages before the Rust crates. The CLI templates in `rustbrid
 ```bash
 cd rustbridge-java
 # Update version in build.gradle.kts
-./gradlew publishAllPublicationsToMavenCentralRepository
+# Sign and write each module to <module>/build/staging-deploy (gpg asks for the key's passphrase
+# unless gpg-agent has it cached)
+./gradlew clean publishAllPublicationsToStagingRepository
+# Put the three modules in one zip. Leave out Gradle's maven-metadata.xml files: the portal makes its own
+rm -rf build/central && mkdir -p build/central
+for m in rustbridge-core rustbridge-ffm rustbridge-kotlin; do cp -r $m/build/staging-deploy/. build/central/; done
+find build/central -name 'maven-metadata.xml*' -delete
+(cd build/central && zip -qr ../rustbridge-java-X.Y.Z.zip io)
 ```
+
+Then upload the zip at [central.sonatype.com](https://central.sonatype.com): **Publish** → **Publish Component**. The deployment name is only a label in the portal (for example `rustbridge X.Y.Z`); the Maven coordinates come from the POMs in the zip. When the deployment shows **Validated**, press **Publish**. It reaches Maven Central in 10–30 minutes.
 
 ### C#
 
