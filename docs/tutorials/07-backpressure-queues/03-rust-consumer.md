@@ -278,7 +278,7 @@ fn run_concurrent_demo(
                 let _response: SleepResponse =
                     plugin.call_typed("sleep", &SleepRequest { duration_ms: sleep_ms })?;
 
-                println!("  [{id}] Completed after {:?}", start.elapsed());
+                println!("  [{id}] Completed after {:.2?}", start.elapsed());
                 Ok(())
             })
         })
@@ -299,7 +299,7 @@ fn run_concurrent_demo(
     }
 
     let total = start.elapsed();
-    println!("\nTotal time: {total:?}");
+    println!("\nTotal time: {total:.2?}");
     println!(
         "  (Expected ~{}ms for {} x {}ms if serialized)",
         thread_count as u64 * sleep_ms,
@@ -328,7 +328,7 @@ fn run_backpressure_demo(
 
                 let complete_time = start.elapsed();
                 println!(
-                    "  [{id:02}] Submit@{:?}, Complete@{:?}",
+                    "  [{id:02}] Submit@{:.2?}, Complete@{:.2?}",
                     submit_time, complete_time
                 );
                 Ok(())
@@ -350,7 +350,7 @@ fn run_backpressure_demo(
         return Err(ConsumerError::InvalidResponse(errors.join("; ")));
     }
 
-    println!("\nTotal time: {:?}", start.elapsed());
+    println!("\nTotal time: {:.2?}", start.elapsed());
 
     Ok(())
 }
@@ -396,8 +396,8 @@ Total time: 1.01s
   (Expected ~1000ms for 10 x 100ms if serialized)
 
 Demo 3: Backpressure (queue size = 5)
-  [00] Submit@1.23ms, Complete@52.45ms
-  [01] Submit@1.45ms, Complete@103.67ms
+  [00] Submit@504.24µs, Complete@53.23ms
+  [01] Submit@512.87µs, Complete@103.67ms
   ...
   [18] Submit@1.67ms, Complete@1.00s
   [19] Submit@1.89ms, Complete@1.05s
@@ -438,11 +438,17 @@ let (work_tx, work_rx) = bounded::<WorkItem>(queue_size);
 ```rust
 let (response_tx, response_rx) = crossbeam_channel::bounded(1);
 
-// Send work item with response channel
-self.work_tx.send(work_item)?;
+// Send work item with response channel (blocks while the queue is full)
+self.work_tx
+    .as_ref()
+    .ok_or_else(|| "Plugin shut down".to_string())?
+    .send(work_item)
+    .map_err(|_| "Plugin shut down".to_string())?;
 
 // Wait for response
-response_rx.recv()?
+response_rx
+    .recv()
+    .map_err(|_| "Worker thread terminated".to_string())?
 ```
 
 - **Bridge**: Connects the caller's blocking recv to the worker's response

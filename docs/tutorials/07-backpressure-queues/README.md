@@ -62,6 +62,16 @@ Skip this pattern when:
 - **Independent requests**: Requests don't share state and can run in parallel
 - **Low latency critical**: The serialization overhead is unacceptable
 
+## Prerequisites
+
+Before starting this chapter:
+
+- **Completed the [Getting Started Guide](../../GETTING_STARTED.md)** (understanding plugin structure and message types)
+- **Language-specific setup**:
+  - C#: .NET 10+
+  - Python: Python 3.11+
+  - Rust: Rust 1.95+
+
 ## Project Setup
 
 First, scaffold a new project with all consumer types:
@@ -234,16 +244,6 @@ Implement synchronized access in Python using `queue.Queue` and `concurrent.futu
 
 Implement synchronized access in Rust using `crossbeam-channel` and `std::thread`.
 
-## Prerequisites
-
-Before starting this chapter:
-
-- **Completed the [Getting Started Guide](../../GETTING_STARTED.md)** (understanding plugin structure and message types)
-- **Language-specific setup**:
-  - C#: .NET 10+
-  - Python: Python 3.11+
-  - Rust: Rust 1.95+
-
 ## Key Concepts
 
 ### Backpressure
@@ -286,7 +286,6 @@ By completing this chapter, you'll understand:
 - Implementing backpressure with bounded queues
 - Using futures/promises for async result delivery
 - Graceful shutdown patterns for worker threads
-- Testing concurrent access patterns
 
 ## Next Steps
 

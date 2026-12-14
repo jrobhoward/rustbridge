@@ -26,10 +26,9 @@ such as `python3.13 -m venv .venv` from Homebrew.
 
 ## Verify the Generated Consumer
 
-Copy the bundle and verify it works:
+You copied the bundle here when you set up the project. Check that the generated consumer works:
 
 ```bash
-cp ../../target/bundle/sync-demo-0.1.0.rbp .
 python main.py
 ```
 
@@ -100,12 +99,9 @@ import queue
 import threading
 from concurrent.futures import Future
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any
 
-from rustbridge.core.plugin_exception import PluginException
 from rustbridge.native.native_plugin import NativePlugin
-
-T = TypeVar("T")
 
 
 @dataclass
@@ -281,7 +277,7 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import Future, as_completed
+from concurrent.futures import as_completed
 
 from rustbridge.core import BundleLoader
 
