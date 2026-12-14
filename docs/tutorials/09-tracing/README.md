@@ -240,7 +240,9 @@ On Windows, the provider is an ETW provider named `rustbridge`, with the GUID `{
 
 - **Requests and responses can contain sensitive data.** Anyone who can trace the process can read them. Be careful where you save the output.
 - With no tracer attached, the probes have no measurable cost. While you trace, each probe takes about a microsecond.
-- `bpftrace` shows the first 64 bytes of a request or response. Set `BPFTRACE_MAX_STRLEN` to see more.
+- `bpftrace` shows the first 64 bytes of a request or response. With `bpftrace` 0.20 (the version in Ubuntu 24.04),
+  that's the most `slow.bt` can show: setting `BPFTRACE_MAX_STRLEN` higher, even to 96, makes it fail with "BPF stack
+  limit is exceeded". Newer versions of `bpftrace` may accept a larger value, but this hasn't been tested.
 - If the process has loaded several plugins with probes, use `bpftrace` 0.25 or later. Version 0.20 shows only one of them, and shows its calls twice.
 - On macOS, `dtrace` cannot trace a program signed with the hardened runtime, or one that comes with macOS, such as `/usr/bin/python3`. Python from Homebrew works.
 - On macOS, read a request or response with `copyinstr` in the clause that prints it, as `slow.d` does. `dtrace` can damage text that it keeps in a variable.
