@@ -47,7 +47,8 @@ Add Software Bill of Materials for dependency transparency.
 
 ## Prerequisites
 
-- Completed the [Getting Started Guide](../../GETTING_STARTED.md) or have a working plugin
+- The `json-plugin` from [Chapter 3](../03-json-plugin/README.md), in `$RUSTBRIDGE_WORKSPACE/json-plugin`. Every section
+  uses it.
 - rustbridge CLI installed
 - Basic familiarity with command-line tools
 

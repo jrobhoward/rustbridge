@@ -51,8 +51,8 @@ This creates `my-project.key` (secret) and `my-project.pub` (public).
 rustbridge keygen --algorithm ed25519 --output ~/.rustbridge/signing-ed25519.key
 ```
 
-Use an Ed25519 key if your users load bundles with a rustbridge release before 3.1, which cannot verify SLH-DSA
-signatures. To serve both, sign with both keys, as shown below.
+Use an Ed25519 key if your users load bundles with a loader older than rustbridge 3.1 (Java/Kotlin, C# or Python
+before 2.1, Go before v0.12), which cannot verify SLH-DSA signatures. To serve both, sign with both keys, as shown below.
 
 ## Create a Signed Bundle
 
@@ -78,7 +78,8 @@ Give `--sign-key` twice, once with an SLH-DSA key and once with an Ed25519 key:
 rustbridge pack --sign-key ~/.rustbridge/signing.key --sign-key ~/.rustbridge/signing-ed25519.key
 ```
 
-You'll be asked for each key's password (`RUSTBRIDGE_SIGNING_KEY_PASSWORD` is used for both). The bundle then has a
+You'll be asked for each key's password. `RUSTBRIDGE_SIGNING_KEY_PASSWORD` is used for both keys, so to use it, give
+both keys the same password. The bundle then has a
 `.minisig2` and a `.minisig` signature for each file. A loader checks the signatures that match the key it trusts and
 ignores the others, so older loaders keep working with your Ed25519 key while newer ones can use the SLH-DSA key.
 
@@ -108,7 +109,13 @@ Files:
   lib/linux-x86_64/release/libjson_plugin.so.minisig2
 ```
 
-An Ed25519 key writes `.minisig` files instead, and signing with both keys writes both.
+This is a bundle signed with the SLH-DSA key alone. An Ed25519 key writes `.minisig` files instead. If you just signed
+with both keys, you also see an `Ed25519 (.minisig): RW...` line and a `.minisig` file next to each `.minisig2` file.
+
+The signatures cover `manifest.json` and each library. Schemas (Section 2) are covered too, through the checksum the
+signed manifest records for each one, which loaders check when they read a schema. The SBOM, NOTICES and LICENSE files
+(Sections 3 and 4) are not: the manifest names them but records no checksum, so a changed copy still loads. If your
+users rely on those files, give them a way to check them separately, such as publishing their checksums.
 
 The manifest also includes the public key, in `slh_dsa_public_key` for an SLH-DSA key or `public_key` for an Ed25519
 key:
@@ -138,7 +145,7 @@ var bundleLoader = BundleLoader.builder()
     .build();
 
 // Disable verification (development only!)
-var bundleLoader = BundleLoader.builder()
+var unverifiedLoader = BundleLoader.builder()
     .bundlePath("json-plugin-0.1.0.rbp")
     .verifySignatures(false)
     .build();
@@ -165,7 +172,7 @@ using var bundleLoader = BundleLoader.Create()
     .Build();
 
 // Disable verification (development only!)
-using var bundleLoader = BundleLoader.Create()
+using var unverifiedLoader = BundleLoader.Create()
     .WithBundlePath("json-plugin-0.1.0.rbp")
     .WithSignatureVerification(false)
     .Build();

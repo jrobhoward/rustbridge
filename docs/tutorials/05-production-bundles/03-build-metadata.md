@@ -21,6 +21,18 @@ By default, `rustbridge pack` (and `rustbridge bundle create`) automatically col
 - rustbridge CLI version
 - Git information (if in a git repository)
 
+`rustbridge new` doesn't create a git repository. To see the git information in this section, make one and commit your
+project first:
+
+```bash
+cd $RUSTBRIDGE_WORKSPACE/json-plugin
+git init
+git add .
+git commit -m "Initial commit"
+```
+
+Then build a bundle:
+
 ```bash
 rustbridge pack --no-sign
 ```
@@ -206,18 +218,24 @@ Build Info:
   Compiler: rustc 1.95.0
   Git commit: a1b2c3d4...
   Git branch: main
+  Git tag: v0.1.0
+  Dirty: false
   Custom metadata:
     repository: https://github.com/jrobhoward/rustbridge
     ci_job_id: 12345
     pipeline: release
 ```
 
+`Git tag` appears only if the commit has a tag. The custom keys can be listed in any order.
+
 > **Note**: Custom metadata is purely informational. rustbridge doesn't validate or use these values—they're for your
 > own documentation and tooling purposes.
 
 ## Variant-Specific Build Info
 
-Each library variant can have its own build metadata:
+Each library variant can also have its own build metadata. The CLI doesn't write it: tools that build bundles with the
+Rust `rustbridge-bundle` crate can set it with `BundleBuilder::add_library_variant_with_build`. In the manifest it looks
+like this:
 
 ```json
 {
@@ -328,7 +346,8 @@ The `--license` flag lets you include your plugin's own LICENSE file in the bund
 
 ### Including Your License
 
-With a `LICENSE` file in your project:
+`rustbridge new` doesn't create a `LICENSE` file, so add one to the project first, such as the text of the MIT or
+Apache-2.0 license. Then:
 
 ```bash
 rustbridge bundle create \

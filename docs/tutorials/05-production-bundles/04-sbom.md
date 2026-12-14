@@ -146,12 +146,15 @@ The manifest references the SBOM files:
 }
 ```
 
+The manifest records only the paths, not checksums, so the bundle's signatures don't cover the SBOM files (see
+[What Gets Signed?](./01-code-signing.md#what-gets-signed)).
+
 ## Extract SBOM from Bundle
 
 ### Command Line
 
 ```bash
-unzip -j json-plugin-0.1.0.rbp "sbom/*" -d extracted
+unzip -j json-plugin-0.1.0.rbp "sbom/*" -d extracted-sbom
 ```
 
 ### Java
@@ -198,7 +201,7 @@ with zipfile.ZipFile("json-plugin-0.1.0.rbp", "r") as zf:
     "tools": [
       {
         "name": "cargo-sbom",
-        "version": "1.0.0"
+        "version": "0.10.0"
       }
     ],
     "component": {
@@ -259,6 +262,9 @@ Generate NOTICES.txt:
 cargo install cargo-about --features cli
 cargo about generate about.hbs -o NOTICES.txt
 ```
+
+`cargo about` warns `crate 'json-plugin 0.1.0' doesn't have a license field` until you add your plugin's license to
+`[package]` in `Cargo.toml`, such as `license = "MIT"`.
 
 Then add it to the bundle:
 

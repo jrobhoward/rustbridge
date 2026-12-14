@@ -29,6 +29,9 @@ cd $RUSTBRIDGE_WORKSPACE/json-plugin
 rustbridge pack --no-sign
 ```
 
+`--no-sign` keeps the bundles in this section and the next unsigned, so you aren't asked for your key's password each
+time. Sign release bundles as in Section 1.
+
 You can ignore a warning that the release library appears out of date. You only changed `Cargo.toml`, which Cargo doesn't rebuild the library for. The warning comes back on each `rustbridge pack` in this chapter, until you next change the plugin's source and build it.
 
 This parses your Rust source file, finds the message types (structs that derive `Message`, or both `Serialize` and `Deserialize`), generates a JSON Schema file, and embeds it in the bundle. The doc comments (`///`) on the types become `description` fields.

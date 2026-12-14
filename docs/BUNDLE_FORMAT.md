@@ -455,6 +455,10 @@ Each signed file has a signature file next to it, named after the file and the a
 A bundle signed with an algorithm has a signature of that algorithm for the manifest and for
 every library.
 
+Schemas are covered through the manifest: it records a checksum for each schema, which loaders
+check when they read one. The SBOM, notices and license files are not covered. The manifest
+records only their paths, so a loader cannot tell if they were changed.
+
 ### Public Keys in Manifest
 
 The manifest names the keys the bundle was signed with, one field per algorithm:
