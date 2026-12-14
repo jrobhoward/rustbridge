@@ -180,9 +180,34 @@ func TestVerify___WrongKeyID___ReturnsFalse(t *testing.T) {
 	}
 }
 
-// The signature test cases shared by every loader.
+// The Ed25519 signature test cases shared by every loader.
 func TestVerify___SharedVectors___MatchExpectedResult(t *testing.T) {
-	data, err := os.ReadFile("../crates/rustbridge-bundle/testdata/minisign_vectors.json")
+	testSharedVectors(t, "minisign_vectors.json")
+}
+
+// The SLH-DSA signature test cases shared by every loader.
+func TestVerify___SharedSlhDsaVectors___MatchExpectedResult(t *testing.T) {
+	testSharedVectors(t, "minisign2_vectors.json")
+}
+
+func TestSignatureSuffix___EachAlgorithm___NamesItsFiles(t *testing.T) {
+	for key, want := range map[string]string{
+		"RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn": ".minisig",
+		"U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj": ".minisig2",
+	} {
+		verifier, err := NewMinisignVerifier(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := verifier.signatureSuffix(); got != want {
+			t.Errorf("signatureSuffix() = %q, want %q", got, want)
+		}
+	}
+}
+
+func testSharedVectors(t *testing.T, file string) {
+	data, err := os.ReadFile("../crates/rustbridge-bundle/testdata/" + file)
 	if os.IsNotExist(err) {
 		t.Skip("shared test vectors are only in the rustbridge repository")
 	}

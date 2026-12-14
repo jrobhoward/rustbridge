@@ -482,3 +482,143 @@ func TestBundleLoaderLoad___ValidBundle___RemovesTempDirOnClose(t *testing.T) {
 		t.Fatalf("temp dir %s still exists after Close (stat error: %v)", cleanupDir, err)
 	}
 }
+
+const (
+	slhDsaKey      = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj"
+	otherSlhDsaKey = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftk"
+)
+
+// slhDsaBundle returns the path of the shared test bundle signed with SLH-DSA only.
+func slhDsaBundle(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(filepath.Dir(signedBundle(t)), "signed-slh-dsa.rbp")
+}
+
+// copyReplacing copies a bundle into a temporary directory, replacing one file in it.
+func copyReplacing(t *testing.T, source, name string, contents []byte) string {
+	t.Helper()
+	original, err := zip.OpenReader(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	var buf bytes.Buffer
+	replaced := zip.NewWriter(&buf)
+	for _, file := range original.File {
+		data := contents
+		if file.Name != name {
+			data, err = readZipEntry(&original.Reader, file.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		w, err := replaced.Create(file.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := replaced.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "copy.rbp")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestExtractLibrary___SlhDsaTrustedKey___Succeeds(t *testing.T) {
+	for _, bundle := range []string{signedBundle(t), slhDsaBundle(t)} {
+		loader := NewBundleLoader(WithTrustedPublicKey(slhDsaKey))
+
+		_, err := loader.ExtractLibrary(bundle, t.TempDir())
+
+		if err != nil {
+			t.Errorf("%s: %v", bundle, err)
+		}
+	}
+}
+
+func TestGetManifest___OtherSlhDsaTrustedKey___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(otherSlhDsaKey))
+
+	_, err := loader.GetManifest(signedBundle(t))
+
+	if err == nil || !strings.Contains(err.Error(), "verification failed") {
+		t.Errorf("error = %v, want a verification failure", err)
+	}
+}
+
+func TestGetManifest___SlhDsaOnlyBundleWithEd25519Key___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+	_, err := loader.GetManifest(slhDsaBundle(t))
+
+	if err == nil || !strings.Contains(err.Error(), "manifest.json.minisig not found") {
+		t.Errorf("error = %v, want one that says manifest.json.minisig is missing", err)
+	}
+}
+
+func TestExtractLibrary___Ed25519Key___IgnoresBadSlhDsaSignature(t *testing.T) {
+	bundle := copyReplacing(t, signedBundle(t), "lib/libtest.so.minisig2", []byte("bad"))
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+	_, err := loader.ExtractLibrary(bundle, t.TempDir())
+
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestExtractLibrary___SlhDsaKeyWithBadSlhDsaSignature___ReturnsError(t *testing.T) {
+	bundle := copyReplacing(t, signedBundle(t), "lib/libtest.so.minisig2", []byte("bad"))
+	loader := NewBundleLoader(WithTrustedPublicKey(slhDsaKey))
+
+	_, err := loader.ExtractLibrary(bundle, t.TempDir())
+
+	if err == nil {
+		t.Error("a bad SLH-DSA signature was accepted")
+	}
+}
+
+func TestExtractLibrary___EmbeddedKeys___ChecksEveryAlgorithm(t *testing.T) {
+	cases := []struct {
+		bundle   string
+		broken   string
+		succeeds bool
+	}{
+		{signedBundle(t), "", true},
+		{slhDsaBundle(t), "", true},
+		{signedBundle(t), "lib/libtest.so.minisig", false},
+		{signedBundle(t), "lib/libtest.so.minisig2", false},
+	}
+	for _, c := range cases {
+		bundle := c.bundle
+		if c.broken != "" {
+			bundle = copyReplacing(t, bundle, c.broken, []byte("bad"))
+		}
+		loader := NewBundleLoader(WithEmbeddedKeyIntegrityOnly())
+
+		_, err := loader.ExtractLibrary(bundle, t.TempDir())
+
+		if (err == nil) != c.succeeds {
+			t.Errorf("%s with %q broken: error = %v, want success %v", c.bundle, c.broken, err, c.succeeds)
+		}
+	}
+}
+
+func TestGetManifest___SlhDsaOnlyBundle___HasSlhDsaKeyOnly(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(slhDsaKey))
+
+	manifest, err := loader.GetManifest(slhDsaBundle(t))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.PublicKey != "" || manifest.SlhDsaPublicKey != slhDsaKey {
+		t.Errorf("keys = %q, %q; want only the SLH-DSA key", manifest.PublicKey, manifest.SlhDsaPublicKey)
+	}
+}

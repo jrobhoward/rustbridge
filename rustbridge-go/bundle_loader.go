@@ -32,15 +32,16 @@ func WithVerifySignatures(verify bool) BundleOption {
 
 // WithTrustedPublicKey sets the minisign public key that the bundle's signatures must match.
 // It is required unless signature verification is turned off. Get the key from the plugin's
-// author, not from the bundle.
+// author, not from the bundle. An Ed25519 key ("RW...") checks the bundle's Ed25519
+// signatures and an SLH-DSA key ("U0...") its SLH-DSA signatures; the others are ignored.
 func WithTrustedPublicKey(key string) BundleOption {
 	return func(bl *BundleLoader) {
 		bl.trustedPublicKey = key
 	}
 }
 
-// WithEmbeddedKeyIntegrityOnly verifies signatures against the key inside the bundle when
-// there is no trusted public key. This detects corruption, but not tampering: anyone can
+// WithEmbeddedKeyIntegrityOnly verifies signatures against the keys inside the bundle, of
+// every algorithm it has a key for, when there is no trusted public key. This detects corruption, but not tampering: anyone can
 // change a bundle and sign it again with their own key.
 func WithEmbeddedKeyIntegrityOnly() BundleOption {
 	return func(bl *BundleLoader) {
@@ -266,71 +267,96 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 	return outputPath, nil
 }
 
-// verificationKey returns the public key that signatures must match.
-func (bl *BundleLoader) verificationKey(manifest *BundleManifest) (string, error) {
+// verifiers returns the verifiers that signatures must pass: the trusted key's, or with
+// WithEmbeddedKeyIntegrityOnly one for each key in the manifest. A key's algorithm chooses
+// the signature files checked: .minisig for an Ed25519 key, .minisig2 for an SLH-DSA key.
+// Signatures of other algorithms are ignored.
+func (bl *BundleLoader) verifiers(manifest *BundleManifest) ([]*MinisignVerifier, error) {
 	if bl.trustedPublicKey != "" {
-		return bl.trustedPublicKey, nil
+		verifier, err := NewMinisignVerifier(bl.trustedPublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("invalid public key: %w", err)
+		}
+		return []*MinisignVerifier{verifier}, nil
 	}
 	if !bl.embeddedKeyIntegrityOnly {
-		return "", errors.New("no trusted public key to verify the bundle's signatures with: " +
+		return nil, errors.New("no trusted public key to verify the bundle's signatures with: " +
 			"set one with WithTrustedPublicKey, or turn verification off with WithVerifySignatures(false)")
 	}
-	if manifest.PublicKey == "" {
-		return "", errors.New("the bundle does not contain a public key")
+	var verifiers []*MinisignVerifier
+	for _, embedded := range []struct{ key, field, suffix string }{
+		{manifest.PublicKey, "public_key", ".minisig"},
+		{manifest.SlhDsaPublicKey, "slh_dsa_public_key", ".minisig2"},
+	} {
+		if embedded.key == "" {
+			continue
+		}
+		verifier, err := NewMinisignVerifier(embedded.key)
+		if err != nil {
+			return nil, fmt.Errorf("invalid public key: %w", err)
+		}
+		if verifier.signatureSuffix() != embedded.suffix {
+			return nil, fmt.Errorf("the manifest's %s is a key of the wrong algorithm", embedded.field)
+		}
+		verifiers = append(verifiers, verifier)
 	}
-	return manifest.PublicKey, nil
+	if len(verifiers) == 0 {
+		return nil, errors.New("the bundle does not contain a public key")
+	}
+	return verifiers, nil
+}
+
+// readSignature reads the signature of path that verifier checks.
+func readSignature(z *zip.Reader, path string, verifier *MinisignVerifier) (string, error) {
+	sigPath := path + verifier.signatureSuffix()
+	sigData, err := readZipEntry(z, sigPath)
+	if err != nil {
+		return "", fmt.Errorf("signature verification enabled but %s not found in bundle", sigPath)
+	}
+	return string(sigData), nil
 }
 
 func (bl *BundleLoader) verifyManifestSignature(z *zip.Reader, manifest *BundleManifest, manifestData []byte) error {
-	publicKey, err := bl.verificationKey(manifest)
+	verifiers, err := bl.verifiers(manifest)
 	if err != nil {
 		return err
 	}
 
-	sigData, err := readZipEntry(z, "manifest.json.minisig")
-	if err != nil {
-		return errors.New("signature verification enabled but manifest.json.minisig not found in bundle")
-	}
-
-	verifier, err := NewMinisignVerifier(publicKey)
-	if err != nil {
-		return fmt.Errorf("invalid public key: %w", err)
-	}
-
-	valid, err := verifier.Verify(manifestData, string(sigData))
-	if err != nil {
-		return fmt.Errorf("manifest signature verification error: %w", err)
-	}
-	if !valid {
-		return errors.New("manifest signature verification failed")
+	for _, verifier := range verifiers {
+		signature, err := readSignature(z, "manifest.json", verifier)
+		if err != nil {
+			return err
+		}
+		valid, err := verifier.Verify(manifestData, signature)
+		if err != nil {
+			return fmt.Errorf("manifest signature verification error: %w", err)
+		}
+		if !valid {
+			return errors.New("manifest signature verification failed")
+		}
 	}
 
 	return nil
 }
 
 func (bl *BundleLoader) verifyLibrarySignature(z *zip.Reader, manifest *BundleManifest, libraryPath string, libraryData []byte) error {
-	publicKey, err := bl.verificationKey(manifest)
+	verifiers, err := bl.verifiers(manifest)
 	if err != nil {
 		return err
 	}
 
-	sigPath := libraryPath + ".minisig"
-	sigData, err := readZipEntry(z, sigPath)
-	if err != nil {
-		return fmt.Errorf("signature verification enabled but %s not found in bundle", sigPath)
-	}
-
-	verifier, err := NewMinisignVerifier(publicKey)
-	if err != nil {
-		return fmt.Errorf("invalid public key: %w", err)
-	}
-
-	valid, err := verifier.Verify(libraryData, string(sigData))
-	if err != nil {
-		return fmt.Errorf("library signature verification error: %w", err)
-	}
-	if !valid {
-		return fmt.Errorf("library signature verification failed: %s", libraryPath)
+	for _, verifier := range verifiers {
+		signature, err := readSignature(z, libraryPath, verifier)
+		if err != nil {
+			return err
+		}
+		valid, err := verifier.Verify(libraryData, signature)
+		if err != nil {
+			return fmt.Errorf("library signature verification error: %w", err)
+		}
+		if !valid {
+			return fmt.Errorf("library signature verification failed: %s", libraryPath)
+		}
 	}
 
 	return nil
