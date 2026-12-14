@@ -13,12 +13,20 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum BundleError {
     /// I/O error during file operations.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
 
     /// JSON parsing or serialization error.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("JSON error: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(serde_json::Error),
 
     /// Error reading or writing the bundle's ZIP container.
     #[error("Archive error: {0}")]
@@ -71,6 +79,20 @@ pub enum BundleError {
     /// A signing key could not be read or decrypted.
     #[error("Invalid signing key: {0}")]
     InvalidSigningKey(String),
+}
+
+// Written out instead of `#[from]`, which would also make the wrapped error the
+// `source`, so that a printed error chain would show its message twice.
+impl From<std::io::Error> for BundleError {
+    fn from(err: std::io::Error) -> Self {
+        BundleError::Io(err)
+    }
+}
+
+impl From<serde_json::Error> for BundleError {
+    fn from(err: serde_json::Error) -> Self {
+        BundleError::Json(err)
+    }
 }
 
 /// An error from the ZIP library that reads and writes bundles.
@@ -196,6 +218,27 @@ mod tests {
         let err = BundleError::SchemaMismatch("checksums differ".to_string());
 
         assert_eq!(err.to_string(), "Schema mismatch: checksums differ");
+    }
+
+    #[test]
+    fn BundleError___io___has_no_source() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "file not found");
+
+        let err: BundleError = io_err.into();
+
+        assert_eq!(err.to_string(), "I/O error: file not found");
+        assert!(StdError::source(&err).is_none());
+    }
+
+    #[test]
+    fn BundleError___json___has_no_source() {
+        let json_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        let json_msg = json_err.to_string();
+
+        let err: BundleError = json_err.into();
+
+        assert_eq!(err.to_string(), format!("JSON error: {json_msg}"));
+        assert!(StdError::source(&err).is_none());
     }
 
     #[test]

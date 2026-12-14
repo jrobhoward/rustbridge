@@ -23,12 +23,20 @@ pub enum ConsumerError {
     InitFailed(String),
 
     /// Plugin call failed.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("plugin call failed: {0}")]
-    CallFailed(#[from] rustbridge_core::PluginError),
+    CallFailed(rustbridge_core::PluginError),
 
     /// Bundle loading error.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("bundle error: {0}")]
-    Bundle(#[from] rustbridge_bundle::BundleError),
+    Bundle(rustbridge_bundle::BundleError),
 
     /// Failed to parse response from plugin.
     #[error("invalid response: {0}")]
@@ -47,12 +55,46 @@ pub enum ConsumerError {
     MissingSymbol(String),
 
     /// I/O error.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
 
     /// Serialization error.
+    ///
+    /// The message includes the wrapped error's message, so
+    /// [`source`](std::error::Error::source) returns `None` rather than
+    /// repeating it. Match on the variant to reach the wrapped error.
     #[error("serialization error: {0}")]
-    Serialization(#[from] serde_json::Error),
+    Serialization(serde_json::Error),
+}
+
+// Written out instead of `#[from]`, which would also make the wrapped error the
+// `source`, so that a printed error chain would show its message twice.
+impl From<rustbridge_core::PluginError> for ConsumerError {
+    fn from(err: rustbridge_core::PluginError) -> Self {
+        ConsumerError::CallFailed(err)
+    }
+}
+
+impl From<rustbridge_bundle::BundleError> for ConsumerError {
+    fn from(err: rustbridge_bundle::BundleError) -> Self {
+        ConsumerError::Bundle(err)
+    }
+}
+
+impl From<std::io::Error> for ConsumerError {
+    fn from(err: std::io::Error) -> Self {
+        ConsumerError::Io(err)
+    }
+}
+
+impl From<serde_json::Error> for ConsumerError {
+    fn from(err: serde_json::Error) -> Self {
+        ConsumerError::Serialization(err)
+    }
 }
 
 /// Result type for consumer operations.
@@ -110,6 +152,26 @@ mod tests {
             panic!("expected ConsumerError::LibraryLoad, got {err:?}");
         };
         assert!(StdError::source(load).is_some());
+    }
+
+    #[test]
+    fn ConsumerError___bundle_io___prints_message_once() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "file not found");
+        let bundle_err: rustbridge_bundle::BundleError = io_err.into();
+
+        let err: ConsumerError = bundle_err.into();
+
+        assert_eq!(err.to_string(), "bundle error: I/O error: file not found");
+        assert!(StdError::source(&err).is_none());
+    }
+
+    #[test]
+    fn ConsumerError___call_failed___has_no_source() {
+        let err: ConsumerError =
+            rustbridge_core::PluginError::HandlerError("boom".to_string()).into();
+
+        assert!(err.to_string().contains("boom"));
+        assert!(StdError::source(&err).is_none());
     }
 
     #[test]

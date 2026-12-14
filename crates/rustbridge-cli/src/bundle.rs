@@ -112,25 +112,19 @@ pub fn create(
     // Add schema files
     for (source, archive_name) in schema_files {
         println!("  Adding schema: {source} -> schema/{archive_name}");
-        builder = builder
-            .add_schema_file(source, archive_name)
-            .with_context(|| format!("Failed to add schema file: {source}"))?;
+        builder = builder.add_schema_file(source, archive_name)?;
     }
 
     // Add notices file if provided
     if let Some(notices) = notices_path {
         println!("  Adding notices: {notices}");
-        builder = builder
-            .add_notices_file(&notices)
-            .with_context(|| format!("Failed to add notices file: {notices}"))?;
+        builder = builder.add_notices_file(&notices)?;
     }
 
     // Add license file if provided
     if let Some(license) = license_path {
         println!("  Adding license: {license}");
-        builder = builder
-            .add_license_file(&license)
-            .with_context(|| format!("Failed to add license file: {license}"))?;
+        builder = builder.add_license_file(&license)?;
     }
 
     // Add SBOM files
@@ -139,9 +133,7 @@ pub fn create(
 
         for (source, archive_name) in sbom_files {
             println!("  Adding SBOM: {source} -> sbom/{archive_name}");
-            builder = builder
-                .add_sbom_file(source, archive_name)
-                .with_context(|| format!("Failed to add SBOM file: {source}"))?;
+            builder = builder.add_sbom_file(source, archive_name)?;
 
             // Update SBOM metadata based on file name
             let archive_path = format!("sbom/{archive_name}");
