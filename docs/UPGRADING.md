@@ -7,12 +7,17 @@ The [changelog](../CHANGELOG.md) lists every change.
 
 ## From 3.0 to 3.1
 
-3.1 is a minor release: nothing that compiled or loaded with 3.0 needs to change. The host packages that go with it are Java/Kotlin, C# and Python 2.1, Go v0.12 and Erlang 2.1.
+3.1 is a minor release: apart from the Rust version, nothing that compiled or loaded with 3.0 needs to change. The host packages that go with it are Java/Kotlin, C# and Python 2.1, Go v0.12 and Erlang 2.1.
 
-- **Rust 1.95.** Plugins and Rust applications need Rust 1.95 or later, up from 1.93.1, because a dependency (`parking_lot` 0.13) needs it.
+- **Rust 1.95.** Plugins and Rust applications need Rust 1.95 or later, up from 1.93.1, because a dependency (`parking_lot` 0.13) needs it. So does the Erlang app: `rebar3 compile` builds its port driver with your `cargo`.
 - **SLH-DSA signatures.** Bundles can now be signed with SLH-DSA-SHA2-128s, a post-quantum algorithm, as well as Ed25519. The 3.1 loaders verify both: a trusted key starting `U0` checks the bundle's SLH-DSA signatures (`.minisig2` files), and one starting `RW` its Ed25519 signatures (`.minisig` files), as before. See [Code Signing](./BUNDLE_FORMAT.md#code-signing-optional).
 - **`rustbridge keygen` makes SLH-DSA keys by default.** Loaders before 3.1 cannot verify SLH-DSA signatures, and fail to load a bundle that has only those. If your users have not all upgraded, keep signing with your Ed25519 key (`rustbridge keygen --algorithm ed25519` makes a new one), or sign with both: give `--sign-key` twice, once with each key. Your existing Ed25519 keys keep working.
-- **The CLI refuses a mismatched key pair.** Signing stops with an error if the `.pub` file next to a secret key holds a different key, rather than putting the wrong public key in the manifest.
+- **The CLI refuses a mismatched key pair.** Signing stops with an error if the `.pub` file next to a secret key holds a different key, rather than putting the wrong public key in the manifest. In Rust code, `SigningKey::from_minisign` returns `BundleError::InvalidSigningKey` for such a pair. Before, the bundle was written and failed verification later.
+- **Java and Kotlin projects need an SLF4J backend.** Projects made by `rustbridge new` from 3.1 on include `slf4j-simple`. In a project made earlier, SLF4J prints "No SLF4J providers were found" and drops rustbridge's log messages, including its warnings. Add your usual backend, or `slf4j-simple`:
+  ```kotlin
+  runtimeOnly("org.slf4j:slf4j-simple:2.0.20")
+  ```
+- **C#: one new dependency.** `RustBridge.Core` 2.1 depends on `BouncyCastle.Cryptography` 2.7.0 (MIT licence), which verifies SLH-DSA signatures. The Python and Go packages verify them with their own code and add no dependency.
 - **Install the CLI with `--locked`:** `cargo install rustbridge-cli --locked`. It builds with the dependency versions rustbridge was tested with.
 
 ## From 1.x or 2.x to 3.0
