@@ -29,6 +29,7 @@ The project structure:
 ```
 regex-plugin/
 ├── Cargo.toml           # Dependencies and crate config
+├── build.rs             # Keeps the library loaded after the plugin is closed
 ├── src/
 │   └── lib.rs           # Plugin implementation
 └── .gitignore

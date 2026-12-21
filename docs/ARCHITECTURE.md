@@ -990,11 +990,11 @@ rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/
 
 ### Plugin Reload and Multiple Instances
 
-**Plugin Reload**: Possible but Advanced
+**Plugin Reload**: Possible but Not Recommended
 - Nothing in rustbridge intentionally prevents or prohibits unloading and reloading plugins
 - The framework cleans up all framework-managed state during shutdown
 - However, dynamic library unloading is inherently fragile (global state, background threads, third-party library side effects)
-- Load each plugin once and keep it open. Loading the same bundle repeatedly uses more memory and file descriptors each time, at least on macOS. See [Loading a Bundle Repeatedly](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly)
+- Load each plugin once and keep it open. Loading the same bundle repeatedly uses more memory and file descriptors each time, and unloading a library can crash the host on Linux. See [Known Issues](./PLUGIN_LIFECYCLE.md#known-issues)
 - **Recommendation:** Prefer restarting the process over dynamic reload. See [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) for details
 
 **Multiple Plugin Instances**: One Instance Per Library Recommended
@@ -1056,13 +1056,13 @@ The shared logging state is an intentional trade-off:
 1. **Async FFI API**: `plugin_call_async()` with completion callbacks
 2. **Streaming**: Bidirectional streaming for large data
 3. **Metrics**: Built-in performance metrics export
-4. **Hot reload**: Plugin update without process restart
 
 ### Not Planned
 
-1. **Shared memory transport**: Complexity outweighs benefits
-2. **Custom allocators**: Standard allocator is sufficient
-3. **Multiple runtime support**: Tokio-only simplifies API
+1. **Hot reload**: Updating a plugin without restarting the process. Rust libraries cannot be unloaded cleanly ([why](./PLUGIN_LIFECYCLE.md#known-issues))
+2. **Shared memory transport**: Complexity outweighs benefits
+3. **Custom allocators**: Standard allocator is sufficient
+4. **Multiple runtime support**: Tokio-only simplifies API
 
 ## Design Principles
 

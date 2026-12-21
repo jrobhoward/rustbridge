@@ -588,8 +588,8 @@ kripke -workers auto -config LogCallback.cfg LogCallback.tla
 # Soak: the whole call path on real threads while plugin instances come and go
 RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture
 
-# Leak check (20 s, macOS or Linux with glibc): heap memory, file descriptors and loaded
-# libraries must not keep growing while the same work is repeated
+# Leak check (20 s, macOS or Linux with glibc): heap memory, file descriptors, TLS
+# keys and loaded libraries must not keep growing while the same work is repeated
 cargo build --release -p hello-plugin
 cargo run --release -p rustbridge-consumer --example leak_check
 
@@ -605,8 +605,7 @@ top of `crates/rustbridge-ffi/tests/soak_tests.rs`.
 
 The leak check exits with 1 if something leaked and 2 if it could not be done. It covers a Rust host
 and the plugin, not the other languages' packages. Loading a bundle repeatedly has an allowance for
-[what it is known to leave behind](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly). That was
-measured on macOS, so the allowances may need adjusting the first time it runs on Linux.
+[what it is known to leave behind](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly).
 
 ## CI Testing
 

@@ -544,21 +544,41 @@ static HANDLER_REGISTRY: Mutex<HandlerRegistry> = Mutex::new(HandlerRegistry {
 pub fn register_binary_handler(message_id: u32, handler: BinaryMessageHandler) {
     let mut registry = HANDLER_REGISTRY.lock();
     let current = BINARY_HANDLERS.load(Ordering::Acquire);
-    let mut table = if current.is_null() {
-        HandlerTable::new()
-    } else {
-        // SAFETY: tables are freed only under HANDLER_REGISTRY, which we hold
-        unsafe { (*current).clone() }
+    // SAFETY: tables are freed only under HANDLER_REGISTRY, which we hold
+    let entries = unsafe { current.as_ref() }.map_or(&[][..], Vec::as_slice);
+    let Some(table) = with_handler(entries, message_id, handler) else {
+        return;
     };
-    match table.binary_search_by_key(&message_id, |&(id, _)| id) {
-        Ok(i) => table[i].1 = handler,
-        Err(i) => table.insert(i, (message_id, handler)),
-    }
     BINARY_HANDLERS.store(Box::into_raw(Box::new(table)), Ordering::Release);
     // Calls that loaded it before the store can still read it until it is freed
     if let Some(current) = ptr::NonNull::new(current) {
         registry.retired.push(RetiredTable(current));
     }
+}
+
+/// A copy of a table with a handler added or replaced, or `None` if the table
+/// already has it
+///
+/// Every instance registers its handlers when it starts, usually the same ones.
+/// Publishing a new table each time would retire one per instance, and those
+/// are kept for as long as any instance is open.
+fn with_handler(
+    table: &[(u32, BinaryMessageHandler)],
+    message_id: u32,
+    handler: BinaryMessageHandler,
+) -> Option<HandlerTable> {
+    let position = table.binary_search_by_key(&message_id, |&(id, _)| id);
+    // Functions at the same address do the same. If one function has two
+    // addresses, the table is only replaced needlessly.
+    if position.is_ok_and(|i| ptr::fn_addr_eq(table[i].1, handler)) {
+        return None;
+    }
+    let mut table = table.to_vec();
+    match position {
+        Ok(i) => table[i].1 = handler,
+        Err(i) => table.insert(i, (message_id, handler)),
+    }
+    Some(table)
 }
 
 /// Look up the handler for a message ID
@@ -751,3 +771,7 @@ mod ffi_boundary_tests;
 #[cfg(test)]
 #[path = "exports/panic_table_tests.rs"]
 mod panic_table_tests;
+
+#[cfg(test)]
+#[path = "exports/handler_table_tests.rs"]
+mod handler_table_tests;

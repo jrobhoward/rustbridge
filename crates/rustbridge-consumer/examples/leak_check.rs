@@ -8,8 +8,8 @@
 //!
 //! This loads hello-plugin as a host application does. After each round of work
 //! it asks the operating system for the heap memory in use, the open file
-//! descriptors and the loaded libraries of the whole process, so the plugin's
-//! are included. The first round is a warm-up. What grows in *every* later round
+//! descriptors, the thread-local storage (TLS) keys and the loaded libraries of
+//! the whole process, so the plugin's are included. The first round is a warm-up. What grows in *every* later round
 //! is a leak; a table that grows once is not.
 //!
 //! Loading a bundle repeatedly is known to leave something behind (see "Loading
@@ -47,6 +47,7 @@ const MSG_BENCH_SMALL: u32 = 1;
 struct Usage {
     heap_bytes: i64,
     descriptors: i64,
+    tls_keys: i64,
     libraries: i64,
 }
 
@@ -90,6 +91,7 @@ mod system {
         Some(Usage {
             heap_bytes: i64::try_from(stats.size_in_use).ok()?,
             descriptors: super::entries("/dev/fd")?,
+            tls_keys: super::tls_keys(),
             // SAFETY: takes no arguments and has no preconditions
             libraries: i64::from(unsafe { _dyld_image_count() }),
         })
@@ -134,6 +136,7 @@ mod system {
         Some(Usage {
             heap_bytes: i64::try_from(info.uordblks + info.hblkhd).ok()?,
             descriptors: super::entries("/proc/self/fd")?,
+            tls_keys: super::tls_keys(),
             libraries: i64::try_from(libraries.len()).ok()?,
         })
     }
@@ -151,17 +154,54 @@ fn entries(dir: &str) -> Option<i64> {
     i64::try_from(std::fs::read_dir(dir).ok()?.count()).ok()
 }
 
+/// TLS keys in use, counted from `-limit`: only the growth means anything
+///
+/// There is no way to ask, so this creates keys until there are none left.
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+fn tls_keys() -> i64 {
+    /// `pthread_key_t` in `<pthread.h>`
+    #[cfg(target_os = "macos")]
+    type Key = std::ffi::c_ulong;
+    #[cfg(not(target_os = "macos"))]
+    type Key = std::ffi::c_uint;
+
+    unsafe extern "C" {
+        fn pthread_key_create(
+            key: *mut Key,
+            destructor: Option<unsafe extern "C" fn(*mut std::ffi::c_void)>,
+        ) -> std::ffi::c_int;
+        fn pthread_key_delete(key: Key) -> std::ffi::c_int;
+    }
+
+    // More than any limit: 1024 with glibc, 512 on macOS
+    let mut keys: [Key; 4096] = [0; 4096];
+    let mut free = 0;
+    for key in &mut keys {
+        // SAFETY: `key` is valid for writes, and a key needs no destructor
+        if unsafe { pthread_key_create(key, None) } != 0 {
+            break;
+        }
+        free += 1;
+    }
+    for &key in &keys[..free] {
+        // SAFETY: created above, and used by nothing else
+        unsafe { pthread_key_delete(key) };
+    }
+    -(free as i64)
+}
+
 /// What leaked in a scenario
 #[derive(Default)]
 struct Leaks {
     heap: bool,
     descriptors: bool,
+    tls_keys: bool,
     libraries: bool,
 }
 
 impl Leaks {
     fn any(&self) -> bool {
-        self.heap || self.descriptors || self.libraries
+        self.heap || self.descriptors || self.tls_keys || self.libraries
     }
 }
 
@@ -206,6 +246,11 @@ fn check(
             "descriptors",
             &growth(|u| u.descriptors),
             times * allowance.descriptors,
+        ),
+        tls_keys: judge(
+            "TLS keys",
+            &growth(|u| u.tls_keys),
+            times * allowance.tls_keys,
         ),
         libraries: judge(
             "libraries",
@@ -339,6 +384,7 @@ fn run(library: &Path) -> Outcome<Vec<&'static str>> {
     let known = Usage {
         heap_bytes: 100_000,
         descriptors: 2,
+        tls_keys: 1,
         libraries: 1,
     };
     scenario("Loading a bundle", 5, known, &mut || {

@@ -486,7 +486,7 @@ Follow "Rust allocates, host frees" pattern:
 
 ## Plugin Reload Safety
 
-rustbridge is designed to support plugin reload cycles (load → shutdown → reload). This section documents safe patterns for global state management.
+rustbridge is designed to support plugin reload cycles (load → shutdown → reload). This section documents safe patterns for global state management. Reloading is not recommended for applications, because unloading a Rust library leaks and can crash the host: see [Known Issues](./PLUGIN_LIFECYCLE.md#known-issues).
 
 ### Global State in rustbridge
 
@@ -559,7 +559,7 @@ static CACHE: OnceLock<HashMap<String, Data>> = OnceLock::new();
 2. **Use `on_stop()` for cleanup** - Reset any global state in `on_stop()`
 3. **Avoid `static mut`** - Use thread-safe primitives (`RwLock`, `Mutex`, `Atomic*`)
 4. **Document global state** - Comment why global state is needed and how it's cleaned up
-5. **Test reload cycles** - Verify your plugin works correctly across multiple load/unload cycles
+5. **Test reload cycles, if your plugin supports them** - Verify it works correctly when closed and loaded again, and [keep its library loaded](./PLUGIN_LIFECYCLE.md#keeping-the-library-loaded)
 
 ### Reload Cycle Testing
 

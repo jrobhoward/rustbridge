@@ -87,6 +87,7 @@ This creates:
 ```
 sync-demo/
 ├── Cargo.toml                      # Rust plugin
+├── build.rs
 ├── src/
 │   └── lib.rs                      # Plugin implementation
 └── consumers/
