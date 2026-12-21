@@ -290,7 +290,7 @@ Things that have misled before:
 - `cargo outdated --root-deps-only` reported "all up to date" while new majors of `sha2` and `parking_lot` existed. Use `cargo info`.
 - Some cargo commands rewrite `Cargo.lock`. Run `git status` afterwards and restore it if the change was not intended.
 - To trial extra lints, pass them all in one run with `--message-format=json` and a fresh `CARGO_TARGET_DIR`, and count by lint code. Don't combine with `-A warnings` (it silences everything) and don't trust a cached run.
-- Clippy and `cargo deny` do not catch allocation-layout, aliasing or memory-ordering bugs in FFI code. CI runs Miri (`rustup +nightly component add miri`) on the `rustbridge-ffi` buffer, binary-type, registry and limiter tests, and loom on the registry and limiter. Before a release, also run the TLA+ models, the long soak test and ThreadSanitizer ([docs/TESTING.md](./docs/TESTING.md#checks-before-a-release)).
+- Clippy and `cargo deny` do not catch allocation-layout, aliasing or memory-ordering bugs in FFI code. CI runs Miri (`rustup +nightly component add miri`) on the `rustbridge-ffi` buffer, binary-type, registry and limiter tests, and loom on the registry and limiter. Before a release, also run the TLA+ models, the long soak test, the leak check and ThreadSanitizer ([docs/TESTING.md](./docs/TESTING.md#checks-before-a-release)).
 
 ### 2. Host-language dependencies
 

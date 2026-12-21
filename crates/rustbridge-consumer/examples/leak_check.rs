@@ -1,0 +1,372 @@
+//! Check for leaks: do the same work again and again, and look for anything
+//! that grows every time.
+//!
+//! ```bash
+//! cargo build --release -p hello-plugin
+//! cargo run --release -p rustbridge-consumer --example leak_check
+//! ```
+//!
+//! This loads hello-plugin as a host application does. After each round of work
+//! it asks the operating system for the heap memory in use, the open file
+//! descriptors and the loaded libraries of the whole process, so the plugin's
+//! are included. The first round is a warm-up. What grows in *every* later round
+//! is a leak; a table that grows once is not.
+//!
+//! Loading a bundle repeatedly is known to leave something behind (see "Loading
+//! a Bundle Repeatedly" in `docs/PLUGIN_LIFECYCLE.md`). That scenario has an
+//! allowance, so it fails only if it gets worse.
+//!
+//! The exit status is 0 if nothing leaked, 1 if something did, and 2 if it could
+//! not be checked, which is not a pass. The check first leaks on purpose, to
+//! show that it would notice.
+//!
+//! It works on macOS, and on Linux with glibc 2.33 or later. Set `HELLO_PLUGIN`
+//! to use a library other than `target/release`'s. To find out what allocated
+//! memory that leaks, run it under a heap profiler.
+
+use rustbridge_bundle::{BundleBuilder, Manifest, Platform};
+use rustbridge_consumer::{
+    LogCallbackFn, NativePlugin, NativePluginLoader, PluginConfig, SignatureCheck,
+};
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+type Outcome<T = ()> = Result<T, Box<dyn Error>>;
+
+/// Rounds measured after the warm-up
+const ROUNDS: usize = 5;
+/// Heap growth in one round that is taken for noise
+const HEAP_NOISE: i64 = 1024;
+const MSG_BENCH_SMALL: u32 = 1;
+
+/// What the process uses, or by how much that grew
+#[derive(Clone, Copy, Default)]
+struct Usage {
+    heap_bytes: i64,
+    descriptors: i64,
+    libraries: i64,
+}
+
+#[cfg(target_os = "macos")]
+mod system {
+    use super::Usage;
+    use std::os::unix::process::CommandExt;
+
+    /// `malloc_statistics_t` in `<malloc/malloc.h>`
+    #[repr(C)]
+    #[derive(Default)]
+    struct MallocStatistics {
+        blocks_in_use: u32,
+        size_in_use: usize,
+        max_size_in_use: usize,
+        size_allocated: usize,
+    }
+
+    unsafe extern "C" {
+        fn malloc_zone_statistics(zone: *mut std::ffi::c_void, stats: *mut MallocStatistics);
+        fn _dyld_image_count() -> u32;
+    }
+
+    /// Start this program again without malloc's "nano" zone, which counts the
+    /// free blocks it caches as in use. It can only be turned off at the start.
+    pub fn prepare() -> std::io::Result<()> {
+        const NANO_ZONE: &str = "MallocNanoZone";
+        if std::env::var_os(NANO_ZONE).is_some_and(|v| v == "0") {
+            return Ok(());
+        }
+        // `exec` returns only if it fails
+        Err(std::process::Command::new(std::env::current_exe()?)
+            .env(NANO_ZONE, "0")
+            .exec())
+    }
+
+    pub fn usage() -> Option<Usage> {
+        let mut stats = MallocStatistics::default();
+        // SAFETY: `stats` has the layout of `malloc_statistics_t`; a null zone means all zones
+        unsafe { malloc_zone_statistics(std::ptr::null_mut(), &mut stats) };
+        Some(Usage {
+            heap_bytes: i64::try_from(stats.size_in_use).ok()?,
+            descriptors: super::entries("/dev/fd")?,
+            // SAFETY: takes no arguments and has no preconditions
+            libraries: i64::from(unsafe { _dyld_image_count() }),
+        })
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod system {
+    use super::Usage;
+    use std::collections::HashSet;
+
+    /// `struct mallinfo2` in `<malloc.h>` (glibc 2.33 or later)
+    #[repr(C)]
+    struct Mallinfo2 {
+        arena: usize,
+        ordblks: usize,
+        smblks: usize,
+        hblks: usize,
+        /// Bytes in blocks with a mapping of their own
+        hblkhd: usize,
+        usmblks: usize,
+        fsmblks: usize,
+        /// Bytes in use in all arenas
+        uordblks: usize,
+        fordblks: usize,
+        keepcost: usize,
+    }
+
+    unsafe extern "C" {
+        fn mallinfo2() -> Mallinfo2;
+    }
+
+    pub fn usage() -> Option<Usage> {
+        // SAFETY: takes no arguments, and `Mallinfo2` has the layout of `struct mallinfo2`
+        let info = unsafe { mallinfo2() };
+        let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+        let libraries: HashSet<&str> = maps
+            .lines()
+            .filter_map(|line| line.find('/').map(|start| &line[start..]))
+            .filter(|path| path.contains(".so"))
+            .collect();
+        Some(Usage {
+            heap_bytes: i64::try_from(info.uordblks + info.hblkhd).ok()?,
+            descriptors: super::entries("/proc/self/fd")?,
+            libraries: i64::try_from(libraries.len()).ok()?,
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"))))]
+mod system {
+    pub fn usage() -> Option<super::Usage> {
+        None
+    }
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+fn entries(dir: &str) -> Option<i64> {
+    i64::try_from(std::fs::read_dir(dir).ok()?.count()).ok()
+}
+
+/// What leaked in a scenario
+#[derive(Default)]
+struct Leaks {
+    heap: bool,
+    descriptors: bool,
+    libraries: bool,
+}
+
+impl Leaks {
+    fn any(&self) -> bool {
+        self.heap || self.descriptors || self.libraries
+    }
+}
+
+/// Print how much something grew in each round, and return whether it leaked:
+/// whether it grew by more than `allowed` every time
+fn judge(what: &str, growth: &[i64], allowed: i64) -> bool {
+    let leaked = growth.iter().all(|&g| g > allowed);
+    let columns: String = growth.iter().map(|g| format!("{g:>+10}")).collect();
+    let verdict = if leaked { "GROWS" } else { "ok" };
+    println!("  {what:<12}{columns}   {verdict} (allowed: {allowed})");
+    leaked
+}
+
+/// Do `times` units of work per round, each of which may leave `allowance` behind
+fn check(
+    name: &str,
+    times: i64,
+    allowance: Usage,
+    mut work: impl FnMut() -> Outcome,
+) -> Outcome<Leaks> {
+    let mut usages = Vec::with_capacity(ROUNDS + 1);
+    for _ in 0..=ROUNDS {
+        for _ in 0..times {
+            work()?;
+        }
+        // The threads of closed plugins may still be ending
+        std::thread::sleep(Duration::from_millis(200));
+        usages.push(system::usage().ok_or("this platform's memory use cannot be measured")?);
+    }
+    let growth = |of: fn(&Usage) -> i64| -> Vec<i64> {
+        usages.windows(2).map(|w| of(&w[1]) - of(&w[0])).collect()
+    };
+
+    println!("\n{name}: growth per round of {times}");
+    Ok(Leaks {
+        heap: judge(
+            "heap bytes",
+            &growth(|u| u.heap_bytes),
+            times * allowance.heap_bytes + HEAP_NOISE,
+        ),
+        descriptors: judge(
+            "descriptors",
+            &growth(|u| u.descriptors),
+            times * allowance.descriptors,
+        ),
+        libraries: judge(
+            "libraries",
+            &growth(|u| u.libraries),
+            times * allowance.libraries,
+        ),
+    })
+}
+
+fn default_library() -> PathBuf {
+    let name = if cfg!(target_os = "macos") {
+        "libhello_plugin.dylib"
+    } else {
+        "libhello_plugin.so"
+    };
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/release")
+        .join(name)
+}
+
+fn config() -> PluginConfig {
+    let mut config = PluginConfig::default();
+    config.worker_threads = Some(2);
+    config
+}
+
+/// hello-plugin's `SmallRequestRaw`, with the key "k"
+fn small_request() -> Vec<u8> {
+    let mut request = vec![0u8; 76];
+    request[0] = 1;
+    request[4] = b'k';
+    request[68..72].copy_from_slice(&1u32.to_ne_bytes());
+    request
+}
+
+fn use_plugin(plugin: &NativePlugin) -> Outcome {
+    plugin.call("echo", r#"{"message": "hello"}"#)?;
+    plugin.call_raw(MSG_BENCH_SMALL, &small_request())?;
+    Ok(())
+}
+
+fn must_fail<T, E>(result: Result<T, E>) -> Outcome {
+    match result {
+        Ok(_) => Err("a call that should fail succeeded".into()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Leak on purpose, and fail if that goes unnoticed
+fn check_the_check() -> Outcome {
+    let leaks = check("Leaking on purpose", 5, Usage::default(), || {
+        std::mem::forget(std::hint::black_box(vec![1u8; 400]));
+        std::mem::forget(std::fs::File::open("/dev/null")?);
+        Ok(())
+    })?;
+    if leaks.heap && leaks.descriptors {
+        println!("  as it should");
+        Ok(())
+    } else {
+        Err("the check did not notice a deliberate leak".into())
+    }
+}
+
+/// Run every scenario, and return the names of those that leaked
+fn run(library: &Path) -> Outcome<Vec<&'static str>> {
+    #[cfg(target_os = "macos")]
+    system::prepare()?;
+    check_the_check()?;
+
+    let mut leaking = Vec::new();
+    let mut scenario =
+        |name: &'static str, times: i64, allowance: Usage, work: &mut dyn FnMut() -> Outcome| {
+            if check(name, times, allowance, work)?.any() {
+                leaking.push(name);
+            }
+            Outcome::Ok(())
+        };
+    let nothing = Usage::default();
+
+    let plugin = NativePluginLoader::load_with_config(library, &config(), None)?;
+    scenario("Calls", 5000, nothing, &mut || use_plugin(&plugin))?;
+    scenario("Failing calls", 5000, nothing, &mut || {
+        must_fail(plugin.call("no.such.type", "{}"))?;
+        must_fail(plugin.call("echo", "not json"))?;
+        must_fail(plugin.call_raw(u32::MAX, &small_request()))?;
+        must_fail(plugin.call_raw(MSG_BENCH_SMALL, &[0; 8]))
+    })?;
+    scenario("Calls from new threads", 200, nothing, &mut || {
+        std::thread::scope(|scope| {
+            let call = || use_plugin(&plugin).map_err(|e| e.to_string());
+            let threads: Vec<_> = (0..4).map(|_| scope.spawn(call)).collect();
+            for thread in threads {
+                thread.join().map_err(|_| "a calling thread panicked")??;
+            }
+            Ok(())
+        })
+    })?;
+    drop(plugin);
+
+    scenario("Loading and closing", 40, nothing, &mut || {
+        let plugin = NativePluginLoader::load_with_config(library, &config(), None)?;
+        use_plugin(&plugin)?;
+        Ok(plugin.shutdown()?)
+    })?;
+    let open = NativePluginLoader::load_with_config(library, &config(), None)?;
+    scenario("Loading while another is open", 40, nothing, &mut || {
+        let plugin = NativePluginLoader::load_with_config(library, &config(), None)?;
+        use_plugin(&plugin)?;
+        Ok(plugin.shutdown()?)
+    })?;
+    drop(open);
+    scenario("Loading with a log callback", 40, nothing, &mut || {
+        let callback: LogCallbackFn = Arc::new(|_, _, _| {});
+        let plugin = NativePluginLoader::load_with_config(library, &config(), Some(callback))?;
+        plugin.call("test.log_later", r#"{"duration_ms": 0}"#)?;
+        Ok(plugin.shutdown()?)
+    })?;
+    scenario("Closing after a panic", 40, nothing, &mut || {
+        let plugin = NativePluginLoader::load_with_config(library, &config(), None)?;
+        must_fail(plugin.call("test.panic", "{}"))?;
+        Ok(plugin.shutdown()?)
+    })?;
+
+    // Last, because of what it is known to leave behind
+    let dir = tempfile::tempdir()?;
+    let bundle = dir.path().join("hello.rbp");
+    let platform = Platform::current().ok_or("bundles do not support this platform")?;
+    BundleBuilder::new(Manifest::new("hello-plugin", "1.0.0"))
+        .add_library(platform, library)?
+        .write(&bundle)?;
+    let known = Usage {
+        heap_bytes: 100_000,
+        descriptors: 2,
+        libraries: 1,
+    };
+    scenario("Loading a bundle", 5, known, &mut || {
+        let plugin = NativePluginLoader::load_bundle(&bundle, SignatureCheck::Skip)?;
+        use_plugin(&plugin)?;
+        Ok(plugin.shutdown()?)
+    })?;
+
+    Ok(leaking)
+}
+
+fn main() -> ExitCode {
+    let library = std::env::var_os("HELLO_PLUGIN").map_or_else(default_library, PathBuf::from);
+    match run(&library) {
+        Ok(leaking) if leaking.is_empty() => {
+            println!("\nNo leaks found");
+            ExitCode::SUCCESS
+        }
+        Ok(leaking) => {
+            println!("\nLeaks found in: {}", leaking.join(", "));
+            ExitCode::from(1)
+        }
+        Err(e) => {
+            eprintln!(
+                "\nCould not check for leaks with {}: {e}",
+                library.display()
+            );
+            ExitCode::from(2)
+        }
+    }
+}
