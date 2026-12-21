@@ -607,6 +607,28 @@ The leak check exits with 1 if something leaked and 2 if it could not be done. I
 and the plugin, not the other languages' packages. Loading a bundle repeatedly has an allowance for
 [what it is known to leave behind](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly).
 
+### Unloading on Windows
+
+Windows unloads a plugin's library when it is closed. A thread that called the plugin may exit after
+that, which must not crash the host. Whether it does can depend on the Rust version that built the
+plugin, so test the minimum version as well as the current one (PowerShell):
+
+```powershell
+# Plugin built with the current Rust
+cargo build --release -p hello-plugin
+cargo test -p rustbridge-consumer --test thread_exit_tests -- --ignored --nocapture
+
+# Plugin built with the minimum Rust version, host with the current one
+rustup toolchain install 1.95 --profile minimal
+cargo +1.95 build --release -p hello-plugin --target-dir target\rust-1.95
+$env:HELLO_PLUGIN = "$PWD\target\rust-1.95\release\hello_plugin.dll"
+cargo test -p rustbridge-consumer --test thread_exit_tests -- --ignored --nocapture
+Remove-Item Env:HELLO_PLUGIN
+```
+
+The output must say `library unloaded: true`; otherwise the test did not check anything. A crash
+is reported as `the host process ended with exit code: 0xc0000005`.
+
 ## CI Testing
 
 `.github/workflows/ci.yml` runs on pushes and pull requests to `main` and `develop`, weekly on Monday, and by hand:
