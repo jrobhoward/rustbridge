@@ -73,6 +73,10 @@ func LoadBundle(bundlePath, trustedPublicKey string, opts ...Option) (*Plugin, e
 }
 
 // Load extracts the library from a bundle and loads it as a plugin.
+//
+// Each Load extracts the library to a new path. The operating system may keep every copy loaded
+// until the process exits, with its memory and file descriptors, even after Close. To load a
+// bundle many times, call ExtractLibraryToTemp once and pass its path to the Load function each time.
 func (bl *BundleLoader) Load(bundlePath string, pluginOpts ...Option) (*Plugin, error) {
 	tmpDir, err := os.MkdirTemp("", "rustbridge-")
 	if err != nil {
@@ -107,7 +111,8 @@ func (bl *BundleLoader) ExtractVariant(bundlePath, destDir, variant string) (str
 }
 
 // ExtractLibraryToTemp extracts the library to a unique temporary directory.
-// The caller is responsible for cleaning up the returned directory.
+// The caller is responsible for deleting the directory that the returned path is in.
+// Plugins loaded from the same path share the library's log level while they are open at the same time.
 func (bl *BundleLoader) ExtractLibraryToTemp(bundlePath string) (string, error) {
 	tmpDir, err := os.MkdirTemp("", "rustbridge-")
 	if err != nil {

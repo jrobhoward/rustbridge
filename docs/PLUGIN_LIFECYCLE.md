@@ -371,21 +371,21 @@ To close a plugin in response to a log message, signal another thread to do it i
 
 ### Overview
 
-It is possible to unload and reload plugins dynamically at runtime. Nothing in rustbridge intentionally prevents or prohibits this -- you can shut down a plugin, drop the handle (which unloads the dynamic library), and load a fresh instance in the same process.
+It is possible to unload and reload plugins dynamically at runtime. Nothing in rustbridge intentionally prevents or prohibits this -- you can shut down a plugin, drop the handle (which asks the operating system to unload the library; Python does so only on Windows), and load a fresh instance in the same process.
 
 However, **in practice this is generally not worth the risk or effort.** Dynamic unloading of shared libraries is an inherently fragile operation across all platforms and languages. Plugin developers must be mindful of issues that can occur when a library is unloaded:
 
 - **Global state left behind** -- static variables, thread-local storage, or registered callbacks from the unloaded library may leave dangling pointers.
 - **Background threads** -- if the plugin spawned threads that outlive the library, the process will crash when those threads return to code that has been unmapped.
 - **Third-party library state** -- dependencies used by the plugin may register global handlers (signal handlers, allocators, atexit callbacks) that cannot be reversed.
-- **OS-level caching** -- some dynamic linker implementations do not truly unload a library even when the last handle is closed, making reload of an updated binary unpredictable.
+- **OS-level caching** -- some dynamic linker implementations do not truly unload a library even when the last handle is closed, making reload of an updated binary unpredictable. In our tests, macOS kept every copy of a plugin library loaded until the process exited: see [Loading a Bundle Repeatedly](#loading-a-bundle-repeatedly).
 
 **Recommendation:** Load a plugin and restart the process when a new version is needed. If you do pursue dynamic reload, test it thoroughly in your specific environment.
 
 ### What Reload Means
 
 1. Shut down the running plugin (`plugin_shutdown()`)
-2. Drop the plugin handle (unloads the dynamic library)
+2. Drop the plugin handle (the operating system may unload the library, or keep it loaded)
 3. Load the plugin again (`plugin_init()`)
 4. Start it again
 
@@ -404,6 +404,45 @@ rustbridge itself cleans up all framework-managed state during shutdown:
 - Tracing subscriber is initialized once per process
 
 These guarantees apply to the **framework's** state. The framework cannot protect against global state introduced by the **plugin itself** or its dependencies -- that is the plugin developer's responsibility.
+
+### Loading a Bundle Repeatedly
+
+In Rust, Java/Kotlin, C#, Python and Go, each load from a bundle extracts the library to a new path. The operating system treats each path as a different library, with its own global state. If it does not unload the library when the plugin is closed, **every load uses a little more memory and two more file descriptors until the process exits**.
+
+Loading and closing the example plugin on macOS (Apple silicon) left this behind each time:
+
+| Left behind by each load | Rust | Java | C# | Python | Go | Erlang |
+|--------------------------|------|------|----|--------|----|--------|
+| Heap memory | 58 KB | 55 KB | 55 KB | 58 KB | 58 KB | - |
+| File descriptors | 2 | 2 | 2 | 2 | 2 | - |
+| Loaded copies of the library | 1 | 1 | 1 | 1 | 1 | - |
+| Extracted copies on disk | 1, kept after exit | 1, until exit | 1, until exit | 1, until exit | - | - |
+
+The memory depends on the plugin. Linux and Windows have not been measured. Erlang is not affected, because each plugin runs in a process of its own.
+
+File descriptors run out first. With a limit of 256 (see `ulimit -n`), the 125th load in Python failed with `plugin_init returned null handle`, which does not name the cause. Java, C# and Go raise the limit themselves, so they fail later.
+
+This does not matter to a program that loads its plugins once. If yours loads the same bundle many times, **extract the library once and load that file each time**. Memory, descriptors and loaded copies then stay constant:
+
+| Host | Extract once | Then, for each load |
+|------|--------------|---------------------|
+| Rust | - | `NativePluginLoader::load_bundle_to_dir(bundle, dir, ...)` with the same `dir` |
+| Java/Kotlin | `bundleLoader.extractLibrary()` | `FfmPluginLoader.load(path, config, logCallback)` |
+| C# | `bundleLoader.ExtractLibrary()` | `NativePluginLoader.Load(path, config, logCallback)` |
+| Python | `bundle_loader.extract_library_to_temp(bundle)` | `NativePluginLoader.load_with_config(path, config, log_callback)` |
+| Go | `bundleLoader.ExtractLibraryToTemp(bundle)`; delete its directory yourself | `rustbridge.Load(path, options...)` |
+
+For example, in Python:
+
+```python
+library = BundleLoader(trusted_public_key="U0...").extract_library_to_temp("my-plugin-1.0.0.rbp")
+
+for job in jobs:
+    with NativePluginLoader.load(library) as plugin:
+        plugin.call("process", job)
+```
+
+Plugins loaded from the same file **share the library's global state**, including the log callback and log level, if they are open at the same time. Plugins loaded from a bundle separately do not. See [Multiple Plugin Instances](./ARCHITECTURE.md#plugin-reload-and-multiple-instances).
 
 ### Example: Unload and Reload (Rust)
 
@@ -881,7 +920,7 @@ async fn handle_request(...) -> PluginResult<Vec<u8>> {
 - ✅ Plugin shuts down cleanly
 - ✅ Plugin can be reloaded multiple times
 - ✅ Resources are fully cleaned up after shutdown
-- ✅ No memory leaks across reload cycles
+- ✅ No memory leaks across reload cycles (load from a library file, not a bundle: see [Loading a Bundle Repeatedly](#loading-a-bundle-repeatedly))
 
 ## Related Documentation
 
