@@ -29,6 +29,7 @@ mod exports;
 mod handle;
 mod limiter;
 mod panic_guard;
+mod pin;
 mod probes;
 mod registry;
 mod sync;

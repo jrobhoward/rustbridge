@@ -445,7 +445,7 @@ Most of this comes from outside rustbridge:
 | About 40 KB more memory is left behind | macOS, Linux, FreeBSD | Rust does not drop global (`static`) variables, not even when a library is unloaded. The largest are `tracing-subscriber`'s registry of log spans (32 KB) and `rustbridge-ffi`'s table of plugin handles (8 KB) | By design |
 | The library stays loaded after the plugin is closed | macOS, Linux | The operating system keeps a library whose thread-local variables still have destructors to run | [glibc's design notes](https://sourceware.org/glibc/wiki/Destructor%20support%20for%20thread_local%20variables) |
 
-The example plugin did not crash in our tests. It did after its binary handler was changed to call `std::thread::current()`: binary handlers run on the host's calling thread, and that call uses the TLS key without making glibc keep the library loaded. Your plugin's dependencies may do the same.
+A plugin that [keeps its library loaded](#keeping-the-library-loaded) does not crash. Without that, the example plugin did not crash in our tests either, but it did after its binary handler was changed to call `std::thread::current()`: binary handlers run on the host's calling thread, and that call uses the TLS key without making glibc keep the library loaded. It crashed Rust, Java, C# and Go hosts; Python does not unload libraries on Linux. Your plugin's dependencies may do the same.
 
 Globals in your plugin and its dependencies add to the memory. None of it grows with the number of calls: calls, failed calls and log messages leave nothing behind.
 
@@ -468,7 +468,9 @@ This has two limits:
 
 #### Keeping the Library Loaded
 
-On Linux and FreeBSD, a plugin can be linked so that the operating system never unloads it. `rustbridge new` sets this up. For an existing plugin, add this `build.rs` next to its `Cargo.toml`:
+On Linux (glibc) and FreeBSD, a plugin built with a rustbridge version later than 3.1.0 keeps its own library loaded: `plugin_init` asks the operating system never to unload it. There is nothing to set up, and it works with every host.
+
+With rustbridge 3.1.0 or earlier, link the plugin so that it is never unloaded. `rustbridge new` sets this up. For an existing plugin, add this `build.rs` next to its `Cargo.toml`:
 
 ```rust
 fn main() {
@@ -479,9 +481,9 @@ fn main() {
 }
 ```
 
-`readelf -d` on the library then shows `NODELETE`. Closing the plugin still stops it. In our tests this prevented the crash on Linux, and loading the same file repeatedly on FreeBSD left nothing behind.
+`readelf -d` on the library then shows `NODELETE`. Either way, closing the plugin still stops it. In our tests both prevented the crash on Linux, and loading the same file repeatedly on FreeBSD left nothing behind.
 
-It does not help with loading a *bundle* repeatedly: each load still extracts and keeps a new copy. macOS keeps the library loaded without it, and Windows has no such linker option.
+It does not help with loading a *bundle* repeatedly: each load still extracts and keeps a new copy, about 1 MB of memory for the example plugin. macOS keeps the library loaded without it, and on Windows the library is still unloaded.
 
 ### Example: Unload and Reload (Rust)
 

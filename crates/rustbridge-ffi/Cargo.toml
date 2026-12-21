@@ -26,6 +26,9 @@ thiserror = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
 
+[target.'cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "freebsd"))'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 async-trait = "0.1"

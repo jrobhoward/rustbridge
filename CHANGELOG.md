@@ -21,6 +21,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `rustbridge new` adds a `build.rs` that keeps the plugin's library loaded on Linux and FreeBSD after it is closed, which avoids that crash. To add it to an existing plugin, see [Keeping the Library Loaded](./docs/PLUGIN_LIFECYCLE.md#keeping-the-library-loaded)
 
 ### Fixed
+- **Rust**: On Linux, a host no longer crashes when a thread that called a plugin exits after the plugin was closed. It could happen in Rust, Java/Kotlin, C# and Go hosts if the plugin's binary handler used `std::thread::current()`, for example. Plugins now keep their library loaded until the process exits, on Linux (glibc) and FreeBSD. Rebuild the plugin to get this; hosts need no change. A host that repeatedly loads a bundle uses more memory than before if the library used to be unloaded, about 1 MB per load for the example plugin. See [Keeping the Library Loaded](./docs/PLUGIN_LIFECYCLE.md#keeping-the-library-loaded)
+- **Rust**: On FreeBSD, loading and closing the same plugin library repeatedly no longer leaks, or aborts the process on the 256th load
 - **Rust**: Starting a plugin that registers binary handlers no longer uses a little more memory each time while another instance of the same library is open
 
 ## 2026-12-13 — Rust 3.1.0

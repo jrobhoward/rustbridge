@@ -69,6 +69,9 @@ unsafe fn plugin_init_impl(
         return ptr::null_mut();
     }
 
+    // Before anything here can use a thread-local variable
+    crate::pin::keep_library_loaded();
+
     // Take ownership of the plugin, so that every early return drops it
     // SAFETY: caller guarantees plugin_ptr is from plugin_create
     let plugin: Box<Box<dyn rustbridge_core::Plugin>> =
