@@ -89,10 +89,11 @@ public sealed class BundleLoader : IDisposable
     /// except on Windows if the library is still loaded.
     /// </para>
     /// <para>
-    /// To load a plugin many times in one process, call this once and load the returned path each
-    /// time. The operating system may keep every extracted copy loaded until the process exits, with
-    /// its memory and file descriptors. Plugins loaded from the same path share the library's log
-    /// callback and log level while they are open at the same time.
+    /// Load a plugin once and keep it open, instead of loading and closing it repeatedly: the
+    /// operating system may keep every extracted copy loaded until the process exits, with its memory
+    /// and file descriptors. If you cannot avoid it, call this once and load the returned path each
+    /// time. Plugins loaded from the same path share the library's log callback and log level while
+    /// they are open at the same time.
     /// </para>
     /// <para>Uses the default variant (typically "release").</para>
     /// </summary>

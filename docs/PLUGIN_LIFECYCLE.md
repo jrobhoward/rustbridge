@@ -407,9 +407,11 @@ These guarantees apply to the **framework's** state. The framework cannot protec
 
 ### Loading a Bundle Repeatedly
 
-In Rust, Java/Kotlin, C#, Python and Go, each load from a bundle extracts the library to a new path. The operating system treats each path as a different library, with its own global state. If it does not unload the library when the plugin is closed, **every load uses a little more memory and two more file descriptors until the process exits**.
+**Load each plugin once and keep it open for as long as the process needs it.** One instance serves calls from many threads. Avoid loading and closing plugins repeatedly, for example once per request or job: closing a plugin stops it, but does not give back everything it used. What remains is freed only when the process exits. If you need a fresh plugin each time, load it in a separate process (the Erlang package runs every plugin that way).
 
-Loading and closing the example plugin on macOS (Apple silicon) left this behind each time:
+#### What Stays Behind
+
+In Rust, Java/Kotlin, C#, Python and Go, each load from a bundle extracts the library to a new path. The operating system treats each path as a different library, with its own global state. Loading and closing the example plugin on macOS (Apple silicon) left this behind each time:
 
 | Left behind by each load | Rust | Java | C# | Python | Go | Erlang |
 |--------------------------|------|------|----|--------|----|--------|
@@ -418,11 +420,31 @@ Loading and closing the example plugin on macOS (Apple silicon) left this behind
 | Loaded copies of the library | 1 | 1 | 1 | 1 | 1 | - |
 | Extracted copies on disk | 1, kept after exit | 1, until exit | 1, until exit | 1, until exit | - | - |
 
-The memory depends on the plugin. Linux and Windows have not been measured. Erlang is not affected, because each plugin runs in a process of its own.
-
 File descriptors run out first. With a limit of 256 (see `ulimit -n`), the 125th load in Python failed with `plugin_init returned null handle`, which does not name the cause. Java, C# and Go raise the limit themselves, so they fail later.
 
-This does not matter to a program that loads its plugins once. If yours loads the same bundle many times, **extract the library once and load that file each time**. Memory, descriptors and loaded copies then stay constant:
+Linux and Windows have not been measured.
+
+#### Where It Comes From
+
+Two things together cause this, and rustbridge can change neither:
+
+- **macOS does not unload a library that has thread-local variables.** Rust's standard library, Tokio and rustbridge all use them, so the library stays loaded after the host closes it.
+- **Rust does not drop global (`static`) variables**, not even when a library is unloaded. Each loaded copy has its own globals, and they keep what they own.
+
+In the example plugin, the globals of each copy own:
+
+| Owner | Heap | What it is |
+|-------|------|------------|
+| `tracing-subscriber` | 32 KB | The registry of log spans, created once per library |
+| `tokio` | 11 KB, and both file descriptors | Unix signal handling: a pair of connected sockets, and a channel per signal. Tokio sets it up with its I/O driver if its `signal` or `process` feature is compiled in |
+| `rustbridge-ffi` | 8 KB | The table of plugin handles |
+| Others | about 6 KB | Thread-local state, locks, and the logging dispatcher |
+
+Globals in your plugin and its dependencies add to this. None of it grows with the number of calls: calls, failed calls and log messages leave nothing behind.
+
+#### If You Cannot Avoid It
+
+Extract the library once and load that file each time, instead of the bundle. On macOS, the loads then share one loaded copy and its globals, and nothing more is left behind by each load:
 
 | Host | Extract once | Then, for each load |
 |------|--------------|---------------------|
@@ -432,17 +454,10 @@ This does not matter to a program that loads its plugins once. If yours loads th
 | Python | `bundle_loader.extract_library_to_temp(bundle)` | `NativePluginLoader.load_with_config(path, config, log_callback)` |
 | Go | `bundleLoader.ExtractLibraryToTemp(bundle)`; delete its directory yourself | `rustbridge.Load(path, options...)` |
 
-For example, in Python:
+This has two limits:
 
-```python
-library = BundleLoader(trusted_public_key="U0...").extract_library_to_temp("my-plugin-1.0.0.rbp")
-
-for job in jobs:
-    with NativePluginLoader.load(library) as plugin:
-        plugin.call("process", job)
-```
-
-Plugins loaded from the same file **share the library's global state**, including the log callback and log level, if they are open at the same time. Plugins loaded from a bundle separately do not. See [Multiple Plugin Instances](./ARCHITECTURE.md#plugin-reload-and-multiple-instances).
+- **It helps only where the library stays loaded.** Where the operating system does unload it, as Windows may, each load creates the globals again and the old ones are lost. Measure it on your platform.
+- **Plugins loaded from the same file share the library's global state**, including the log callback and log level, if they are open at the same time. Plugins loaded from a bundle separately do not. See [Multiple Plugin Instances](./ARCHITECTURE.md#plugin-reload-and-multiple-instances).
 
 ### Example: Unload and Reload (Rust)
 
@@ -920,7 +935,7 @@ async fn handle_request(...) -> PluginResult<Vec<u8>> {
 - ✅ Plugin shuts down cleanly
 - ✅ Plugin can be reloaded multiple times
 - ✅ Resources are fully cleaned up after shutdown
-- ✅ No memory leaks across reload cycles (load from a library file, not a bundle: see [Loading a Bundle Repeatedly](#loading-a-bundle-repeatedly))
+- ✅ No memory leaks across reload cycles, beyond [what every load leaves behind](#loading-a-bundle-repeatedly)
 
 ## Related Documentation
 

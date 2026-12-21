@@ -163,9 +163,10 @@ impl NativePluginLoader {
     ///
     /// Extracts the library for the current platform and loads it.
     ///
-    /// Each call extracts the library to a new directory, `.rustbridge-cache` next to the bundle.
-    /// The operating system may keep every copy loaded until the process exits, with its memory
-    /// and file descriptors. To load a bundle many times, use [`Self::load_bundle_to_dir`] with
+    /// Load a bundle once and keep the plugin open, instead of loading and closing it repeatedly.
+    /// Each call extracts the library to a new directory, `.rustbridge-cache` next to the bundle,
+    /// and the operating system may keep every copy loaded until the process exits, with its
+    /// memory and file descriptors. If you cannot avoid it, use [`Self::load_bundle_to_dir`] with
     /// the same directory each time.
     ///
     /// # Arguments
@@ -190,7 +191,7 @@ impl NativePluginLoader {
 
     /// Load a plugin from a bundle with custom configuration.
     ///
-    /// To load a bundle many times in one process, see [`Self::load_bundle`].
+    /// Avoid loading a bundle repeatedly in one process: see [`Self::load_bundle`].
     ///
     /// # Arguments
     ///
@@ -223,7 +224,7 @@ impl NativePluginLoader {
     /// Unlike `load_bundle_with_config` which always extracts the default (release) variant,
     /// this method extracts the named variant (e.g., "debug", "release").
     ///
-    /// To load a bundle many times in one process, see [`Self::load_bundle`].
+    /// Avoid loading a bundle repeatedly in one process: see [`Self::load_bundle`].
     ///
     /// # Arguments
     ///
@@ -257,8 +258,9 @@ impl NativePluginLoader {
 
     /// Load a plugin from a bundle to a specific extraction directory.
     ///
-    /// This is useful when you want to control where the library is extracted, or to load the same
-    /// bundle many times: with the same directory each time, the loads share one copy of the library.
+    /// This is useful when you want to control where the library is extracted, or if you
+    /// cannot avoid loading the same bundle repeatedly: with the same directory each time, the loads
+    /// can share one copy of the library (see [`Self::load_bundle`]).
     /// Plugins open at the same time then share its log callback and log level.
     ///
     /// # Arguments

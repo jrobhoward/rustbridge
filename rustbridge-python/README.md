@@ -102,7 +102,7 @@ config = (PluginConfig.defaults()
 - `BundleLoader(trusted_public_key="U0...")` - Create a loader
 - `loader.load(path)` - Load plugin from bundle
 - `loader.load_with_config(path, config, callback)` - Load with configuration
-- `loader.extract_library_to_temp(path)` - Extract the library, to load it many times: see [Loading a Bundle Repeatedly](https://github.com/jrobhoward/rustbridge/blob/main/docs/PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly)
+- `loader.extract_library_to_temp(path)` - Extract the library without loading it. Load a plugin once and keep it open: see [Loading a Bundle Repeatedly](https://github.com/jrobhoward/rustbridge/blob/main/docs/PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly)
 - `loader.get_manifest(path)` - Read bundle manifest
 - `BundleLoader.get_current_platform()` - Get current platform string
 

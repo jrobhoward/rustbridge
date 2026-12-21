@@ -994,7 +994,7 @@ rustbridge bundle extract my-plugin-1.0.0.rbp --output ./lib/
 - Nothing in rustbridge intentionally prevents or prohibits unloading and reloading plugins
 - The framework cleans up all framework-managed state during shutdown
 - However, dynamic library unloading is inherently fragile (global state, background threads, third-party library side effects)
-- Loading the same bundle repeatedly uses more memory and file descriptors each time, at least on macOS. See [Loading a Bundle Repeatedly](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly)
+- Load each plugin once and keep it open. Loading the same bundle repeatedly uses more memory and file descriptors each time, at least on macOS. See [Loading a Bundle Repeatedly](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly)
 - **Recommendation:** Prefer restarting the process over dynamic reload. See [PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) for details
 
 **Multiple Plugin Instances**: One Instance Per Library Recommended

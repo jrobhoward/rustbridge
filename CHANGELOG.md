@@ -16,7 +16,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust**: `rustbridge new --python` prints how to create a virtual environment, and that Python 3.11 or later is needed
 - **Rust**: `BundleError::Io` and `BundleError::Json`, and `ConsumerError::CallFailed`, `Bundle`, `Io` and `Serialization`, no longer return the wrapped error from `source()`. Their messages already include it, so a printed error chain (`anyhow`'s `{:?}`, for example) showed it two or three times. Messages are unchanged, `From` conversions still work, and matching on the variant still gives the wrapped error
 - **Rust**: `rustbridge bundle create` prints a missing `--license`, `--notices`, `--schema` or `--sbom` file's error once, instead of three times
-- **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly) says what each load from a bundle leaves behind until the process exits (memory, two file descriptors and a loaded copy of the library, measured on macOS), and how to load the same bundle many times without that. The bundle loaders' documentation says so too
+- **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly) recommends loading each plugin once and keeping it open. It says what each load from a bundle leaves behind until the process exits (memory, two file descriptors and a loaded copy of the library, measured on macOS), where that comes from, and what to do if you cannot avoid repeated loads. The bundle loaders' documentation says so too
 
 ## 2026-12-13 — Rust 3.1.0
 

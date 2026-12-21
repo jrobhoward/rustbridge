@@ -94,9 +94,10 @@ class BundleLoader:
         """
         Load plugin from .rbp bundle.
 
-        Each load extracts the library to a new path. The operating system may keep every copy
-        loaded until the process exits, with its memory and file descriptors. To load a bundle many
-        times, call extract_library_to_temp once and pass its path to NativePluginLoader each time.
+        Load a bundle once and keep the plugin open, instead of loading and closing it repeatedly.
+        Each load extracts the library to a new path, and the operating system may keep every copy
+        loaded until the process exits, with its memory and file descriptors. If you cannot avoid
+        it, call extract_library_to_temp once and pass its path to NativePluginLoader each time.
 
         Args:
             bundle_path: Path to the .rbp bundle file.
@@ -121,7 +122,7 @@ class BundleLoader:
         """
         Load plugin from .rbp bundle with configuration.
 
-        To load a bundle many times in one process, see load.
+        Avoid loading a bundle repeatedly in one process: see load.
 
         Args:
             bundle_path: Path to the .rbp bundle file.
