@@ -6,7 +6,7 @@ rustbridge is a monorepo with six language ecosystems. Each ecosystem is version
 
 | Ecosystem | Version | Registry | Package(s) |
 |-----------|---------|----------|------------|
-| Rust | 3.1.0 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
+| Rust | 3.1.1 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
 | Java/Kotlin | 2.1.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
 | C# | 2.1.0 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
 | Python | 2.1.0 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
@@ -95,7 +95,7 @@ The `rustbridge new` CLI scaffolds consumer projects with package references. Te
 
 When publishing a new version of any ecosystem, update the corresponding CLI template if the template pins a specific version.
 
-Some tutorials quote files that `rustbridge new` generates. When a template changes, update those quotes in the release that ships the new CLI, not before: until then, readers' CLI still generates the old file. Pending: the C# template switched to `JsonNamingPolicy.SnakeCaseLower` after CLI 3.1.0, so update the `Program.cs` quoted in [Chapter 7](./tutorials/07-backpressure-queues/01-csharp-consumer.md) with the next CLI release, and then remove this note.
+Some tutorials quote files that `rustbridge new` generates. When a template changes, update those quotes in the release that ships the new CLI, not before: until then, readers' CLI still generates the old file.
 
 ## ABI Compatibility
 

@@ -38,7 +38,7 @@ using RustBridge.Native;
 
 var jsonOptions = new JsonSerializerOptions
 {
-    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
 };
 
 var bundlePath = "sync-demo-0.1.0.rbp";

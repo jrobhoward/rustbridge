@@ -10,6 +10,17 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## TBD — Rust 3.1.1
+
+**Published:** Rust crates 3.1.1 (crates.io), rustbridge-cli 3.1.1
+
+A patch release of the Rust crates and the CLI. The other packages changed only in their
+documentation, and are not released. In short:
+
+- **Closing a plugin no longer crashes a Linux host** when a thread that called the plugin exits afterwards. Plugins now keep their library loaded on Linux and FreeBSD: rebuild a plugin with 3.1.1 to get this. Hosts need no change
+- **Unloading plugins is not recommended.** [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) says what each load leaves behind on macOS, Linux, FreeBSD and Windows, and what to do if you cannot avoid it
+- **`rustbridge new`** makes Rust 2024 projects, and C# consumers that match the snake_case field names of Rust structs
+
 ### Changed
 - **Rust**: `rustbridge new` generates Rust projects with `edition = "2024"`, matching the edition rustbridge itself uses
 - **Rust**: The C# consumer from `rustbridge new --csharp` uses `JsonNamingPolicy.SnakeCaseLower`, which matches the snake_case field names of Rust structs; it used camelCase, which only works for one-word fields
