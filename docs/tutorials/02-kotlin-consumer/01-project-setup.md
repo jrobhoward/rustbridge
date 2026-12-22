@@ -19,7 +19,6 @@ The `rustbridge new` command creates a Rust plugin at the root with consumers in
 regex-kotlin-app/
 ├── .gitignore
 ├── Cargo.toml                 # Rust plugin
-├── build.rs
 ├── src/
 │   └── lib.rs
 └── consumers/

@@ -16,7 +16,7 @@ Ideas for later, in no particular order. None of them is promised. If you need o
 - **Give each Go plugin its own log handler.** The Go package has one log handler for the whole process: the last one set receives every plugin's messages. The Rust host package gives each plugin its own.
 - **Keep the host's log callback out of the panic hook.** A panic is logged from the panic hook, on the panicking thread, through the host's callback. If the callback calls the plugin and that call panics too, the process aborts. The hook could record the message, to be logged once the panic has been caught.
 
-- **Look again at unloading plugins.** It is [not recommended](./PLUGIN_LIFECYCLE.md#known-issues), mainly because Rust's standard library does not delete its TLS key ([rust-lang/rust#91979](https://github.com/rust-lang/rust/issues/91979)). Check at each maintenance pass if that is fixed. Until then, `plugin_init` keeps the library loaded on Linux and FreeBSD (`pin.rs` in `rustbridge-ffi`). Once a release with that is out, the `build.rs` that `rustbridge new` adds for the same purpose can go. Measure Windows too.
+- **Look again at unloading plugins.** It is [not recommended](./PLUGIN_LIFECYCLE.md#known-issues), mainly because Rust's standard library does not delete its TLS key ([rust-lang/rust#91979](https://github.com/rust-lang/rust/issues/91979)). Check at each maintenance pass if that is fixed. Until then, `plugin_init` keeps the library loaded on Linux and FreeBSD (`pin.rs` in `rustbridge-ffi`). Windows unloads it without crashing, so it is not kept loaded there; [Unloading on Windows](./TESTING.md#unloading-on-windows) checks that before each release.
 
 ## Benchmarks
 

@@ -588,8 +588,9 @@ kripke -workers auto -config LogCallback.cfg LogCallback.tla
 # Soak: the whole call path on real threads while plugin instances come and go
 RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture
 
-# Leak check (20 s, macOS or Linux with glibc): heap memory, file descriptors, TLS
-# keys and loaded libraries must not keep growing while the same work is repeated
+# Leak check (20-30 s; macOS, Linux with glibc, or Windows): heap memory, file descriptors
+# (handles on Windows), TLS keys and loaded libraries must not keep growing while the same
+# work is repeated
 cargo build --release -p hello-plugin
 cargo run --release -p rustbridge-consumer --example leak_check
 
@@ -605,13 +606,20 @@ top of `crates/rustbridge-ffi/tests/soak_tests.rs`.
 
 The leak check exits with 1 if something leaked and 2 if it could not be done. It covers a Rust host
 and the plugin, not the other languages' packages. Loading a bundle repeatedly has an allowance for
-[what it is known to leave behind](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly).
+[what it is known to leave behind](./PLUGIN_LIFECYCLE.md#loading-a-bundle-repeatedly). On Windows,
+the scenarios that load the same file keep it loaded from the host, as
+[PLUGIN_LIFECYCLE.md](./PLUGIN_LIFECYCLE.md#on-windows) suggests: Windows would otherwise unload it
+and lose its globals each time, which would hide a leak of rustbridge's own. Loading a bundle still
+shows what unloading leaves behind.
 
 ### Unloading on Windows
 
 Windows unloads a plugin's library when it is closed. A thread that called the plugin may exit after
-that, which must not crash the host. Whether it does can depend on the Rust version that built the
-plugin, so test the minimum version as well as the current one (PowerShell):
+that, which must not crash the host. How the plugin's standard library runs thread-exit destructors
+depends on the Rust version that built it: up to Rust 1.97 from a TLS callback in the library
+itself, and from 1.98 from a callback registered with `FlsAlloc`, which it removes when the library
+is unloaded. Test the minimum version as well as the current one, so that both are covered
+(PowerShell):
 
 ```powershell
 # Plugin built with the current Rust
