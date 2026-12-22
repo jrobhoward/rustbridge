@@ -10,7 +10,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
-## TBD — Rust 3.1.1
+## 2026-12-21 — Rust 3.1.1
 
 **Published:** Rust crates 3.1.1 (crates.io), rustbridge-cli 3.1.1
 
