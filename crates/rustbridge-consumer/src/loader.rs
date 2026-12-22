@@ -11,7 +11,8 @@ use crate::plugin::NativePlugin;
 use libloading::Library;
 use rustbridge_bundle::{BundleLoader, SignatureCheck};
 use rustbridge_core::PluginConfig;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Component, Path};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tracing::{debug, warn};
 
@@ -324,13 +325,16 @@ impl NativePluginLoader {
         let extract_dir = match extract_dir {
             Some(dir) => dir.to_path_buf(),
             None => {
+                let plugin = &loader.manifest().plugin;
+                let name = cache_dir_name("plugin.name", &plugin.name)?;
+                let version = cache_dir_name("plugin.version", &plugin.version)?;
                 let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
                 bundle_path
                     .parent()
                     .unwrap_or(Path::new("."))
                     .join(".rustbridge-cache")
-                    .join(loader.manifest().plugin.name.as_str())
-                    .join(loader.manifest().plugin.version.as_str())
+                    .join(name)
+                    .join(version)
                     .join(format!("{variant}-{instance_id}"))
             }
         };
@@ -430,6 +434,25 @@ fn library_filename(name: &str) -> String {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         format!("lib{name}.so")
+    }
+}
+
+/// A manifest field as one directory of the extraction cache, or an error if it
+/// would name another directory
+///
+/// The manifest is whatever the bundle's maker wrote, and unless the bundle is
+/// checked against a trusted key, that can be anyone. A name such as `../..` or
+/// an absolute path would otherwise extract the library outside the cache.
+fn cache_dir_name<'a>(field: &str, value: &'a str) -> ConsumerResult<&'a str> {
+    let mut components = Path::new(value).components();
+    match (components.next(), components.next()) {
+        // `components` drops a trailing separator, which the comparison catches
+        (Some(Component::Normal(name)), None) if name == OsStr::new(value) => Ok(value),
+        _ => Err(ConsumerError::Bundle(
+            rustbridge_bundle::BundleError::InvalidManifest(format!(
+                "{field} '{value}' cannot be used as a directory name"
+            )),
+        )),
     }
 }
 

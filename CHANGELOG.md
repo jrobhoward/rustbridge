@@ -19,6 +19,7 @@ documentation, and are not released. In short:
 
 - **Closing a plugin no longer crashes a Linux host** when a thread that called the plugin exits afterwards. Plugins now keep their library loaded on Linux and FreeBSD: rebuild a plugin with 3.1.1 to get this. Hosts need no change
 - **Unloading plugins is not recommended.** [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#plugin-unloading-and-reloading) says what each load leaves behind on macOS, Linux, FreeBSD and Windows, and what to do if you cannot avoid it
+- **The Rust bundle loaders no longer extract outside their cache** when a bundle's manifest names a path as the plugin's name or version
 - **`rustbridge new`** makes Rust 2024 projects, and C# consumers that match the snake_case field names of Rust structs
 
 ### Changed
@@ -31,6 +32,7 @@ documentation, and are not released. In short:
 - **Docs**: Unloading and reloading plugins is no longer recommended. [Known Issues](./docs/PLUGIN_LIFECYCLE.md#known-issues) lists what can go wrong, including a crash on Linux, with links to the causes. On Windows, unloading did not crash with plugins built with Rust 1.95 to 1.100, but each load of the same file loses about 41 KB unless [the host keeps the library loaded](./docs/PLUGIN_LIFECYCLE.md#on-windows). Nothing is removed or deprecated
 
 ### Fixed
+- **Rust**: `NativePluginLoader::load_bundle` and the other bundle loaders that pick their own extraction directory no longer extract outside `.rustbridge-cache` when the manifest's `plugin.name` or `plugin.version` is a path such as `../..` or an absolute path. They return `ConsumerError::Bundle(BundleError::InvalidManifest)` instead. A bundle checked against a trusted key was not affected, because its signature is verified before anything is written. The Erlang package, whose port driver uses these loaders, is fixed as well
 - **Rust**: On Linux, a host no longer crashes when a thread that called a plugin exits after the plugin was closed. It could happen in Rust, Java/Kotlin, C# and Go hosts if the plugin's binary handler used `std::thread::current()`, for example. Plugins now keep their library loaded until the process exits, on Linux (glibc) and FreeBSD. Rebuild the plugin to get this; hosts need no change. A host that repeatedly loads a bundle uses more memory than before if the library used to be unloaded, about 1 MB per load for the example plugin. See [Keeping the Library Loaded](./docs/PLUGIN_LIFECYCLE.md#keeping-the-library-loaded)
 - **Rust**: On FreeBSD, loading and closing the same plugin library repeatedly no longer leaks, or aborts the process on the 256th load
 - **Rust**: Starting a plugin that registers binary handlers no longer uses a little more memory each time while another instance of the same library is open
