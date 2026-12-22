@@ -378,7 +378,7 @@ However, **in practice this is generally not worth the risk or effort.** Dynamic
 - **Global state left behind** -- static variables, thread-local storage, or registered callbacks from the unloaded library may leave dangling pointers.
 - **Background threads** -- if the plugin spawned threads that outlive the library, the process will crash when those threads return to code that has been unmapped.
 - **Third-party library state** -- dependencies used by the plugin may register global handlers (signal handlers, allocators, atexit callbacks) that cannot be reversed.
-- **OS-level caching** -- some dynamic linker implementations do not truly unload a library even when the last handle is closed, making reload of an updated binary unpredictable. In our tests, macOS and Linux usually kept every copy of a plugin library loaded until the process exited, and Windows unloaded it every time: see [Loading a Bundle Repeatedly](#loading-a-bundle-repeatedly).
+- **OS-level caching** -- some dynamic linker implementations do not truly unload a library even when the last handle is closed, making reload of an updated binary unpredictable. In our tests, macOS always kept every copy of a plugin library loaded until the process exited, Linux usually did, and Windows unloaded it every time: see [Loading a Bundle Repeatedly](#loading-a-bundle-repeatedly).
 
 **Recommendation:** Load a plugin and restart the process when a new version is needed. If you do pursue dynamic reload, test it thoroughly in your specific environment.
 
@@ -417,8 +417,11 @@ In Rust, Java/Kotlin, C#, Python and Go, each load from a bundle extracts the li
 |--------------------------|------|------|----|--------|----|--------|
 | Heap memory | 58 KB | 55 KB | 55 KB | 58 KB | 58 KB | - |
 | File descriptors | 2 | 2 | 2 | 2 | 2 | - |
+| Thread-local storage keys | 1 | 1 | 1 | 1 | 1 | - |
 | Loaded copies of the library | 1 | 1 | 1 | 1 | 1 | - |
 | Extracted copies on disk | 1, kept after exit | 1, until exit | 1, until exit | 1, until exit | - | - |
+
+On macOS the thread-local storage key is the dynamic linker's: dyld creates one for each library with thread-local variables that it loads, whichever host loads it. It was counted with the Rust host.
 
 With the Rust host on other systems, each load left behind:
 
@@ -433,7 +436,7 @@ Windows unloads the library when the plugin is closed, and with it the copy, its
 
 The FreeBSD figures are from before plugins kept their library loaded. A plugin built with a rustbridge version later than 3.1.0 [keeps each copy loaded](#keeping-the-library-loaded) on FreeBSD, as on Linux; that has not been measured.
 
-File descriptors run out first. With a limit of 256 (see `ulimit -n`), the 125th load in Python failed with `plugin_init returned null handle`, which does not name the cause. Java, C# and Go raise the limit themselves, so they fail later. On Linux, with a limit of 1024, the 494th load in Rust failed with `null handle returned from plugin`. On Windows, only memory grows.
+File descriptors run out first. With a limit of 256 (see `ulimit -n`), the 125th load in Python failed with `plugin_init returned null handle`, which does not name the cause. Java, C# and Go raise the limit themselves, so they fail later. On macOS, with the limit raised, the Rust host aborted on the 510th load, when dyld ran out of TLS keys; hosts that raise the limit themselves can expect the same. On Linux, with a limit of 1024, the 494th load in Rust failed with `null handle returned from plugin`. On Windows, only memory grows.
 
 #### Known Issues
 
@@ -444,13 +447,14 @@ Most of this comes from outside rustbridge:
 | **The host crashes** (segmentation fault) when a thread that called the plugin exits after the library was unloaded | Linux (glibc) | Rust's standard library creates a thread-local storage (TLS) key and never deletes it. When the thread exits, glibc calls the key's destructor, which is no longer in memory | [rust-lang/rust#91979](https://github.com/rust-lang/rust/issues/91979) (open) |
 | **The host can crash** on Ctrl+C, or another console event, after a plugin that waited for one with `tokio::signal` was unloaded | Windows (found in Tokio 1.55's code, not tested) | Tokio registers a console control handler the first time it is used, and never removes it | [`signal/windows/sys.rs`](https://github.com/tokio-rs/tokio/blob/tokio-1.55.0/tokio/src/signal/windows/sys.rs) |
 | **The host aborts** with `out of TLS keys`, on the 256th load on FreeBSD and after about 1,020 on Linux | Linux, FreeBSD | The same key: each loaded copy uses one until the process exits | As above, and [rust-lang/rust#134820](https://github.com/rust-lang/rust/issues/134820) (open), where Rust's maintainers advise against `dlclose` |
+| **The host aborts** in `_tlv_bootstrap_error` after about 510 loads, when the newest copy first uses a thread-local variable | macOS | dyld creates a TLS key for each library with thread-local variables that it loads, and keeps it with the library until the process exits. A process has 512, and the system uses some | Seen in our tests: `dyld::ThreadLocalVariables::setUpImage` creates the key during `dlopen` |
 | Two sockets, and 11 KB (macOS, FreeBSD) or 21 KB (Linux) of memory, are left behind | macOS, Linux, FreeBSD | Tokio sets up Unix signal handling with its I/O driver if its `signal` or `process` feature is compiled in, and keeps it in a global | [tokio-rs/tokio#3550](https://github.com/tokio-rs/tokio/issues/3550) (closed: constant global state is considered harmless) |
 | About 40 KB more memory is left behind | macOS, Linux, FreeBSD, Windows | Rust does not drop global (`static`) variables, not even when a library is unloaded. The largest are `tracing-subscriber`'s registry of log spans (32 KB) and `rustbridge-ffi`'s table of plugin handles (8 KB) | By design |
-| The library stays loaded after the plugin is closed | macOS, Linux | The operating system keeps a library whose thread-local variables still have destructors to run | [glibc's design notes](https://sourceware.org/glibc/wiki/Destructor%20support%20for%20thread_local%20variables) |
+| The library stays loaded after the plugin is closed | macOS, Linux | macOS never unloads a library that has thread-local variables, used or not; Rust's standard library, Tokio and rustbridge all have them. glibc keeps a library whose thread-local variables still have destructors to run | [glibc's design notes](https://sourceware.org/glibc/wiki/Destructor%20support%20for%20thread_local%20variables) |
 
 A plugin that [keeps its library loaded](#keeping-the-library-loaded) does not crash. Without that, the example plugin did not crash in our tests either, but it did after its binary handler was changed to call `std::thread::current()`: binary handlers run on the host's calling thread, and that call uses the TLS key without making glibc keep the library loaded. It crashed Rust, Java, C# and Go hosts; Python does not unload libraries on Linux. Your plugin's dependencies may do the same.
 
-This crash does not happen on Windows. Up to Rust 1.97, the standard library runs thread-exit destructors from code in the library itself, and from 1.98 it removes its callback for them when the library is unloaded. In our tests, the example plugin did not crash on Windows when built with any Rust version from 1.95 to 1.100, nor with its binary handler changed to call `std::thread::current()`.
+This crash does not happen on macOS, which never unloads the library. Nor does it on Windows. Up to Rust 1.97, the standard library runs thread-exit destructors from code in the library itself, and from 1.98 it removes its callback for them when the library is unloaded. In our tests, the example plugin did not crash on Windows when built with any Rust version from 1.95 to 1.100, nor with its binary handler changed to call `std::thread::current()`.
 
 Globals in your plugin and its dependencies add to the memory. None of it grows with the number of calls: calls, failed calls and log messages leave nothing behind.
 
