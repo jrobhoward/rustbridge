@@ -20,7 +20,7 @@ dependencies {
     implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")
 
     // JSON serialization
-    implementation("tools.jackson.module:jackson-module-kotlin:3.1.9")
+    implementation("tools.jackson.module:jackson-module-kotlin:3.1.10")
 
     // Logging backend for SLF4J, which rustbridge logs its warnings and errors through. Replace it
     // with your application's own, such as logback-classic: use one backend only.
