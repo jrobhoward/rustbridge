@@ -26,8 +26,8 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.0")       // Java 21+
-    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.1.0")  // Optional: Kotlin extensions
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.1")       // Java 21+
+    // implementation("io.github.jrobhoward.rustbridge:rustbridge-kotlin:2.1.1")  // Optional: Kotlin extensions
 }
 ```
 
@@ -37,7 +37,7 @@ Or for Maven:
 <dependency>
     <groupId>io.github.jrobhoward.rustbridge</groupId>
     <artifactId>rustbridge-ffm</artifactId>
-    <version>2.1.0</version>
+    <version>2.1.1</version>
 </dependency>
 ```
 

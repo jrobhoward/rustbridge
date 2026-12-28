@@ -7,7 +7,7 @@ rustbridge is a monorepo with six language ecosystems. Each ecosystem is version
 | Ecosystem | Version | Registry | Package(s) |
 |-----------|---------|----------|------------|
 | Rust | 3.1.1 | [crates.io](https://crates.io/crates/rustbridge) | `rustbridge`, `rustbridge-core`, `rustbridge-transport`, `rustbridge-ffi`, `rustbridge-runtime`, `rustbridge-logging`, `rustbridge-macros`, `rustbridge-bundle`, `rustbridge-consumer`, `rustbridge-cli` (the two example plugins share the version but are not published) |
-| Java/Kotlin | 2.1.0 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
+| Java/Kotlin | 2.1.1 | [Maven Central](https://central.sonatype.com/namespace/io.github.jrobhoward.rustbridge) | `rustbridge-core`, `rustbridge-ffm`, `rustbridge-kotlin` |
 | C# | 2.1.0 | [NuGet](https://www.nuget.org/packages/RustBridge.Core) | `RustBridge.Core`, `RustBridge.Native` |
 | Python | 2.1.0 | [PyPI](https://pypi.org/project/rustbridge/) | `rustbridge` |
 | Erlang | 2.1.0 | not published ([why](#erlang)) | `rustbridge` |

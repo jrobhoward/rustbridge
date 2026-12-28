@@ -10,6 +10,19 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Changed
+- **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
+
+## 2026-12-28 — Java/Kotlin 2.1.1
+
+**Published:** Java/Kotlin 2.1.1 (Maven Central)
+
+A patch release of the Java/Kotlin packages for security fixes in Jackson. The other packages are
+not released.
+
+### Security
+- **Java/Kotlin**: Update Jackson 3.1.9 → 3.1.10, which fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh. The last two concern polymorphic types (`@JsonTypeInfo`), which rustbridge's own types do not use, but request and response types passed to rustbridge may
+
 ## 2026-12-21 — Rust 3.1.1
 
 **Published:** Rust crates 3.1.1 (crates.io), rustbridge-cli 3.1.1
