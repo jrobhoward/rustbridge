@@ -25,6 +25,8 @@
              Link="minisign2_vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\signed-slh-dsa.rbp"
              Link="signed-slh-dsa.rbp" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\schema_names.json"
+             Link="schema_names.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

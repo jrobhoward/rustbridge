@@ -1,0 +1,137 @@
+[
+  {
+    "name": "plain file name",
+    "schema": "messages.json",
+    "valid": true
+  },
+  {
+    "name": "file in a subdirectory",
+    "schema": "schema/messages.h",
+    "valid": true
+  },
+  {
+    "name": "file in nested subdirectories",
+    "schema": "v1/requests/messages.json",
+    "valid": true
+  },
+  {
+    "name": "leading dot",
+    "schema": ".messages.json",
+    "valid": true
+  },
+  {
+    "name": "leading double dot in a file name",
+    "schema": "..messages.json",
+    "valid": true
+  },
+  {
+    "name": "double dot inside a file name",
+    "schema": "messages..json",
+    "valid": true
+  },
+  {
+    "name": "space in a file name",
+    "schema": "all messages.json",
+    "valid": true
+  },
+  {
+    "name": "empty",
+    "schema": "",
+    "valid": false
+  },
+  {
+    "name": "current directory",
+    "schema": ".",
+    "valid": false
+  },
+  {
+    "name": "parent directory",
+    "schema": "..",
+    "valid": false
+  },
+  {
+    "name": "file in the parent directory",
+    "schema": "../escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "file two directories up",
+    "schema": "../../escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "parent directory after a subdirectory",
+    "schema": "v1/../../escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "parent directory at the end",
+    "schema": "v1/..",
+    "valid": false
+  },
+  {
+    "name": "absolute path",
+    "schema": "/rustbridge-escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "network path with slashes",
+    "schema": "//host/share/escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "trailing slash",
+    "schema": "v1/",
+    "valid": false
+  },
+  {
+    "name": "Windows: file in the parent directory",
+    "schema": "..\\escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: parent directory after a subdirectory",
+    "schema": "v1\\..\\..\\escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: mixed separators",
+    "schema": "v1/..\\../escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: absolute path",
+    "schema": "\\rustbridge-escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: network path",
+    "schema": "\\\\host\\share\\escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: path with a drive",
+    "schema": "C:\\rustbridge-escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: path relative to a drive",
+    "schema": "C:escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "Windows: alternate data stream",
+    "schema": "messages.json:stream",
+    "valid": false
+  },
+  {
+    "name": "Windows: parent directory with a trailing space",
+    "schema": "v1/.. /.. /escaped.txt",
+    "valid": false
+  },
+  {
+    "name": "NUL character",
+    "schema": "messages\u0000.json",
+    "valid": false
+  }
+]

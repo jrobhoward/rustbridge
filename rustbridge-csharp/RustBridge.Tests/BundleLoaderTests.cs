@@ -402,6 +402,53 @@ public class BundleLoaderTests : IDisposable
         Assert.Contains("typedef struct", content);
     }
 
+    /// <summary>
+    /// The schema names shared by every loader that extracts schemas.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SharedSchemaNames))]
+    public void ExtractSchema___SharedSchemaName___StaysInOutputDir(string name, string schemaName, bool valid)
+    {
+        _ = name; // shown in the test's display name
+        var outputDir = Path.Combine(_tempDir, "a", "b", "schemas");
+        var bundlePath = CreateBundleWithSchema(schemaName);
+
+        using var loader = BundleLoader.Create()
+            .WithBundlePath(bundlePath)
+            .WithSignatureVerification(false)
+            .Build();
+
+        if (valid)
+        {
+            var schemaPath = loader.ExtractSchema(schemaName, outputDir);
+
+            Assert.Equal(Path.Combine(outputDir, schemaName), schemaPath);
+            Assert.Contains("typedef struct", File.ReadAllText(schemaPath));
+        }
+        else
+        {
+            Assert.Throws<IOException>(() => loader.ExtractSchema(schemaName, outputDir));
+
+            Assert.Equal([bundlePath], Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories));
+        }
+    }
+
+    public static TheoryData<string, string, bool> SharedSchemaNames()
+    {
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "schema_names.json"));
+        using var cases = JsonDocument.Parse(json);
+        var data = new TheoryData<string, string, bool>();
+        foreach (var testCase in cases.RootElement.EnumerateArray())
+        {
+            data.Add(
+                testCase.GetProperty("name").GetString()!,
+                testCase.GetProperty("schema").GetString()!,
+                testCase.GetProperty("valid").GetBoolean());
+        }
+
+        return data;
+    }
+
     [Fact]
     public void ReadSchema___ValidSchema___ReturnsContent()
     {
@@ -661,7 +708,7 @@ public class BundleLoaderTests : IDisposable
         return bundlePath;
     }
 
-    private string CreateBundleWithSchema()
+    private string CreateBundleWithSchema(string schemaName = "messages.h")
     {
         var bundlePath = Path.Combine(_tempDir, "test-schema.rbp");
 
@@ -683,7 +730,7 @@ public class BundleLoaderTests : IDisposable
                 },
                 "platforms": {},
                 "schemas": {
-                    "messages.h": {
+                    {{JsonSerializer.Serialize(schemaName)}}: {
                         "path": "schemas/messages.h",
                         "format": "c-header",
                         "checksum": "sha256:{{schemaChecksum}}",

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace RustBridge;
 
@@ -36,6 +37,13 @@ namespace RustBridge;
 /// </summary>
 public sealed class BundleLoader : IDisposable
 {
+    // Finds what a schema name must not have, because the schema is written to a file of that name:
+    // an empty, "." or ".." part, which includes absolute paths, or a drive ("C:") or NUL character.
+    // Windows ignores spaces and dots at the end of a part, so ".. " counts as "..". The rule is the
+    // same on every OS and in every loader: see schema_names.json in rustbridge-bundle's test data.
+    private static readonly Regex UnsafeSchemaName =
+        new(@"[:\x00]|(?:^|[/\\])[. ]*(?:[/\\]|\z)", RegexOptions.CultureInvariant);
+
     private readonly string _bundlePath;
     private readonly bool _verifySignatures;
     private readonly string? _trustedPublicKey;
@@ -462,16 +470,28 @@ public sealed class BundleLoader : IDisposable
 
     /// <summary>
     /// Extract a schema file from the bundle.
+    /// <para>
+    /// The file is named after the schema, in <paramref name="outputDir"/> or, for a name such as
+    /// "v1/messages.h", in a subdirectory of it. An existing file is overwritten.
+    /// </para>
     /// </summary>
     /// <param name="schemaName">Name of the schema (e.g., "messages.h").</param>
     /// <param name="outputDir">Directory to extract the schema to.</param>
     /// <returns>Path to the extracted schema file.</returns>
-    /// <exception cref="IOException">If extraction fails.</exception>
+    /// <exception cref="IOException">
+    /// If extraction fails, or the schema's name is not a path inside <paramref name="outputDir"/>.
+    /// </exception>
     public string ExtractSchema(string schemaName, string outputDir)
     {
         if (Manifest.Schemas == null || !Manifest.Schemas.TryGetValue(schemaName, out var schemaInfo))
         {
             throw new IOException($"Schema not found in bundle: {schemaName}");
+        }
+
+        // The name comes from the manifest, which anyone can have written unless a trusted key is set
+        if (UnsafeSchemaName.IsMatch(schemaName))
+        {
+            throw new IOException($"Schema name cannot be used as a file name: {schemaName}");
         }
 
         var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path)
@@ -485,8 +505,8 @@ public sealed class BundleLoader : IDisposable
             throw new IOException($"Checksum verification failed for schema {schemaName}");
         }
 
-        Directory.CreateDirectory(outputDir);
         var outputPath = Path.Combine(outputDir, schemaName);
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         File.WriteAllBytes(outputPath, schemaData);
 
         return outputPath;

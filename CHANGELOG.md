@@ -13,6 +13,12 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Changed
 - **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
 
+### Fixed
+- **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) creates the subdirectory that a schema name such as `v1/messages.h` needs. It used to fail unless the subdirectory existed
+
+### Security
+- **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) no longer writes outside the output directory when the manifest's name for a schema is a path such as `../../messages.h` or an absolute path. It could overwrite any file the host can write to. It now throws `IOException`, or `PluginException` in Python. On every OS, a name is refused if it has an empty, `.` or `..` part, a `:` or a NUL character. A bundle checked against a trusted key was not affected, unless the key's owner made it so. The other packages do not extract schemas
+
 ## 2026-12-28 — Java/Kotlin 2.1.1
 
 **Published:** Java/Kotlin 2.1.1 (Maven Central)

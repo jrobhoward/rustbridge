@@ -6,6 +6,7 @@ import atexit
 import hashlib
 import os
 import platform
+import re
 import shutil
 import stat
 import tempfile
@@ -21,6 +22,12 @@ if TYPE_CHECKING:
     from rustbridge.core.log_level import LogLevel
     from rustbridge.core.plugin_config import PluginConfig
     from rustbridge.native.native_plugin import NativePlugin
+
+# Finds what a schema name must not have, because the schema is written to a file of that name:
+# an empty, "." or ".." part, which includes absolute paths, or a drive ("C:") or NUL character.
+# Windows ignores spaces and dots at the end of a part, so ".. " counts as "..". The rule is the
+# same on every OS and in every loader: see schema_names.json in rustbridge-bundle's test data.
+_UNSAFE_SCHEMA_NAME = re.compile(r"[:\x00]|(?:^|[/\\])[. ]*(?:[/\\]|\Z)")
 
 # Type alias for log callback
 LogCallbackFn = Callable[["LogLevel", str, str], None]
@@ -652,6 +659,9 @@ class BundleLoader:
         """
         Extract a schema file from the bundle.
 
+        The file is named after the schema, in dest_dir or, for a name such as
+        "v1/messages.h", in a subdirectory of it. An existing file is overwritten.
+
         Args:
             bundle_path: Path to the .rbp bundle file.
             schema_name: Name of the schema (e.g., "messages.h").
@@ -661,7 +671,8 @@ class BundleLoader:
             Path to the extracted schema file.
 
         Raises:
-            PluginException: If extraction fails or schema not found.
+            PluginException: If extraction fails, the schema is not found, or its name
+                is not a path inside dest_dir.
         """
         bundle_path = Path(bundle_path)
         dest_dir = Path(dest_dir)
@@ -673,6 +684,13 @@ class BundleLoader:
             if not schema_info:
                 raise PluginException(f"Schema not found in bundle: {schema_name}")
 
+            # The name comes from the manifest, which anyone can have written unless a
+            # trusted key is set
+            if _UNSAFE_SCHEMA_NAME.search(schema_name):
+                raise PluginException(
+                    f"Schema name cannot be used as a file name: {schema_name}"
+                )
+
             # Read schema data
             schema_data = self._read_zip_entry(zip_file, schema_info.path)
 
@@ -683,8 +701,8 @@ class BundleLoader:
                 )
 
             # Write to output directory
-            dest_dir.mkdir(parents=True, exist_ok=True)
             output_path = dest_dir / schema_name
+            output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(schema_data)
 
             return output_path

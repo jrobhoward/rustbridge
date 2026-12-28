@@ -182,12 +182,14 @@ class TestBundleManifest:
 
 def _create_test_bundle_with_schemas(
     schemas: dict[str, str],
+    path: str | None = None,
 ) -> tuple[bytes, dict[str, str]]:
     """
     Create a test bundle ZIP with the given schemas.
 
     Args:
         schemas: Dictionary mapping schema name to schema content.
+        path: Where to store a single schema in the bundle, instead of under its name.
 
     Returns:
         Tuple of (zip_bytes, checksums) where checksums maps schema name to its SHA256.
@@ -202,10 +204,10 @@ def _create_test_bundle_with_schemas(
             content_bytes = content.encode("utf-8")
             checksum = hashlib.sha256(content_bytes).hexdigest()
             checksums[name] = checksum
-            path = f"schemas/{name}"
-            zf.writestr(path, content_bytes)
+            archive_path = path or f"schemas/{name}"
+            zf.writestr(archive_path, content_bytes)
             schema_manifest[name] = {
-                "path": path,
+                "path": archive_path,
                 "checksum": f"sha256:{checksum}",
                 "format": "text",
             }
@@ -222,8 +224,38 @@ def _create_test_bundle_with_schemas(
     return buffer.getvalue(), checksums
 
 
+# The schema names shared by every loader that extracts schemas
+SHARED_SCHEMA_NAMES = json.loads(
+    (Path(__file__).parents[2] / "crates/rustbridge-bundle/testdata/schema_names.json").read_text("utf-8")
+)
+
+
 class TestBundleLoaderSchemas:
     """Tests for BundleLoader schema extraction."""
+
+    @pytest.mark.parametrize("case", SHARED_SCHEMA_NAMES, ids=lambda case: case["name"])
+    def test_extract_schema___shared_schema_name___stays_in_output_dir(
+        self, case: dict, tmp_path: Path
+    ) -> None:
+        schema_name = case["schema"]
+        output_dir = tmp_path / "a" / "b" / "schemas"
+        bundle_path = tmp_path / "test.rbp"
+        bundle_bytes, _ = _create_test_bundle_with_schemas(
+            {schema_name: "schema content"}, path="schemas/schema.txt"
+        )
+        bundle_path.write_bytes(bundle_bytes)
+        loader = BundleLoader(verify_signatures=False)
+
+        if case["valid"]:
+            schema_path = loader.extract_schema(bundle_path, schema_name, output_dir)
+
+            assert schema_path == output_dir / schema_name
+            assert schema_path.read_text() == "schema content"
+        else:
+            with pytest.raises(PluginException):
+                loader.extract_schema(bundle_path, schema_name, output_dir)
+
+            assert [p for p in tmp_path.rglob("*") if p.is_file()] == [bundle_path]
 
     def test_get_schemas___bundle_with_schemas___returns_schema_dict(self) -> None:
         schemas = {

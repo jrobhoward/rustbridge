@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SignatureException;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -44,6 +45,15 @@ import java.util.zip.ZipFile;
  * }</pre>
  */
 public class BundleLoader implements AutoCloseable {
+    /**
+     * Finds what a schema name must not have, because the schema is written to a file of that name:
+     * an empty, "." or ".." part, which includes absolute paths, or a drive ("C:") or NUL character.
+     * Windows ignores spaces and dots at the end of a part, so ".. " counts as "..". The rule is the
+     * same on every OS and in every loader: see schema_names.json in rustbridge-bundle's test data.
+     */
+    private static final Pattern UNSAFE_SCHEMA_NAME =
+            Pattern.compile("[:\\x00]|(?:^|[/\\\\])[. ]*(?:[/\\\\]|\\z)");
+
     private final Path bundlePath;
     private final boolean verifySignatures;
     private final String trustedPublicKey;
@@ -340,11 +350,14 @@ public class BundleLoader implements AutoCloseable {
 
     /**
      * Extract a schema file from the bundle.
+     * <p>
+     * The file is named after the schema, in {@code outputDir} or, for a name such as
+     * "v1/messages.h", in a subdirectory of it. An existing file is overwritten.
      *
      * @param schemaName name of the schema (e.g., "messages.h")
      * @param outputDir  directory to extract the schema to
      * @return path to the extracted schema file
-     * @throws IOException if extraction fails
+     * @throws IOException if extraction fails, or the schema's name is not a path inside {@code outputDir}
      */
     public @NotNull Path extractSchema(@NotNull String schemaName, @NotNull Path outputDir) throws IOException {
         BundleManifest.SchemaInfo schemaInfo = manifest.schemas != null
@@ -353,6 +366,11 @@ public class BundleLoader implements AutoCloseable {
 
         if (schemaInfo == null) {
             throw new IOException("Schema not found in bundle: " + schemaName);
+        }
+
+        // The name comes from the manifest, which anyone can have written unless a trusted key is set
+        if (UNSAFE_SCHEMA_NAME.matcher(schemaName).find()) {
+            throw new IOException("Schema name cannot be used as a file name: " + schemaName);
         }
 
         // Extract the schema file
@@ -373,6 +391,9 @@ public class BundleLoader implements AutoCloseable {
         // Write to output directory
         Files.createDirectories(outputDir);
         Path outputPath = outputDir.resolve(schemaName);
+        if (outputPath.getParent() != null) {
+            Files.createDirectories(outputPath.getParent());
+        }
         Files.write(outputPath, schemaData);
 
         return outputPath;

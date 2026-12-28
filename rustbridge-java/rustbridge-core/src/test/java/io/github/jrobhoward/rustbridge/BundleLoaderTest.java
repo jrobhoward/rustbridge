@@ -1,7 +1,10 @@
 package io.github.jrobhoward.rustbridge;
 
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -13,6 +16,10 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SignatureException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -456,6 +463,37 @@ class BundleLoaderTest {
         }
     }
 
+    /** The schema names shared by every loader that extracts schemas. */
+    @TestFactory
+    Stream<DynamicTest> extractSchema___shared_schema_name___stays_in_output_dir() {
+        Path path = Path.of("../../crates/rustbridge-bundle/testdata/schema_names.json");
+        JsonNode cases = JsonMapper.getInstance().readTree(path.toFile());
+
+        return StreamSupport.stream(cases.spliterator(), false)
+                .map(testCase -> DynamicTest.dynamicTest(testCase.get("name").asString(), () -> {
+                    String schemaName = testCase.get("schema").asString();
+                    Path root = Files.createTempDirectory(tempDir, "schema-name");
+                    Path outputDir = root.resolve("a/b/schemas");
+                    Path bundlePath = createBundleWithSchema(root.resolve("test.rbp"), schemaName);
+
+                    try (BundleLoader loader = BundleLoader.builder()
+                            .bundlePath(bundlePath)
+                            .verifySignatures(false)
+                            .build()) {
+                        if (testCase.get("valid").asBoolean()) {
+                            Path schemaPath = loader.extractSchema(schemaName, outputDir);
+
+                            assertEquals(outputDir.resolve(schemaName), schemaPath);
+                            assertTrue(Files.readString(schemaPath).contains("typedef struct"));
+                        } else {
+                            assertThrows(IOException.class, () -> loader.extractSchema(schemaName, outputDir));
+
+                            assertEquals(Set.of(bundlePath), filesIn(root));
+                        }
+                    }
+                }));
+    }
+
     @Test
     void close___can_be_called_multiple_times() throws IOException {
         Path bundlePath = createMinimalBundle();
@@ -540,9 +578,17 @@ class BundleLoaderTest {
         return bundlePath;
     }
 
-    private Path createBundleWithSchema() throws IOException {
-        Path bundlePath = tempDir.resolve("test-schema.rbp");
+    private static Set<Path> filesIn(Path directory) throws IOException {
+        try (Stream<Path> paths = Files.walk(directory)) {
+            return paths.filter(Files::isRegularFile).collect(Collectors.toSet());
+        }
+    }
 
+    private Path createBundleWithSchema() throws IOException {
+        return createBundleWithSchema(tempDir.resolve("test-schema.rbp"), "messages.h");
+    }
+
+    private Path createBundleWithSchema(Path bundlePath, String schemaName) throws IOException {
         byte[] schemaContent = """
                 // Auto-generated header
                 typedef struct {
@@ -561,7 +607,7 @@ class BundleLoaderTest {
                     },
                     "platforms": {},
                     "schemas": {
-                        "messages.h": {
+                        %s: {
                             "path": "schemas/messages.h",
                             "format": "c-header",
                             "checksum": "sha256:%s",
@@ -569,7 +615,7 @@ class BundleLoaderTest {
                         }
                     }
                 }
-                """.formatted(schemaChecksum);
+                """.formatted(JsonMapper.getInstance().writeValueAsString(schemaName), schemaChecksum);
 
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(bundlePath.toFile()))) {
             ZipEntry manifestEntry = new ZipEntry("manifest.json");
