@@ -21,7 +21,8 @@ A patch release of the Java/Kotlin packages for security fixes in Jackson. The o
 not released.
 
 ### Security
-- **Java/Kotlin**: Update Jackson 3.1.9 → 3.1.10, which fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh. The last two concern polymorphic types (`@JsonTypeInfo`), which rustbridge's own types do not use, but request and response types passed to rustbridge may
+- **Java/Kotlin**: Update Jackson 3.1.9 → 3.1.10, which fixes CVE-2026-142547 in `jackson-core`: JSON read from bytes can take far more CPU time than its size suggests, if it has many long property names chosen to collide. `BundleLoader` reads a bundle's `manifest.json` this way, before it checks the signature, so a trusted key does not prevent it. Plugin responses are read from strings, which Jackson says are not affected in the same way
+- **Java/Kotlin**: Jackson 3.1.10 also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh in `jackson-databind`. All three concern polymorphic types (`@JsonTypeInfo`), which rustbridge's own types do not use, but request and response types passed to rustbridge may
 
 ## 2026-12-21 — Rust 3.1.1
 
