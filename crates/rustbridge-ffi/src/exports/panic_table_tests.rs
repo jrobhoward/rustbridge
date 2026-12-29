@@ -11,7 +11,7 @@ use super::*;
 use async_trait::async_trait;
 use rustbridge_core::{LifecycleState, Plugin, PluginContext, PluginResult};
 use std::ffi::CStr;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use test_case::test_case;
 
 /// Binary message whose handler panics; registered by every instance
@@ -34,6 +34,7 @@ enum Where {
 
 struct PanicPlugin {
     panic_at: Where,
+    stopped: Arc<AtomicBool>,
     dropped: Arc<AtomicBool>,
 }
 
@@ -81,15 +82,24 @@ impl Plugin for PanicPlugin {
     }
 
     async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        self.stopped.store(true, Ordering::SeqCst);
         Ok(())
     }
 }
 
 /// Returns the handle and the flag the instance sets when it is dropped
 fn init(panic_at: Where) -> (FfiPluginHandle, Arc<AtomicBool>) {
+    let (handle, _, dropped) = init_with_stopped_flag(panic_at);
+    (handle, dropped)
+}
+
+/// Returns the handle and the flags the instance sets in `on_stop` and when it is dropped
+fn init_with_stopped_flag(panic_at: Where) -> (FfiPluginHandle, Arc<AtomicBool>, Arc<AtomicBool>) {
+    let stopped = Arc::new(AtomicBool::new(false));
     let dropped = Arc::new(AtomicBool::new(false));
     let plugin: Box<dyn Plugin> = Box::new(PanicPlugin {
         panic_at,
+        stopped: stopped.clone(),
         dropped: dropped.clone(),
     });
     let plugin_ptr = Box::into_raw(Box::new(plugin)) as *mut c_void;
@@ -98,7 +108,7 @@ fn init(panic_at: Where) -> (FfiPluginHandle, Arc<AtomicBool>) {
     let handle = unsafe { plugin_init(plugin_ptr, config.as_ptr(), config.len(), None) };
 
     assert!(!handle.is_null(), "plugin_init failed");
-    (handle, dropped)
+    (handle, stopped, dropped)
 }
 
 /// The error code of a JSON call, 0 on success
@@ -173,4 +183,22 @@ fn plugin_call___panics___fails_call_and_plugin_and_leaves_rest_usable(panic_at:
     assert!(unsafe { plugin_shutdown(other) });
     assert!(wait_until_dropped(&fresh_dropped));
     assert!(wait_until_dropped(&other_dropped));
+}
+
+/// See "When on_stop() Is Not Called" in docs/PLUGIN_LIFECYCLE.md
+#[test]
+fn plugin_shutdown___after_a_call_panicked___drops_plugin_without_calling_on_stop() {
+    let (panicked, panicked_stopped, panicked_dropped) =
+        init_with_stopped_flag(Where::HandlerBeforeAwait);
+    let (healthy, healthy_stopped, healthy_dropped) =
+        init_with_stopped_flag(Where::HandlerBeforeAwait);
+    call_json(panicked, c"panic");
+
+    let shut_down = unsafe { [plugin_shutdown(panicked), plugin_shutdown(healthy)] };
+
+    assert_eq!(shut_down, [true, true]);
+    assert!(wait_until_dropped(&panicked_dropped));
+    assert!(wait_until_dropped(&healthy_dropped));
+    assert!(!panicked_stopped.load(Ordering::SeqCst));
+    assert!(healthy_stopped.load(Ordering::SeqCst));
 }

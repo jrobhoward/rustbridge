@@ -494,7 +494,8 @@ jobs:
 
   # Finds undefined behaviour in the code that passes memory to the host, such as
   # freeing with the wrong layout, and data races and reads after free in the
-  # lock-free handle registry and request limiter. Clippy cannot.
+  # lock-free handle registry, handler table, request limiter and caller's
+  # wake-up code. Clippy cannot.
   miri:
     name: Miri
     runs-on: ubuntu-latest
@@ -510,13 +511,21 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run FFI buffer, registry and limiter tests
-        run: >-
-          cargo miri test -p rustbridge-ffi --lib --
-          buffer binary_types registry::registry_tests limiter::limiter_tests
+      - name: Run FFI and runtime unit tests
+        run: cargo miri test -p rustbridge-ffi -p rustbridge-runtime --lib
 
-  # Model-checks the handle registry and request limiter: every interleaving
-  # and memory ordering of small cases (see docs/CALL_SCALING.md).
+      # Whole plugin lifetimes. The value of a contained panic is leaked on
+      # purpose, and one test leaves a thread running.
+      - name: Run plugin start and drop tests
+        env:
+          MIRIFLAGS: -Zmiri-ignore-leaks
+        run: >-
+          cargo miri test -p rustbridge-ffi
+          --test binary_handler_lifetime_tests --test drop_panic_tests
+          --test export_panic_tests --test init_cleanup_tests
+
+  # Model-checks the handle registry, handler table and request limiter: every
+  # interleaving and memory ordering of small cases (see docs/CALL_SCALING.md).
   # `rustbridge_loom` swaps in loom's atomics; it is not `loom`, under which
   # Tokio changes its own code.
   loom:

@@ -10,9 +10,12 @@
 ///
 /// Does nothing if it can't, and on platforms where it is not needed (macOS
 /// keeps the library loaded) or not wanted (on Windows, hosts delete their
-/// extracted copy once it is unloaded).
+/// extracted copy once it is unloaded). Miri does not support the calls it makes.
 pub(crate) fn keep_library_loaded() {
-    #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "freebsd"))]
+    #[cfg(all(
+        not(miri),
+        any(all(target_os = "linux", target_env = "gnu"), target_os = "freebsd")
+    ))]
     {
         static PINNED: std::sync::Once = std::sync::Once::new();
         PINNED.call_once(|| {
@@ -22,7 +25,10 @@ pub(crate) fn keep_library_loaded() {
 }
 
 /// Mark this library so that it is never unloaded, and return whether it worked
-#[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "freebsd"))]
+#[cfg(all(
+    not(miri),
+    any(all(target_os = "linux", target_env = "gnu"), target_os = "freebsd")
+))]
 fn pin() -> bool {
     let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
     let here = pin as fn() -> bool as *const std::ffi::c_void;

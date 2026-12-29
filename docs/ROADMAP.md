@@ -40,7 +40,6 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 - **Test `rustbridge new` in CI.** Only `scripts/tutorial-env.sh`, which is run by hand, creates projects and builds them.
 - **Measure the test coverage of the Java/Kotlin packages.** They have no coverage tool, such as JaCoCo or Kover.
 - **Add fuzz targets for the bundle, manifest and signature parsers.** They read files that anyone can have made. Short runs of temporary targets for the Rust and Go loaders found no crashes, but the Go one missed a crash on a `null` platform in the manifest, so give them seeds with `null` values.
-- **Check the binary handler table and the caller's wake-up code as thoroughly as the handle registry.** The handler table in `exports.rs` also replaces a table that calls may still be reading, but it does not use the atomics in `sync.rs`, so loom cannot check it, and CI's Miri job skips it. The wake-up code in `rustbridge-runtime` has a TLA+ model, but no loom model or Miri job. Its tests pass under Miri, so they could be added to CI. See [Call Scaling](./CALL_SCALING.md#verification).
 - **Find advisories that OSV has no package for.** `scripts/maintenance-check.sh` asks OSV by package and version. It reported nothing for Jackson 3.1.9, although CVE-2026-142546 and CVE-2026-150521 had been published: OSV listed them with Git commits, not Maven versions. Listing newer patch releases of the host packages' dependencies, as the script does for Rust, would have shown the update.
 
 ## Packages

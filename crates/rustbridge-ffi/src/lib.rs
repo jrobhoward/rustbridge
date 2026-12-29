@@ -27,6 +27,7 @@ mod binary_types;
 mod buffer;
 mod exports;
 mod handle;
+mod handler_table;
 mod limiter;
 mod panic_guard;
 mod pin;

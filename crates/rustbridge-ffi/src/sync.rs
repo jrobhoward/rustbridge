@@ -25,7 +25,7 @@ pub(crate) struct Mutex<T>(std::sync::Mutex<T>);
 
 #[cfg(all(miri, not(rustbridge_loom)))]
 impl<T> Mutex<T> {
-    pub(crate) fn new(value: T) -> Self {
+    pub(crate) const fn new(value: T) -> Self {
         Self(std::sync::Mutex::new(value))
     }
 

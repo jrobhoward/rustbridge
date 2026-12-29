@@ -578,9 +578,11 @@ has found.
 # loom: every interleaving and memory ordering of small cases (also in CI)
 RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release loom
 
-# Miri: undefined behaviour in the buffer, registry and limiter code (also in CI)
-cargo +nightly miri test -p rustbridge-ffi --lib -- \
-  buffer binary_types registry::registry_tests limiter::limiter_tests
+# Miri: undefined behaviour in the FFI and runtime code, and in whole plugin lifetimes (also in CI)
+cargo +nightly miri test -p rustbridge-ffi -p rustbridge-runtime --lib
+MIRIFLAGS=-Zmiri-ignore-leaks cargo +nightly miri test -p rustbridge-ffi \
+  --test binary_handler_lifetime_tests --test drop_panic_tests \
+  --test export_panic_tests --test init_cleanup_tests
 
 # TLA+: the handle registry's reclamation protocol and the caller's wake protocol, with more
 # threads than loom can check, and the log callback shared by a library's instances.

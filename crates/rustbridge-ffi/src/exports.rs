@@ -5,9 +5,9 @@
 use crate::binary_types::RbResponse;
 use crate::buffer::FfiBuffer;
 use crate::handle::{PluginHandle, PluginHandleManager};
+use crate::handler_table::BINARY_HANDLERS;
 use crate::panic_guard::{catch_panic, catch_panic_or};
 use crate::probes::Call;
-use parking_lot::Mutex;
 use rustbridge_core::{LogLevel, PluginConfig};
 use rustbridge_logging::{CallbackRegistration, LogCallback, LogCallbackManager};
 use rustbridge_transport::{ResponseEnvelope, ResponseStatus};
@@ -17,7 +17,6 @@ use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::ptr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::{Duration, Instant};
 
 /// Opaque handle type for FFI
@@ -503,137 +502,12 @@ pub unsafe extern "C" fn plugin_get_rejected_count(handle: FfiPluginHandle) -> u
 pub type BinaryMessageHandler =
     fn(handle: &PluginHandle, request: &[u8]) -> Result<Vec<u8>, rustbridge_core::PluginError>;
 
-/// Binary message handlers, sorted by message ID. A table is never changed
-/// once published: registering a handler publishes a new one.
-type HandlerTable = Vec<(u32, BinaryMessageHandler)>;
-
-/// The current handler table, shared by every plugin instance in the process,
-/// or null if none has been registered
-///
-/// Calls read it with one atomic load and no lock, so calls on many threads
-/// do not contend for it. Tables that are replaced are kept in
-/// [`HandlerRegistry::retired`] until the last [`BinaryHandlerClaim`] is
-/// dropped: a call holds a claim through its `PluginHandle`, so no call can
-/// still be reading them then.
-static BINARY_HANDLERS: AtomicPtr<HandlerTable> = AtomicPtr::new(ptr::null_mut());
-
-/// State that changes only when handlers are registered or claims change
-struct HandlerRegistry {
-    /// Number of live [`BinaryHandlerClaim`]s
-    claims: usize,
-    /// Tables replaced since the registry was last cleared, which calls may
-    /// still be reading
-    retired: Vec<RetiredTable>,
-}
-
-/// A replaced handler table, kept as a raw pointer rather than a `Box` until
-/// it is freed: a `Box` asserts that nothing else refers to the table, and
-/// calls still may (Miri reports this as a data race on the `Box`'s retag)
-struct RetiredTable(ptr::NonNull<HandlerTable>);
-
-// SAFETY: a retired table is only freed, under HANDLER_REGISTRY, and the
-// table itself (message IDs and function pointers) is Send
-unsafe impl Send for RetiredTable {}
-
-static HANDLER_REGISTRY: Mutex<HandlerRegistry> = Mutex::new(HandlerRegistry {
-    claims: 0,
-    retired: Vec::new(),
-});
-
 /// Register a binary message handler
 ///
 /// Call this during plugin initialization to register handlers for
 /// binary transport message types.
 pub fn register_binary_handler(message_id: u32, handler: BinaryMessageHandler) {
-    let mut registry = HANDLER_REGISTRY.lock();
-    let current = BINARY_HANDLERS.load(Ordering::Acquire);
-    // SAFETY: tables are freed only under HANDLER_REGISTRY, which we hold
-    let entries = unsafe { current.as_ref() }.map_or(&[][..], Vec::as_slice);
-    let Some(table) = with_handler(entries, message_id, handler) else {
-        return;
-    };
-    BINARY_HANDLERS.store(Box::into_raw(Box::new(table)), Ordering::Release);
-    // Calls that loaded it before the store can still read it until it is freed
-    if let Some(current) = ptr::NonNull::new(current) {
-        registry.retired.push(RetiredTable(current));
-    }
-}
-
-/// A copy of a table with a handler added or replaced, or `None` if the table
-/// already has it
-///
-/// Every instance registers its handlers when it starts, usually the same ones.
-/// Publishing a new table each time would retire one per instance, and those
-/// are kept for as long as any instance is open.
-fn with_handler(
-    table: &[(u32, BinaryMessageHandler)],
-    message_id: u32,
-    handler: BinaryMessageHandler,
-) -> Option<HandlerTable> {
-    let position = table.binary_search_by_key(&message_id, |&(id, _)| id);
-    // Functions at the same address do the same. If one function has two
-    // addresses, the table is only replaced needlessly.
-    if position.is_ok_and(|i| ptr::fn_addr_eq(table[i].1, handler)) {
-        return None;
-    }
-    let mut table = table.to_vec();
-    match position {
-        Ok(i) => table[i].1 = handler,
-        Err(i) => table.insert(i, (message_id, handler)),
-    }
-    Some(table)
-}
-
-/// Look up the handler for a message ID
-///
-/// The caller must hold a [`BinaryHandlerClaim`], as every `PluginHandle` does.
-fn binary_handler(message_id: u32) -> Option<BinaryMessageHandler> {
-    let table = BINARY_HANDLERS.load(Ordering::Acquire);
-    if table.is_null() {
-        return None;
-    }
-    // SAFETY: tables are freed only when no claim is held, and the caller holds one
-    let table = unsafe { &*table };
-    table
-        .binary_search_by_key(&message_id, |&(id, _)| id)
-        .ok()
-        .map(|i| table[i].1)
-}
-
-/// A plugin instance's claim on the shared binary handler registry
-///
-/// Each `PluginHandle` holds one from before `on_start` runs until it is
-/// dropped. Dropping the last claim clears the registry, so handlers don't
-/// persist across plugin reload cycles.
-pub(crate) struct BinaryHandlerClaim(());
-
-impl BinaryHandlerClaim {
-    pub(crate) fn new() -> Self {
-        HANDLER_REGISTRY.lock().claims += 1;
-        Self(())
-    }
-}
-
-impl Drop for BinaryHandlerClaim {
-    fn drop(&mut self) {
-        // Clear under the lock: an instance starting on another thread either
-        // holds its claim already or registers its handlers after the clear.
-        let mut registry = HANDLER_REGISTRY.lock();
-        registry.claims -= 1;
-        if registry.claims == 0 {
-            let current = BINARY_HANDLERS.swap(ptr::null_mut(), Ordering::AcqRel);
-            if !current.is_null() {
-                // SAFETY: current came from Box::into_raw, and with no claims
-                // held no call can be reading it
-                drop(unsafe { Box::from_raw(current) });
-            }
-            for RetiredTable(table) in registry.retired.drain(..) {
-                // SAFETY: tables come from Box::into_raw, and with no claims
-                // held no call can be reading them
-                drop(unsafe { Box::from_raw(table.as_ptr()) });
-            }
-        }
-    }
+    BINARY_HANDLERS.register(message_id, handler);
 }
 
 /// Make a synchronous binary call to the plugin
@@ -715,7 +589,7 @@ unsafe fn plugin_call_raw_impl(
     };
 
     // Look up handler
-    let handler = binary_handler(message_id);
+    let handler = plugin_handle.binary_handler(message_id);
 
     let call = Call::binary(message_id, request_data);
     let response = match handler {
@@ -774,7 +648,3 @@ mod ffi_boundary_tests;
 #[cfg(test)]
 #[path = "exports/panic_table_tests.rs"]
 mod panic_table_tests;
-
-#[cfg(test)]
-#[path = "exports/handler_table_tests.rs"]
-mod handler_table_tests;

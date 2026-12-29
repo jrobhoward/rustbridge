@@ -276,7 +276,8 @@ fn PluginHandleManager___lookups_during_churn___see_live_handle_and_free_removed
         .collect();
 
     let mut removed = Vec::new();
-    for _ in 0..50 {
+    // Miri takes a second or two for each
+    for _ in 0..if cfg!(miri) { 5 } else { 50 } {
         let id = manager.register(small_handle());
         removed.push(Arc::downgrade(&manager.remove(id).unwrap()));
     }

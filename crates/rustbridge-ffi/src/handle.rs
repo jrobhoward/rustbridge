@@ -1,6 +1,7 @@
 //! Plugin handle management
 
-use crate::exports::BinaryHandlerClaim;
+use crate::exports::BinaryMessageHandler;
+use crate::handler_table::{BINARY_HANDLERS, BinaryHandlerClaim};
 use crate::limiter::RequestLimiter;
 use crate::registry::{Ref, Registry};
 use parking_lot::{Mutex, RwLock};
@@ -115,7 +116,7 @@ pub struct PluginHandle {
     /// Counter for requests rejected due to concurrency limit
     rejected_requests: AtomicU64,
     /// Keeps the shared binary handlers registered while this instance exists
-    _binary_handlers: BinaryHandlerClaim,
+    binary_handlers: BinaryHandlerClaim<'static>,
     /// This instance's log callback registration, until shutdown takes it
     log_registration: Mutex<Option<CallbackRegistration>>,
 }
@@ -160,7 +161,7 @@ impl PluginHandle {
             id: RwLock::new(None),
             request_limiter,
             rejected_requests: AtomicU64::new(0),
-            _binary_handlers: BinaryHandlerClaim::new(),
+            binary_handlers: BINARY_HANDLERS.claim(),
             log_registration: Mutex::new(None),
         })
     }
@@ -183,6 +184,11 @@ impl PluginHandle {
     /// Take the log callback registration back, to remove it at shutdown
     pub(crate) fn take_log_registration(&self) -> Option<CallbackRegistration> {
         self.log_registration.lock().take()
+    }
+
+    /// Look up the handler for a binary message ID
+    pub(crate) fn binary_handler(&self, message_id: u32) -> Option<BinaryMessageHandler> {
+        self.binary_handlers.get(message_id)
     }
 
     /// Get the current lifecycle state

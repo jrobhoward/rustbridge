@@ -21,9 +21,11 @@ fn catch_panic___panicking_function___returns_err() {
 
     assert!(result.is_err());
     match result {
-        Err(error_buffer) => {
+        Err(mut error_buffer) => {
             assert_eq!(error_buffer.error_code, 11); // InternalError
             assert!(error_buffer.is_error());
+
+            unsafe { error_buffer.free() };
         }
         Ok(_) => panic!("Expected Err, got Ok"),
     }

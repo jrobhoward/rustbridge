@@ -190,12 +190,12 @@ One difference from before: a removed handle used to be freed when the last call
 
 ## Verification
 
-The handle table and the limiter are lock-free code whose bugs show up rarely, on some CPUs, as a use-after-free or a leak. Besides the unit tests, four checks cover them, each catching a different kind of bug.
+The handle table, the binary handler table and the limiter are lock-free code whose bugs show up rarely, on some CPUs, as a use-after-free or a leak. Besides the unit tests, four checks cover them, each catching a different kind of bug.
 
 | Check | What it covers | Where | How to run |
 |-------|----------------|-------|------------|
-| loom | every interleaving and memory ordering of small cases | `registry/registry_loom_tests.rs`, `limiter/limiter_loom_tests.rs` | `RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release loom` |
-| Miri | undefined behaviour: aliasing, data races, use-after-free | the registry and limiter unit tests | `cargo +nightly miri test -p rustbridge-ffi --lib -- registry::registry_tests limiter::limiter_tests` |
+| loom | every interleaving and memory ordering of small cases | `registry/registry_loom_tests.rs`, `handler_table/handler_table_loom_tests.rs`, `limiter/limiter_loom_tests.rs` | `RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release loom` |
+| Miri | undefined behaviour: aliasing, data races, use-after-free | the unit tests, which include the registry, handler table, limiter and caller | `cargo +nightly miri test -p rustbridge-ffi -p rustbridge-runtime --lib` |
 | TLA+ | the reclamation protocol, all interleavings, more threads than loom can | `docs/models/` | `kripke -workers auto -config HandleRegistry.cfg HandleRegistry.tla` (from `docs/models/`) |
 | Soak | the whole call path, real threads, minutes | `rustbridge-ffi/tests/soak_tests.rs` | `RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture` |
 
@@ -204,7 +204,7 @@ The handle table and the limiter are lock-free code whose bugs show up rarely, o
 ### What the checks found
 
 - **loom: a retired table could be kept indefinitely.** A call that read the generation counter before a writer replaced a table could leave without freeing it: its idle claim was not new, so it skipped the free, and the writer had seen it active. Nothing was read after being freed, but the table (and the removed handle in it) stayed until the next write. Fixed: a call also frees when the generation it read is older than the current one. The soak test cannot see this one (the next write frees the table), and TLA+ confirms it: with the old condition (`HandleRegistry_OldGating.cfg`), `NoLeakAtEnd` is violated.
-- **Miri: retired tables were kept as `Box`es.** Moving a `Box` asserts that nothing else refers to its contents, but calls may still be reading a retired table. Miri reported it as a data race. No compiler is known to miscompile this, but it was undefined behaviour. Retired tables (and retired binary handler tables in `exports.rs`) are now raw pointers until they are freed.
+- **Miri: retired tables were kept as `Box`es.** Moving a `Box` asserts that nothing else refers to its contents, but calls may still be reading a retired table. Miri reported it as a data race. No compiler is known to miscompile this, but it was undefined behaviour. Retired tables (and retired binary handler tables in `handler_table.rs`) are now raw pointers until they are freed.
 - **Miri: a lookup's `Ref` held references into the table it could free.** Dropping the last `Ref` can free a retired table, while the `Ref` still held a `&Table` and a `&Arc<T>` into it, so a live reference outlived its memory. `Arc` keeps raw pointers internally for the same reason. `Ref` now holds raw pointers and makes a reference only when it is dereferenced.
 - **Two lock-free assumptions made explicit.** A call's "I'm reading" store followed by its table load, and the writer's flag store followed by its scan of the reader counters, are each a store followed by a load of another location. Both need a full fence (`fence(SeqCst)`), not only SeqCst operations, which loom models as acquire/release. Throughput did not change measurably.
 
@@ -221,6 +221,9 @@ Each check was run against code broken on purpose, to see that it fails:
 | The limiter grants a stolen permit without taking one | loom (limit exceeded) |
 | A slot giving permits back loses one | loom (permit count) |
 | A slot refills a batch at a time (before the fix above) | loom (refused with permits free) |
+| A replaced handler table is freed at once | loom (read after free) |
+| The handler table is cleared while a claim is left, or claims are counted outside the lock | loom (handler lost) |
+| The handler table is published or read without release/acquire ordering | loom (read before it is complete) |
 | A nested call does not re-arm the waker | TLA+ (`CallerWaker_NoFix.cfg`: deadlock: the thread parks and no wake comes) |
 
 The TLA+ models are in `docs/models/`: `HandleRegistry.tla` (the reclamation protocol: safety, no leak at the end, termination) and `CallerWaker.tla` (the caller executor's wake protocol with a nested call). Each `.cfg` file next to them is one configuration; on a 16-core machine with kripke (a TLC-compatible checker; TLC itself also works):

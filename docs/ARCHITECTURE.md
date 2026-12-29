@@ -857,7 +857,7 @@ The host may free its log callback once `plugin_shutdown` has returned, if the c
 
 1. **No raw pointer arithmetic**: Use safe Rust abstractions
 2. **Clear ownership**: "Rust allocates, host frees" pattern
-3. **Miri**: CI checks the FFI buffer code for undefined behaviour
+3. **Miri**: CI checks the FFI and runtime code for undefined behaviour
 
 ## Plugin Development
 
