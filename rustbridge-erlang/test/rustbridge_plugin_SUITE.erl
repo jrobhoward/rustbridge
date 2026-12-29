@@ -14,6 +14,9 @@
 %% Test cases
 -export([
     plugin___default_config___is_active/1,
+    start___non_ascii_string_path___is_active/1,
+    stop___slow_call_and_full_pipe___returns_at_once/1,
+    stop___slow_call___driver_exits_without_waiting_for_it/1,
     call___echo_message___returns_response/1,
     call___greet___returns_greeting/1,
     call___user_create___returns_user_id/1,
@@ -53,6 +56,9 @@
 all() ->
     [
         plugin___default_config___is_active,
+        start___non_ascii_string_path___is_active,
+        stop___slow_call_and_full_pipe___returns_at_once,
+        stop___slow_call___driver_exits_without_waiting_for_it,
         call___echo_message___returns_response,
         call___greet___returns_greeting,
         call___user_create___returns_user_id,
@@ -162,6 +168,13 @@ init_per_testcase(log_callback___receives_log_messages, Config) ->
         #{log_handler => LogHandler}
     ),
     [{plugin, Pid} | Config];
+init_per_testcase(TestCase, Config) when
+    TestCase =:= stop___slow_call_and_full_pipe___returns_at_once;
+    TestCase =:= stop___slow_call___driver_exits_without_waiting_for_it
+->
+    LibPath = ?config(lib_path, Config),
+    {ok, Pid} = rustbridge_plugin:start_link(LibPath, #{<<"shutdown_timeout_ms">> => 200}),
+    [{plugin, Pid} | Config];
 init_per_testcase(_TestCase, Config) ->
     LibPath = ?config(lib_path, Config),
     {ok, Pid} = rustbridge_plugin:start_link(LibPath, #{}),
@@ -185,6 +198,48 @@ plugin___default_config___is_active(Config) ->
     {ok, State} = rustbridge_plugin:get_state(Plugin),
 
     active = State.
+
+start___non_ascii_string_path___is_active(Config) ->
+    LibPath = ?config(lib_path, Config),
+    %% Letters in Latin-1, and beyond it
+    Dir = filename:join(?config(priv_dir, Config), "gr\x{f6}\x{df}e-\x{142}\x{f3}d\x{17a}"),
+    Path = filename:join(Dir, filename:basename(LibPath)),
+    case file:native_name_encoding() of
+        utf8 ->
+            ok = filelib:ensure_dir(Path),
+            {ok, _} = file:copy(LibPath, Path),
+
+            {ok, Plugin} = rustbridge_plugin:start_link(Path, #{}),
+
+            {ok, active} = rustbridge_plugin:get_state(Plugin),
+            ok = rustbridge_plugin:stop(Plugin);
+        latin1 ->
+            {skip, file_names_are_not_unicode}
+    end.
+
+stop___slow_call_and_full_pipe___returns_at_once(Config) ->
+    Plugin = ?config(plugin, Config),
+    OsPid = driver_os_pid(Plugin),
+    start_slow_call(Plugin, 3000),
+    %% More than fits in a pipe
+    Large = json:encode(#{<<"message">> => binary:copy(<<"x">>, 1000000)}),
+    spawn(fun() -> catch rustbridge_plugin:call(Plugin, <<"echo">>, Large) end),
+    timer:sleep(100),
+
+    {Micros, ok} = timer:tc(fun() -> rustbridge_plugin:stop(Plugin) end),
+
+    true = Micros < 1000000,
+    ok = wait_for_exit(OsPid, 5000).
+
+stop___slow_call___driver_exits_without_waiting_for_it(Config) ->
+    Plugin = ?config(plugin, Config),
+    OsPid = driver_os_pid(Plugin),
+    start_slow_call(Plugin, 20000),
+    true = os_process_exists(OsPid),
+
+    ok = rustbridge_plugin:stop(Plugin),
+
+    ok = wait_for_exit(OsPid, 5000).
 
 call___echo_message___returns_response(Config) ->
     Plugin = ?config(plugin, Config),
@@ -237,7 +292,9 @@ call___unknown_type___returns_error_code_6(Config) ->
 call___type_tag_with_nul___returns_error(Config) ->
     Plugin = ?config(plugin, Config),
 
-    {error, _} = rustbridge_plugin:call(Plugin, <<"echo\0.admin">>, <<"{\"message\": \"x\"}">>, 10000).
+    {error, _} = rustbridge_plugin:call(
+        Plugin, <<"echo\0.admin">>, <<"{\"message\": \"x\"}">>, 10000
+    ).
 
 call___handler_panics___returns_error_code_11_and_plugin_failed(Config) ->
     Plugin = ?config(plugin, Config),
@@ -437,3 +494,33 @@ test_bundle(Config, Name) ->
     Copy = filename:join(?config(priv_dir, Config), Name),
     {ok, _} = file:copy(filename:join(?config(testdata, Config), Name), Copy),
     Copy.
+
+%% ---------------------------------------------------------------------------
+%% Helpers
+%% ---------------------------------------------------------------------------
+
+%% Start a call that takes this long, and return while it runs.
+start_slow_call(Plugin, DurationMs) ->
+    Request = json:encode(#{<<"duration_ms">> => DurationMs}),
+    spawn(fun() -> catch rustbridge_plugin:call(Plugin, <<"test.sleep">>, Request, infinity) end),
+    timer:sleep(200).
+
+%% The port is the first field of the server's state.
+driver_os_pid(Plugin) ->
+    Port = element(2, sys:get_state(Plugin)),
+    {os_pid, OsPid} = erlang:port_info(Port, os_pid),
+    OsPid.
+
+os_process_exists(OsPid) ->
+    os:cmd("kill -0 " ++ integer_to_list(OsPid) ++ " 2>/dev/null && echo yes") =:= "yes\n".
+
+wait_for_exit(OsPid, RemainingMs) when RemainingMs =< 0 ->
+    {still_running, OsPid};
+wait_for_exit(OsPid, RemainingMs) ->
+    case os_process_exists(OsPid) of
+        false ->
+            ok;
+        true ->
+            timer:sleep(100),
+            wait_for_exit(OsPid, RemainingMs - 100)
+    end.

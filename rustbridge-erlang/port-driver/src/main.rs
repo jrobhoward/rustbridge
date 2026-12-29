@@ -7,9 +7,11 @@
 
 mod error;
 mod handler;
+mod plugin_slot;
 mod protocol;
 
 use handler::Handler;
+use plugin_slot::PluginSlot;
 use protocol::{Command, LogMessage};
 
 use std::io::{BufWriter, Read, Write};
@@ -56,22 +58,40 @@ fn spawn_log_writer(
     })
 }
 
+/// Spawn a thread that reads frames from stdin until Erlang closes the port, and then ends the
+/// process.
+///
+/// It reads ahead while a request is running. Otherwise requests could fill the pipe, which
+/// makes Erlang wait, and nothing would notice that the port was closed.
+fn spawn_frame_reader(
+    tx: mpsc::Sender<Vec<u8>>,
+    plugin: Arc<PluginSlot>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        // A read error ends the process in the same way
+        while let Ok(Some(frame)) = read_frame(&mut stdin) {
+            if tx.send(frame).is_err() {
+                break;
+            }
+        }
+        plugin.close();
+        std::process::exit(0);
+    })
+}
+
 fn main() {
     let (log_tx, log_rx) = mpsc::channel::<LogMessage>();
     let stdout = Arc::new(Mutex::new(BufWriter::new(std::io::stdout())));
 
     let _log_thread = spawn_log_writer(log_rx, stdout.clone());
 
-    let mut handler = Handler::new(log_tx);
-    let mut stdin = std::io::stdin().lock();
+    let plugin = Arc::new(PluginSlot::default());
+    let handler = Handler::new(log_tx, plugin.clone());
+    let (frame_tx, frame_rx) = mpsc::channel();
+    let _reader_thread = spawn_frame_reader(frame_tx, plugin);
 
-    loop {
-        let frame = match read_frame(&mut stdin) {
-            Ok(Some(data)) => data,
-            Ok(None) => break, // EOF - Erlang closed the port
-            Err(_) => break,   // Read error - exit cleanly
-        };
-
+    for frame in frame_rx {
         let response = match serde_json::from_slice::<Command>(&frame) {
             Ok(command) => handler.dispatch(command),
             Err(e) => {

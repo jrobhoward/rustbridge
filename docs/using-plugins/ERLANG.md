@@ -208,7 +208,8 @@ ok = rustbridge_plugin:set_log_level(Plugin, debug).
 - Each plugin has its own port driver process, so plugins never share a handler.
 
 `rustbridge_plugin:stop/1` asks the port driver to shut the plugin down and closes the port. It
-does not wait for the driver to exit.
+does not wait for the driver to exit. A call that the plugin is running has `shutdown_timeout_ms`
+to finish, and the driver then exits. Calls that it had not started are dropped.
 
 ## Error Handling
 

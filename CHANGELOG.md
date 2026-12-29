@@ -44,6 +44,9 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Python**: Loading a library path that contains a NUL character raises `PluginException` instead of `ValueError`
 - **C#**: `NativePluginLoader.LoadByName` searches each directory in `PATH`. It took the whole variable as one directory, so it only found libraries there if `PATH` had a single entry
 - **Python**: `load_by_name` finds a library in the current directory, and `load` accepts a `Path` without a directory, such as `Path("./libplugin.so")`. `Path` drops the `./`, so the system looked only in its library directories, and could load another library with the same name. A string without a directory is still looked for there
+- **Erlang**: Library and bundle paths, and type tags, can be strings with characters outside ASCII. They made `start_link` crash, or a call fail
+- **Erlang**: `rustbridge_plugin:stop/1` returns at once while a call is running. It could wait for the call if other large requests were queued
+- **Erlang**: The port driver exits when its plugin is stopped during a call. It kept running until that call and all queued ones had returned. The call now has `shutdown_timeout_ms` to finish, and queued calls are dropped
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security

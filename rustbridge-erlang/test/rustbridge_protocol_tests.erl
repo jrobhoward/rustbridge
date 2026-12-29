@@ -15,6 +15,25 @@ encode_load___basic___produces_valid_json_test() ->
     ?assertEqual(1, maps:get(<<"id">>, Map)),
     ?assertEqual(<<"/tmp/lib.so">>, maps:get(<<"path">>, Map)).
 
+encode_load___non_ascii_string_path___is_utf8_test_() ->
+    Path = "/tmp/gr\x{f6}\x{df}e/\x{142}ib.so",
+    Test = fun() ->
+        Load = json:decode(rustbridge_protocol:encode_load(1, Path, #{})),
+        Bundle = json:decode(rustbridge_protocol:encode_load_bundle(1, Path, #{}, #{})),
+
+        ?assertEqual(<<"/tmp/größe/łib.so"/utf8>>, maps:get(<<"path">>, Load)),
+        ?assertEqual(<<"/tmp/größe/łib.so"/utf8>>, maps:get(<<"path">>, Bundle))
+    end,
+    case file:native_name_encoding() of
+        utf8 -> Test;
+        latin1 -> []
+    end.
+
+encode_call___non_ascii_string_type_tag___is_utf8_test() ->
+    Bin = rustbridge_protocol:encode_call(1, "gr\x{f6}\x{df}e.\x{142}", <<"{}">>),
+
+    ?assertEqual(<<"größe.ł"/utf8>>, maps:get(<<"type_tag">>, json:decode(Bin))).
+
 encode_load___with_config___includes_config_test() ->
     Config = #{<<"log_level">> => <<"debug">>},
 

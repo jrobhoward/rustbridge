@@ -23,7 +23,7 @@ encode_load(Id, Path, ConfigMap) ->
     Cmd = #{
         <<"type">> => <<"load">>,
         <<"id">> => Id,
-        <<"path">> => to_binary(Path),
+        <<"path">> => path_to_binary(Path),
         <<"config">> => ConfigMap
     },
     iolist_to_binary(json:encode(Cmd)).
@@ -33,7 +33,7 @@ encode_load_bundle(Id, Path, ConfigMap, Opts) ->
     Cmd0 = #{
         <<"type">> => <<"load_bundle">>,
         <<"id">> => Id,
-        <<"path">> => to_binary(Path),
+        <<"path">> => path_to_binary(Path),
         <<"config">> => ConfigMap
     },
     Cmd1 =
@@ -149,5 +149,16 @@ decode_log(Map) ->
     {log, #log_entry{level = Level, target = Target, message = Message}}.
 
 to_binary(V) when is_binary(V) -> V;
-to_binary(V) when is_list(V) -> list_to_binary(V);
+to_binary(V) when is_list(V) -> list_to_utf8(V, unicode);
 to_binary(V) when is_atom(V) -> atom_to_binary(V, utf8).
+
+%% Encode a file name as the file module does. Without a Unicode locale, each character of a
+%% string is a byte of the name.
+path_to_binary(V) when is_list(V) -> list_to_utf8(V, file:native_name_encoding());
+path_to_binary(V) -> to_binary(V).
+
+list_to_utf8(List, OutEncoding) ->
+    case unicode:characters_to_binary(List, unicode, OutEncoding) of
+        Bin when is_binary(Bin) -> Bin;
+        _ -> error(badarg)
+    end.
