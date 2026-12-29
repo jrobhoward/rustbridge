@@ -182,9 +182,7 @@ class BundleLoader:
         # Extract library to unique temp directory
         temp_dir = _make_temp_dir("rustbridge-")
         try:
-            lib_path = self._extract_library_internal(
-                bundle_path, Path(temp_dir), fail_if_exists=False
-            )
+            lib_path = self._extract_library_internal(bundle_path, Path(temp_dir))
             return NativePluginLoader.load_with_config(
                 str(lib_path), config, log_callback
             )
@@ -229,9 +227,7 @@ class BundleLoader:
         # Include variant in the temp directory name to prevent cache collisions
         temp_dir = _make_temp_dir(f"rustbridge-{variant}-")
         try:
-            lib_path = self._extract_library_internal(
-                bundle_path, Path(temp_dir), fail_if_exists=False, variant=variant
-            )
+            lib_path = self._extract_library_internal(bundle_path, Path(temp_dir), variant=variant)
             return NativePluginLoader.load_with_config(
                 str(lib_path), config, log_callback
             )
@@ -266,9 +262,7 @@ class BundleLoader:
 
         # Create unique temp directory under system temp path
         temp_dir = _make_temp_dir("rustbridge-")
-        return self._extract_library_internal(
-            bundle_path, Path(temp_dir), fail_if_exists=False
-        )
+        return self._extract_library_internal(bundle_path, Path(temp_dir))
 
     def extract_library(self, bundle_path: str | Path, dest_dir: str | Path) -> Path:
         """
@@ -295,23 +289,21 @@ class BundleLoader:
         if not bundle_path.exists():
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
-        return self._extract_library_internal(bundle_path, dest_dir, fail_if_exists=True)
+        return self._extract_library_internal(bundle_path, dest_dir)
 
     def _extract_library_internal(
         self,
         bundle_path: Path,
         dest_dir: Path,
         *,
-        fail_if_exists: bool,
         variant: str | None = None,
     ) -> Path:
         """
-        Internal method to extract the library with configurable overwrite behavior.
+        Internal method to extract the library.
 
         Args:
             bundle_path: Path to the .rbp bundle file.
             dest_dir: Directory to extract the library to.
-            fail_if_exists: If True, raise FileExistsError if file already exists.
             variant: Variant to extract (defaults to platform's default variant).
 
         Returns:
@@ -353,19 +345,19 @@ class BundleLoader:
             # Determine output path
             output_path = self._output_path(library_path, dest_dir)
 
-            # Check if file already exists when user specifies path
-            if fail_if_exists and output_path.exists():
+            # Ensure output directory exists
+            dest_dir.mkdir(parents=True, exist_ok=True)
+
+            # Write the library. Mode "x" neither replaces a file nor follows a symbolic link.
+            try:
+                with output_path.open("xb") as file:
+                    file.write(lib_data)
+            except FileExistsError as e:
                 raise FileExistsError(
                     f"Library already exists at target path: {output_path}. "
                     "Remove the existing file or use extract_library_to_temp() "
                     "for automatic temp directory."
-                )
-
-            # Ensure output directory exists
-            dest_dir.mkdir(parents=True, exist_ok=True)
-
-            # Write the library
-            output_path.write_bytes(lib_data)
+                ) from e
 
             # Make executable on Unix
             if os.name != "nt":
@@ -405,9 +397,7 @@ class BundleLoader:
         if not bundle_path.exists():
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
-        return self._extract_library_internal(
-            bundle_path, dest_dir, fail_if_exists=True, variant=variant
-        )
+        return self._extract_library_internal(bundle_path, dest_dir, variant=variant)
 
     def list_variants(self, bundle_path: str | Path, platform: str | None = None) -> list[str]:
         """
@@ -524,9 +514,7 @@ class BundleLoader:
 
         # Create unique temp directory under system temp path
         temp_dir = _make_temp_dir("rustbridge-")
-        return self._extract_jni_bridge_internal(
-            bundle_path, Path(temp_dir), fail_if_exists=False
-        )
+        return self._extract_jni_bridge_internal(bundle_path, Path(temp_dir))
 
     def extract_jni_bridge(self, bundle_path: str | Path, dest_dir: str | Path) -> Path:
         """
@@ -551,14 +539,13 @@ class BundleLoader:
         if not bundle_path.exists():
             raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
-        return self._extract_jni_bridge_internal(bundle_path, dest_dir, fail_if_exists=True)
+        return self._extract_jni_bridge_internal(bundle_path, dest_dir)
 
     def _extract_jni_bridge_internal(
         self,
         bundle_path: Path,
         dest_dir: Path,
         *,
-        fail_if_exists: bool,
         variant: str | None = None,
     ) -> Path:
         """
@@ -567,7 +554,6 @@ class BundleLoader:
         Args:
             bundle_path: Path to the .rbp bundle file.
             dest_dir: Directory to extract the library to.
-            fail_if_exists: If True, raise FileExistsError if file already exists.
             variant: Variant to extract (defaults to platform's default variant).
 
         Returns:
@@ -615,19 +601,19 @@ class BundleLoader:
             # Determine output path
             output_path = self._output_path(library_path, dest_dir)
 
-            # Check if file already exists when user specifies path
-            if fail_if_exists and output_path.exists():
+            # Ensure output directory exists
+            dest_dir.mkdir(parents=True, exist_ok=True)
+
+            # Write the library. Mode "x" neither replaces a file nor follows a symbolic link.
+            try:
+                with output_path.open("xb") as file:
+                    file.write(lib_data)
+            except FileExistsError as e:
                 raise FileExistsError(
                     f"JNI bridge already exists at target path: {output_path}. "
                     "Remove the existing file or use extract_jni_bridge_to_temp() "
                     "for automatic temp directory."
-                )
-
-            # Ensure output directory exists
-            dest_dir.mkdir(parents=True, exist_ok=True)
-
-            # Write the library
-            output_path.write_bytes(lib_data)
+                ) from e
 
             # Make executable on Unix
             if os.name != "nt":

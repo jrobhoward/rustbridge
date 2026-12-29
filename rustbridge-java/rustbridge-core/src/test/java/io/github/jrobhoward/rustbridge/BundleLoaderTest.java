@@ -3,6 +3,8 @@ package io.github.jrobhoward.rustbridge;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 
@@ -125,6 +127,32 @@ class BundleLoaderTest {
             Path library = loader.extractLibrary();
 
             assertTrue(Files.exists(library));
+        }
+    }
+
+    @Test
+    void extractLibrary___existing_file___throws_exception_and_keeps_file() throws Exception {
+        try (BundleLoader loader = unverified(SIGNED_BUNDLE).build()) {
+            Path existing = Files.writeString(tempDir.resolve("libtest.so"), "existing");
+
+            IOException exception = assertThrows(IOException.class, () -> loader.extractLibrary(tempDir));
+
+            assertTrue(exception.getMessage().contains("already exists"));
+            assertEquals("existing", Files.readString(existing));
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS) // Creating a symbolic link needs a privilege there
+    void extractLibrary___dangling_symbolic_link___throws_exception_and_does_not_follow_it() throws Exception {
+        try (BundleLoader loader = unverified(SIGNED_BUNDLE).build()) {
+            Path target = tempDir.resolve("target");
+            Files.createSymbolicLink(tempDir.resolve("libtest.so"), target);
+
+            IOException exception = assertThrows(IOException.class, () -> loader.extractLibrary(tempDir));
+
+            assertTrue(exception.getMessage().contains("already exists"));
+            assertFalse(Files.exists(target));
         }
     }
 

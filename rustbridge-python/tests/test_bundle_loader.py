@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -829,3 +830,42 @@ def test_malformed_bundles___shared_cases___have_expected_result(
             action(bundle)
         except PluginException:
             assert case["result"] != "loads"
+
+
+class TestBundleLoaderExistingFile:
+    """Tests for extracting to a path that is in use."""
+
+    @pytest.fixture
+    def bundle(self, tmp_path: Path) -> Path:
+        """A bundle that has a library and a JNI bridge for every platform."""
+        case = next(case for case in MALFORMED_BUNDLES if case["name"] == "valid, bridge")
+        bundle = tmp_path / "test.rbp"
+        bundle.write_bytes(bytes.fromhex(case["bundle"]))
+        return bundle
+
+    @pytest.mark.parametrize("method", ["extract_library", "extract_jni_bridge"])
+    def test_extract___existing_file___raises_and_keeps_file(
+        self, bundle: Path, tmp_path: Path, method: str
+    ) -> None:
+        loader = BundleLoader(verify_signatures=False)
+        existing = tmp_path / "libtest.so"
+        existing.write_text("existing")
+
+        with pytest.raises(FileExistsError, match="already exists at target path"):
+            getattr(loader, method)(bundle, tmp_path)
+
+        assert existing.read_text() == "existing"
+
+    @pytest.mark.skipif(os.name == "nt", reason="creating a symbolic link needs a privilege")
+    @pytest.mark.parametrize("method", ["extract_library", "extract_jni_bridge"])
+    def test_extract___dangling_symbolic_link___raises_and_does_not_follow_it(
+        self, bundle: Path, tmp_path: Path, method: str
+    ) -> None:
+        loader = BundleLoader(verify_signatures=False)
+        target = tmp_path / "target"
+        (tmp_path / "libtest.so").symlink_to(target)
+
+        with pytest.raises(FileExistsError, match="already exists at target path"):
+            getattr(loader, method)(bundle, tmp_path)
+
+        assert not target.exists()

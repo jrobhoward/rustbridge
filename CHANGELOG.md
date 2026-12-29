@@ -51,6 +51,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust/CLI**: `BundleBuilder::write`, and with it the CLI, refuses a schema name that loaders do not extract, such as `../messages.h` ([rules](./docs/BUNDLE_FORMAT.md#optional-fields)). It wrote bundles whose schemas could not be extracted
 - **Go**: A log message of 2 GiB or more no longer ends the process, and one of 4 GiB or more is no longer cut short
 - **Erlang**: A response of 2 GiB or more returns error 12, and a log message of that size is dropped. Both crashed the whole Erlang VM. A request of 4 GiB or more returns error 200: the port sent a wrong length for it, and the port driver read the rest of the request as other commands
+- **Java/Python**: Extracting a library to a directory fails if its path there is a symbolic link to a file that does not exist, as it does for an existing file. The library was written to the link's target
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security

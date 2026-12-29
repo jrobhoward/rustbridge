@@ -558,6 +558,50 @@ public class BundleLoaderTests : IDisposable
     }
 
     [Fact]
+    public void Extract___ExistingFile___ThrowsIOExceptionAndKeepsFile()
+    {
+        using var loader = Unverified(WriteBundleWithBridge()).Build();
+        var existing = Path.Combine(_tempDir, "libtest.so");
+        File.WriteAllText(existing, "existing");
+
+        var library = Assert.Throws<IOException>(() => loader.ExtractLibrary(_tempDir));
+        var bridge = Assert.Throws<IOException>(() => loader.ExtractJniBridge(_tempDir));
+
+        Assert.Contains("already exists", library.Message);
+        Assert.Contains("already exists", bridge.Message);
+        Assert.Equal("existing", File.ReadAllText(existing));
+    }
+
+    [Fact]
+    public void Extract___DanglingSymbolicLink___ThrowsIOExceptionAndDoesNotFollowIt()
+    {
+        // Creating a symbolic link needs a privilege on Windows
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        using var loader = Unverified(WriteBundleWithBridge()).Build();
+        var target = Path.Combine(_tempDir, "target");
+        File.CreateSymbolicLink(Path.Combine(_tempDir, "libtest.so"), target);
+
+        Assert.Throws<IOException>(() => loader.ExtractLibrary(_tempDir));
+        Assert.Throws<IOException>(() => loader.ExtractJniBridge(_tempDir));
+
+        Assert.False(File.Exists(target));
+    }
+
+    /// <summary>
+    /// Write a bundle that has a library and a JNI bridge for every platform.
+    /// </summary>
+    private string WriteBundleWithBridge()
+    {
+        var bundle = Path.Combine(_tempDir, "test.rbp");
+        var contents = MalformedBundles["valid, bridge"].GetProperty("bundle").GetString()!;
+        File.WriteAllBytes(bundle, Convert.FromHexString(contents));
+        return bundle;
+    }
+
+    [Fact]
     public void Extract___ToTempDirectory___DirectoryIsPrivate()
     {
         // Windows has no file modes. A user's temporary directory is private there
@@ -565,9 +609,7 @@ public class BundleLoaderTests : IDisposable
         {
             return;
         }
-        var bundle = Path.Combine(_tempDir, "test.rbp");
-        File.WriteAllBytes(bundle, Convert.FromHexString(MalformedBundles["valid, bridge"].GetProperty("bundle").GetString()!));
-        using var loader = Unverified(bundle).Build();
+        using var loader = Unverified(WriteBundleWithBridge()).Build();
 
         var library = File.GetUnixFileMode(Path.GetDirectoryName(loader.ExtractLibrary())!);
         var bridge = File.GetUnixFileMode(Path.GetDirectoryName(loader.ExtractJniBridge())!);

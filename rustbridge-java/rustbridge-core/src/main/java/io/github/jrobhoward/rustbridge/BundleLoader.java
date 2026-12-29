@@ -156,7 +156,7 @@ public class BundleLoader implements AutoCloseable {
         tempDir.toFile().deleteOnExit();
         String platform = detectPlatform();
         String variant = getDefaultVariant(platform);
-        Path library = extractLibraryInternal(platform, variant, tempDir, false);
+        Path library = extractLibraryInternal(platform, variant, tempDir);
         library.toFile().deleteOnExit();
         return library;
     }
@@ -198,7 +198,7 @@ public class BundleLoader implements AutoCloseable {
     public @NotNull Path extractLibrary(@NotNull String platform, @NotNull Path outputDir)
             throws IOException, SignatureException {
         String variant = getDefaultVariant(platform);
-        return extractLibraryInternal(platform, variant, outputDir, true);
+        return extractLibraryInternal(platform, variant, outputDir);
     }
 
     /**
@@ -218,7 +218,7 @@ public class BundleLoader implements AutoCloseable {
             @NotNull String variant,
             @NotNull Path outputDir
     ) throws IOException, SignatureException {
-        return extractLibraryInternal(platform, variant, outputDir, true);
+        return extractLibraryInternal(platform, variant, outputDir);
     }
 
     /**
@@ -272,19 +272,17 @@ public class BundleLoader implements AutoCloseable {
     }
 
     /**
-     * Internal method to extract the library with configurable overwrite behavior.
+     * Internal method to extract the library.
      *
      * @param platform           platform string (e.g., "linux-x86_64")
      * @param variant            variant name (e.g., "release", "debug")
      * @param outputDir          directory to extract the library to
-     * @param failIfExists       if true, fail when the target file already exists
      * @return path to the extracted library
      */
     private @NotNull Path extractLibraryInternal(
             @NotNull String platform,
             @NotNull String variant,
-            @NotNull Path outputDir,
-            boolean failIfExists
+            @NotNull Path outputDir
     ) throws IOException, SignatureException {
         BundleManifest.PlatformInfo platformInfo = manifest.platforms.get(platform);
         if (platformInfo == null) {
@@ -324,19 +322,18 @@ public class BundleLoader implements AutoCloseable {
         // Determine output path
         Path outputPath = outputDir.resolve(fileName(libraryPath));
 
-        // Check if file already exists when user specifies path
-        if (failIfExists && Files.exists(outputPath)) {
-            throw new IOException(
-                    "Library already exists at target path: " + outputPath + ". " +
-                    "Remove the existing file or use extractLibrary() for automatic temp directory."
-            );
-        }
-
         // Ensure output directory exists
         Files.createDirectories(outputDir);
 
-        // Write the library
-        Files.write(outputPath, libData);
+        // Write the library. CREATE_NEW neither replaces a file nor follows a symbolic link.
+        try {
+            Files.write(outputPath, libData, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        } catch (FileAlreadyExistsException e) {
+            throw new IOException(
+                    "Library already exists at target path: " + outputPath + ". " +
+                    "Remove the existing file or use extractLibrary() for automatic temp directory.", e
+            );
+        }
 
         // Make executable on Unix
         if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
