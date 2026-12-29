@@ -48,7 +48,8 @@ func goLogCallback(level C.uint8_t, target *C.char, message *C.uint8_t, messageL
 	}
 
 	goTarget := C.GoString(target)
-	goMessage := C.GoStringN((*C.char)(unsafe.Pointer(message)), C.int(messageLen))
+	// Not C.GoStringN, whose length is a C.int: a message of 2 GiB would end the process
+	goMessage := string(unsafe.Slice((*byte)(message), uint64(messageLen)))
 
 	handler(LogLevel(level), goTarget, goMessage)
 }

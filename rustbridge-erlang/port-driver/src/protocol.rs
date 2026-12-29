@@ -5,6 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::CODE_FFI_ERROR;
+
+/// The longest frame that Erlang can receive, in bytes. A longer one crashes its whole VM.
+pub const MAX_FRAME_LEN: usize = i32::MAX as usize;
+
 /// Commands sent from Erlang to the port driver.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
@@ -129,6 +134,19 @@ impl Response {
             error_message: Some(message),
         }
     }
+
+    /// Convert to a frame, or to one with an error if it would be longer than `max_len` bytes.
+    pub fn to_frame(&self, max_len: usize) -> Option<Vec<u8>> {
+        let frame = serde_json::to_vec(self).ok()?;
+        if frame.len() <= max_len {
+            return Some(frame);
+        }
+        let message = format!(
+            "response of {} bytes is too large to send to Erlang (limit {max_len})",
+            frame.len()
+        );
+        serde_json::to_vec(&Self::error(self.id, CODE_FFI_ERROR, message)).ok()
+    }
 }
 
 /// Asynchronous log message sent from the port driver to Erlang.
@@ -149,6 +167,12 @@ impl LogMessage {
             target,
             message,
         }
+    }
+
+    /// Convert to a frame, unless it would be longer than `max_len` bytes.
+    pub fn to_frame(&self, max_len: usize) -> Option<Vec<u8>> {
+        let frame = serde_json::to_vec(self).ok()?;
+        (frame.len() <= max_len).then_some(frame)
     }
 }
 
@@ -295,6 +319,42 @@ mod tests {
         assert!(json.contains(r#""level":2"#));
         assert!(json.contains(r#""target":"hello_plugin""#));
         assert!(json.contains(r#""message":"starting up""#));
+    }
+
+    #[test]
+    fn Response___to_frame___at_limit___is_unchanged() {
+        let response = Response::ok(7, serde_json::json!("x".repeat(500)));
+        let expected = serde_json::to_vec(&response).unwrap();
+
+        let frame = response.to_frame(expected.len());
+
+        assert_eq!(frame, Some(expected));
+    }
+
+    #[test]
+    fn Response___to_frame___over_limit___is_error_with_same_id() {
+        let response = Response::ok(7, serde_json::json!("x".repeat(500)));
+        let len = serde_json::to_vec(&response).unwrap().len();
+
+        let frame = response.to_frame(len - 1).unwrap();
+
+        let error: serde_json::Value = serde_json::from_slice(&frame).unwrap();
+        assert_eq!(error["id"], 7);
+        assert_eq!(error["status"], "error");
+        assert_eq!(error["error_code"], 12);
+        assert!(frame.len() < len);
+    }
+
+    #[test]
+    fn LogMessage___to_frame___returns_only_frames_within_limit() {
+        let message = LogMessage::new(2, "target".to_string(), "x".repeat(500));
+        let expected = serde_json::to_vec(&message).unwrap();
+
+        let at_limit = message.to_frame(expected.len());
+        let over_limit = message.to_frame(expected.len() - 1);
+
+        assert_eq!(at_limit, Some(expected));
+        assert_eq!(over_limit, None);
     }
 
     #[test]

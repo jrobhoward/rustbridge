@@ -11,6 +11,7 @@
     encode_get_rejected_count/1,
     encode_set_log_level/2,
     encode_shutdown/1,
+    check_frame_size/1,
     decode_message/1
 ]).
 
@@ -72,6 +73,18 @@ encode_call_raw(Id, MessageId, Data) ->
         <<"data">> => base64:encode(iolist_to_binary(Data))
     },
     iolist_to_binary(json:encode(Cmd)).
+
+%% The port sends the frame's length in 32 bits. It would send a wrong length for a longer
+%% frame, and the port driver would read the rest of the frame as other commands.
+-spec check_frame_size(iodata()) -> ok | {error, binary()}.
+check_frame_size(Frame) ->
+    case iolist_size(Frame) of
+        Size when Size =< 16#FFFFFFFF ->
+            ok;
+        Size ->
+            Message = io_lib:format("request of ~b bytes is too large", [Size]),
+            {error, iolist_to_binary(Message)}
+    end.
 
 -spec encode_get_state(non_neg_integer()) -> binary().
 encode_get_state(Id) ->

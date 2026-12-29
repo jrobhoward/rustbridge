@@ -3,6 +3,9 @@
 use rustbridge_consumer::ConsumerError;
 use thiserror::Error;
 
+/// The FFI error code of rustbridge, which other hosts also use for a response that is too large.
+pub const CODE_FFI_ERROR: u32 = 12;
+
 /// Port-driver-specific error codes (200+ range).
 /// Plugin errors (1-13) pass through from `rustbridge-consumer`.
 pub const CODE_PROTOCOL_ERROR: u32 = 200;

@@ -265,7 +265,11 @@ request(PluginRef, Timeout, EncodeFun) ->
 
 encode_request(EncodeFun, Id) ->
     try
-        {ok, EncodeFun(Id)}
+        Frame = EncodeFun(Id),
+        case rustbridge_protocol:check_frame_size(Frame) of
+            ok -> {ok, Frame};
+            {error, TooLarge} -> {error, {?PROTOCOL_ERROR, TooLarge}}
+        end
     catch
         error:Reason ->
             Message = io_lib:format("invalid request: ~p", [Reason]),

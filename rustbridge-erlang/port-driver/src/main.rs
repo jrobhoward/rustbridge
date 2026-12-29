@@ -12,7 +12,7 @@ mod protocol;
 
 use handler::Handler;
 use plugin_slot::PluginSlot;
-use protocol::{Command, LogMessage};
+use protocol::{Command, LogMessage, MAX_FRAME_LEN};
 
 use std::io::{BufWriter, Read, Write};
 use std::sync::mpsc;
@@ -33,7 +33,7 @@ fn read_frame(reader: &mut impl Read) -> Result<Option<Vec<u8>>, std::io::Error>
     Ok(Some(buf))
 }
 
-/// Write a frame with 4-byte big-endian length prefix.
+/// Write a frame, of at most [`MAX_FRAME_LEN`] bytes, with 4-byte big-endian length prefix.
 fn write_frame(writer: &Arc<Mutex<BufWriter<std::io::Stdout>>>, data: &[u8]) {
     #[allow(clippy::unwrap_used)] // Fatal: if stdout is broken, we must exit
     let mut w = writer.lock().unwrap();
@@ -51,8 +51,8 @@ fn spawn_log_writer(
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         for log_msg in rx {
-            if let Ok(json) = serde_json::to_vec(&log_msg) {
-                write_frame(&writer, &json);
+            if let Some(frame) = log_msg.to_frame(MAX_FRAME_LEN) {
+                write_frame(&writer, &frame);
             }
         }
     })
@@ -105,8 +105,8 @@ fn main() {
             }
         };
 
-        if let Ok(json) = serde_json::to_vec(&response) {
-            write_frame(&stdout, &json);
+        if let Some(frame) = response.to_frame(MAX_FRAME_LEN) {
+            write_frame(&stdout, &frame);
         }
     }
 }

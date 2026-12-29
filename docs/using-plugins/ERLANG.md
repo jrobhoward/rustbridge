@@ -240,6 +240,10 @@ catch
 end.
 ```
 
+A request is limited to 4 GiB and a response to 2 GiB, both measured as the JSON that the port
+carries, in which `call_raw` data is Base64. A larger request returns error 200 and a larger response
+error 12. A log message over 2 GiB is dropped.
+
 ## Concurrent Usage
 
 Since `rustbridge_plugin` is a `gen_server`, it handles concurrent calls from multiple OTP processes naturally:

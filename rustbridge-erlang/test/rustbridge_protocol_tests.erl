@@ -120,6 +120,21 @@ encode_load_bundle___with_verify___produces_valid_json_test() ->
     ?assertEqual(<<"abc123">>, maps:get(<<"trusted_public_key">>, Map)),
     ?assertEqual(true, maps:get(<<"embedded_key_integrity_only">>, Map)).
 
+check_frame_size___largest_length_in_32_bits___is_ok_test() ->
+    ?assertEqual(ok, rustbridge_protocol:check_frame_size(iodata_of_size(16#FFFFFFFF))).
+
+check_frame_size___4_gib___returns_error_test() ->
+    ?assertEqual(
+        {error, <<"request of 4294967296 bytes is too large">>},
+        rustbridge_protocol:check_frame_size(iodata_of_size(16#100000000))
+    ).
+
+%% Repeats one binary, so it takes little memory
+iodata_of_size(Size) ->
+    MiB = 1024 * 1024,
+    Part = binary:copy(<<0>>, MiB),
+    [binary:part(Part, 0, Size rem MiB) | lists:duplicate(Size div MiB, Part)].
+
 %% ---------------------------------------------------------------------------
 %% Decoding tests
 %% ---------------------------------------------------------------------------
