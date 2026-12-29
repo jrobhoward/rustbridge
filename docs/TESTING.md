@@ -569,7 +569,7 @@ fn lock___concurrent_access___no_deadlock() {
 
 ## Checks Before a Release
 
-CI runs Miri and loom. These take longer and are run by hand before a release, on
+CI runs Miri, loom and short fuzzing. These take longer and are run by hand before a release, on
 Linux x86_64 and on an ARM machine where possible (weak memory ordering finds more). The
 [verification table in CALL_SCALING.md](./CALL_SCALING.md) says what each one checks and what it
 has found.
@@ -589,6 +589,15 @@ MIRIFLAGS=-Zmiri-ignore-leaks cargo +nightly miri test -p rustbridge-ffi \
 # Run each .cfg next to its model (TLC works as well as kripke)
 cd docs/models && kripke -workers auto -config HandleRegistry.cfg HandleRegistry.tla
 kripke -workers auto -config LogCallback.cfg LogCallback.tla
+
+# Fuzzing: bundles, manifests and signatures that make the Rust or Go loader panic (a minute for
+# each target in CI). Needs `cargo install cargo-fuzz`. A failing input is written to
+# fuzz/artifacts or rustbridge-go/testdata/fuzz: fix the bug and add the input to
+# crates/rustbridge-bundle/testdata/malformed_bundles.json, which every host's tests run
+cd crates/rustbridge-bundle && python3 fuzz/seeds.py
+cargo +nightly fuzz run manifest -- -max_total_time=600   # also: bundle, signature
+cd rustbridge-go && go test -run '^$' -fuzz FuzzExtractLibrary___AnyManifest \
+  -fuzztime 10m -fuzzminimizetime 20x .   # `go test -list Fuzz .` lists the others
 
 # Soak: the whole call path on real threads while plugin instances come and go
 RB_SOAK_SECS=300 cargo test --release -p rustbridge-ffi --test soak_tests -- --nocapture
@@ -658,5 +667,5 @@ is reported as `the host process ended with exit code: 0xc0000005`.
 | Security | `cargo deny check`, and advisories for the Erlang port driver |
 | MSRV | `cargo check` with Rust 1.95 |
 | Docs | `cargo doc` with warnings denied |
-| Miri, loom | as in [Checks Before a Release](#checks-before-a-release) |
+| Miri, loom, Fuzz | as in [Checks Before a Release](#checks-before-a-release) |
 | Semver | `cargo semver-checks` against the last release |

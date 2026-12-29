@@ -39,7 +39,6 @@ Measured for 3.0 and not yet explained. See [Benchmark Results](./BENCHMARK_RESU
 - **Check the package versions in the tutorials automatically.** Dependabot updates the CLI templates, but not the versions written in the tutorials, such as `jackson-module-kotlin` in the Kotlin chapter or `json-schema-validator` in the production bundles chapter. A script could list them and compare each with the latest release.
 - **Test `rustbridge new` in CI.** Only `scripts/tutorial-env.sh`, which is run by hand, creates projects and builds them.
 - **Measure the test coverage of the Java/Kotlin packages.** They have no coverage tool, such as JaCoCo or Kover.
-- **Add fuzz targets for the bundle, manifest and signature parsers.** They read files that anyone can have made. Short runs of temporary targets for the Rust and Go loaders found no crashes, but the Go one missed a crash on a `null` platform in the manifest, so give them seeds with `null` values.
 - **Find advisories that OSV has no package for.** `scripts/maintenance-check.sh` asks OSV by package and version. It reported nothing for Jackson 3.1.9, although CVE-2026-142546 and CVE-2026-150521 had been published: OSV listed them with Git commits, not Maven versions. Listing newer patch releases of the host packages' dependencies, as the script does for Rust, would have shown the update.
 
 ## Packages

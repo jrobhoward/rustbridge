@@ -548,6 +548,49 @@ jobs:
       - name: Run loom models
         run: cargo test -p rustbridge-ffi --lib --release loom
 
+  # Looks for bundles that make the Rust or Go loader panic, starting from the
+  # shared test bundles. A short run: see docs/TESTING.md for longer ones.
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/rustbridge-bundle/fuzz
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - name: Fuzz the Rust loader
+        working-directory: crates/rustbridge-bundle
+        run: |
+          python3 fuzz/seeds.py
+          for target in bundle manifest signature; do
+            cargo fuzz run "$target" -- -max_total_time=60 -timeout=10
+          done
+
+      - name: Fuzz the Go loader
+        working-directory: rustbridge-go
+        run: |
+          for target in $(go test -list '^Fuzz' . | grep '^Fuzz'); do
+            go test -run '^$' -fuzz "^$target\$" -fuzztime 60s -fuzzminimizetime 20x .
+          done
+
   # Fails if the public API has a breaking change since the last release, and the
   # workspace version does not allow for it.
   semver:
