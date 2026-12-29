@@ -299,6 +299,20 @@ fn NativePlugin___call___unknown_type___returns_error() {
 
 #[test]
 #[ignore = "requires hello-plugin to be built"]
+fn NativePlugin___call___type_tag_with_nul___returns_error() {
+    if !plugin_available() {
+        return;
+    }
+
+    let plugin = NativePluginLoader::load(hello_plugin_path()).unwrap();
+
+    let result = plugin.call("echo\0.admin", r#"{"message": "x"}"#);
+
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires hello-plugin to be built"]
 fn NativePlugin___call___invalid_json___returns_error() {
     if !plugin_available() {
         return;

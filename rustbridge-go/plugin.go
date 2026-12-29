@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strings"
 	"sync/atomic"
 )
 
@@ -36,6 +37,11 @@ type Plugin struct {
 
 // Call sends a JSON request to the plugin and returns the response payload as a JSON string.
 func (p *Plugin) Call(typeTag string, request string) (string, error) {
+	// The plugin would only see the part before it
+	if strings.IndexByte(typeTag, 0) >= 0 {
+		return "", &PluginError{Code: ErrorCodeConfigError, Message: "Type tag contains a NUL character"}
+	}
+
 	if !p.calls.enter() {
 		return "", errors.New("plugin is closed")
 	}

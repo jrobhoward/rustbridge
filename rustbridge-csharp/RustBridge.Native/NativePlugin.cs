@@ -93,6 +93,12 @@ public sealed class NativePlugin : IPlugin
     /// <inheritdoc/>
     public string Call(string typeTag, string request)
     {
+        // The plugin would only see the part before it
+        if (typeTag.Contains('\0'))
+        {
+            throw new PluginException(4, "Type tag contains a NUL character");
+        }
+
         var typeTagBytes = Encoding.UTF8.GetBytes(typeTag + '\0');
         var requestBytes = Encoding.UTF8.GetBytes(request);
 

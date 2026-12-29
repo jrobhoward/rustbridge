@@ -3,6 +3,8 @@ package io.github.jrobhoward.rustbridge.ffm;
 import io.github.jrobhoward.rustbridge.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -121,6 +123,18 @@ class HelloPluginIntegrationTest {
         assertEquals(6, exception.getErrorCode(),
                 "Expected UnknownMessageType(6), got: " + exception.getErrorCode());
         assertEquals("unknown message type: invalid.type.tag", exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"echo\0", "echo\0.admin", "\0echo"})
+    @Order(6)
+    @DisplayName("Type tag with a NUL character is refused")
+    void call___type_tag_with_nul___throws_exception(String typeTag) {
+        PluginException exception = assertThrows(PluginException.class,
+                () -> plugin.call(typeTag, "{\"message\": \"x\"}"));
+
+        assertEquals(4, exception.getErrorCode());
+        assertEquals("Type tag contains a NUL character", exception.getMessage());
     }
 
     @Test

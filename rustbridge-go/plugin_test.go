@@ -129,6 +129,33 @@ func TestCall___UnknownType___ReturnsErrorCode6(t *testing.T) {
 	}
 }
 
+func TestCall___TypeTagWithNul___ReturnsErrorCode4(t *testing.T) {
+	plugin := loadTestPlugin(t)
+
+	for _, typeTag := range []string{"echo\x00", "echo\x00.admin", "\x00echo"} {
+		_, err := plugin.Call(typeTag, `{"message": "x"}`)
+
+		pe, ok := IsPluginError(err)
+		if !ok {
+			t.Fatalf("Call(%q): expected PluginError, got %T: %v", typeTag, err, err)
+		}
+		if pe.Code != ErrorCodeConfigError || pe.Message != "Type tag contains a NUL character" {
+			t.Errorf("Call(%q): error = %v", typeTag, pe)
+		}
+	}
+}
+
+func TestLoad___PathWithNul___ReturnsError(t *testing.T) {
+	path := findHelloPlugin(t) + "\x00.txt"
+
+	plugin, err := Load(path)
+
+	if err == nil {
+		plugin.Close()
+		t.Fatalf("Load(%q) succeeded", path)
+	}
+}
+
 func TestCall___PlainTextError___KeepsCodeAndMessage(t *testing.T) {
 	plugin := loadTestPlugin(t)
 

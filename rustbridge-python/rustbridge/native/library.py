@@ -31,7 +31,7 @@ class NativeLibrary:
         self._path = str(library_path)
         try:
             self._lib = ctypes.CDLL(self._path)
-        except OSError as e:
+        except (OSError, ValueError) as e:  # ValueError: a NUL character in the path
             raise PluginException(f"Failed to load library {library_path}: {e}") from e
 
         try:

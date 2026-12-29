@@ -158,6 +158,14 @@ public class NativePluginLifecycleTests
     }
 
     [SkippableFact]
+    public void Load___PathWithNul___ThrowsPluginException()
+    {
+        var path = RequireLibraryPath() + "\0.txt";
+
+        Assert.Throws<PluginException>(() => NativePluginLoader.Load(path));
+    }
+
+    [SkippableFact]
     public void Load___InitFails___ThrowsPluginExceptionAndLaterLoadWorks()
     {
         var libraryPath = RequireLibraryPath();

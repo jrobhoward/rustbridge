@@ -188,6 +188,9 @@ class NativePlugin:
         Raises:
             PluginException: If the call fails or plugin is disposed.
         """
+        if "\0" in type_tag:
+            # The plugin would only see the part before it
+            raise PluginException("Type tag contains a NUL character", 4)
         request_bytes = request.encode("utf-8")
         if not self._enter_library():
             raise PluginException("Plugin has been closed")

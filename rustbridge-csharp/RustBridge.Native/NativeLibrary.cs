@@ -65,7 +65,8 @@ internal sealed class NativeLibraryHandle : IDisposable
     /// <exception cref="PluginException">If loading fails.</exception>
     public static NativeLibraryHandle Load(string libraryPath)
     {
-        if (!NativeLibrary.TryLoad(libraryPath, out var handle))
+        // The operating system would only see the part of the path before a NUL character
+        if (libraryPath.Contains('\0') || !NativeLibrary.TryLoad(libraryPath, out var handle))
         {
             throw new PluginException($"Failed to load native library: {libraryPath}");
         }

@@ -125,6 +125,11 @@ public class FfmPlugin implements Plugin {
     }
 
     private @NotNull String callNative(@NotNull String typeTag, @NotNull String request) throws PluginException {
+        // The plugin would only see the part before it
+        if (typeTag.indexOf('\0') >= 0) {
+            throw new PluginException(4, "Type tag contains a NUL character");
+        }
+
         // Use confined arena - faster than shared, safe since we only use it in this thread
         try (Arena callArena = Arena.ofConfined()) {
             // Allocate type tag as null-terminated string

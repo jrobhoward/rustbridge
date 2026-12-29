@@ -28,6 +28,12 @@ class FakeFreeLibrary:
 class TestNativeLibrary:
     """Tests for NativeLibrary."""
 
+    def test_init___path_with_nul___raises_plugin_exception(
+        self, hello_plugin_path: Path, skip_if_no_plugin: None
+    ) -> None:
+        with pytest.raises(PluginException):
+            NativeLibrary(f"{hello_plugin_path}\0.txt")
+
     def test_unload___on_windows___frees_library_by_pointer_sized_handle(
         self, hello_plugin_path: Path, skip_if_no_plugin: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:

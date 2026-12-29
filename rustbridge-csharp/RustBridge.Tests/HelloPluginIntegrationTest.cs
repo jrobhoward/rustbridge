@@ -214,6 +214,20 @@ public class HelloPluginIntegrationTest : IDisposable
         Assert.Equal("unknown message type: invalid.type.tag", ex.Message);
     }
 
+    [SkippableTheory]
+    [InlineData("echo\0")]
+    [InlineData("echo\0.admin")]
+    [InlineData("\0echo")]
+    public void Call___TypeTagWithNul___ThrowsWithErrorCode4(string typeTag)
+    {
+        SkipIfPluginNotAvailable();
+
+        var ex = Assert.Throws<PluginException>(() => _plugin!.Call(typeTag, """{"message": "x"}"""));
+
+        Assert.Equal(4, ex.ErrorCode);
+        Assert.Equal("Type tag contains a NUL character", ex.Message);
+    }
+
     [SkippableFact]
     public void Call___InvalidJson___ThrowsWithErrorCode5()
     {

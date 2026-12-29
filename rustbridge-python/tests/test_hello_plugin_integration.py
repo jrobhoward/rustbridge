@@ -53,6 +53,17 @@ class TestHelloPluginIntegration:
             assert error.value.error_code == 6
             assert error.value.message == "unknown message type: nonexistent_type"
 
+    @pytest.mark.parametrize("type_tag", ["echo\0", "echo\0.admin", "\0echo"])
+    def test_call___type_tag_with_nul___raises_exception(
+        self, skip_if_no_plugin: None, hello_plugin_path: Path, type_tag: str
+    ) -> None:
+        with NativePluginLoader.load(str(hello_plugin_path)) as plugin:
+            with pytest.raises(PluginException) as error:
+                plugin.call(type_tag, '{"message": "x"}')
+
+            assert error.value.error_code == 4
+            assert error.value.message == "Type tag contains a NUL character"
+
     def test_call___multiple_calls___all_succeed(
         self, skip_if_no_plugin: None, hello_plugin_path: Path
     ) -> None:

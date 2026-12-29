@@ -97,6 +97,7 @@ import "C"
 import (
 	"fmt"
 	"math"
+	"strings"
 	"unsafe"
 )
 
@@ -117,6 +118,11 @@ type nativeLibrary struct {
 
 // openLibrary loads a native plugin library and resolves all required symbols.
 func openLibrary(path string) (*nativeLibrary, error) {
+	// dlopen would only see the part before it
+	if strings.IndexByte(path, 0) >= 0 {
+		return nil, fmt.Errorf("library path %q contains a NUL character", path)
+	}
+
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
 
