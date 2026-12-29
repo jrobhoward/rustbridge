@@ -50,6 +50,12 @@ tasks.jar {
     }
 }
 
+tasks.named<Jar>("sourcesJar") {
+    into("META-INF/versions/22") {
+        from(sourceSets["java22"].allSource)
+    }
+}
+
 // Tests need both preview (Java 21) and native access flags
 tasks.withType<Test> {
     jvmArgs("--enable-preview", "--enable-native-access=ALL-UNNAMED")

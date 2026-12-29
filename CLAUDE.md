@@ -305,6 +305,8 @@ None of the five host packages is covered by `cargo deny`. Their pinned dependen
 | Erlang | `rustbridge-erlang/rebar.config` (no hex deps), `port-driver/Cargo.lock` |
 | CLI templates | `crates/rustbridge-cli/templates/*` (pin published host-package versions) |
 
+`gradle-wrapper.properties` also has the checksum of the Gradle download, so update both together: `./gradlew wrapper --gradle-version X --gradle-distribution-sha256-sum <sum>`, with the sum from https://gradle.org/release-checksums. The CLI templates leave it out, because their users would have to do the same.
+
 Check each pinned version against the OSV database (public package names only):
 
 ```bash

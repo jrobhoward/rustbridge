@@ -13,6 +13,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Added
 - **All**: A limit on the size of the files that loaders read from a bundle: 1 GiB for libraries and other files, which hosts can change with `BundleLoader::set_max_file_size` (Rust), `maxFileSize` (Java/Kotlin), `WithMaxFileSize` (C#, Go) or `max_file_size` (Python), 16 MiB for the manifest and 1 MiB for signatures. See [Size Limits](./docs/BUNDLE_FORMAT.md#size-limits) and Security below
 - **Rust**: `BundleError::FileTooLarge`
+- **Java/Kotlin**: The JARs contain the license files, and the sources JAR of `rustbridge-ffm` also has the sources of its classes for Java 22 and later
 
 ### Changed
 - **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10

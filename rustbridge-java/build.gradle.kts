@@ -87,6 +87,12 @@ subprojects {
             withSourcesJar()
         }
 
+        tasks.withType<Jar> {
+            metaInf {
+                from(rootDir.resolve("../LICENSE-MIT"), rootDir.resolve("../LICENSE-APACHE"))
+            }
+        }
+
         publishing {
             publications {
                 create<MavenPublication>("maven") {
