@@ -113,6 +113,21 @@ tasks.check {
     dependsOn(testJava25)
 }
 
+tasks.jacocoTestReport {
+    dependsOn(isolatedTest)
+    executionData(isolatedTest.get())
+}
+
+// The JAR has a Java 21 and a Java 22+ version of some classes, and a JaCoCo report can only have
+// one of each
+tasks.register<JacocoReport>("jacocoTestJava25Report") {
+    description = "Generates code coverage report for the Java 22+ classes."
+    group = "verification"
+    dependsOn(testJava25)
+    executionData(testJava25.get())
+    sourceSets(sourceSets["java22"])
+}
+
 tasks.withType<Javadoc> {
     val opts = options as StandardJavadocDocletOptions
     opts.addStringOption("source", "21")

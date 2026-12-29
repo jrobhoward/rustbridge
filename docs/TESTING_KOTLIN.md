@@ -225,6 +225,13 @@ From `rustbridge-java/`:
 The build adds `--enable-preview` on Java 21 and `--enable-native-access=ALL-UNNAMED` to the
 test JVM; nothing needs to be passed by hand.
 
+## Coverage
+
+`./gradlew -Pcoverage :rustbridge-kotlin:jacocoTestReport` measures it with JaCoCo; see
+[Coverage](./TESTING_JAVA.md#coverage) in the Java document. The report shows every `inline`
+function as missed, even if tests call it, because its code runs from the caller's class. Only the
+numbers for the other functions mean anything.
+
 ## Best Practices
 
 1. **Test names as specifications**: a test name should read like a sentence describing behavior

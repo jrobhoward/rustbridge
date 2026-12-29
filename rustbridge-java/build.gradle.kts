@@ -22,6 +22,18 @@ subprojects {
     if (isPublished) {
         apply(plugin = "maven-publish")
         apply(plugin = "signing")
+        apply(plugin = "jacoco")
+
+        // JaCoCo changes the classes under test, so the tests run without it unless asked.
+        // See docs/TESTING_JAVA.md.
+        tasks.withType<Test> {
+            extensions.configure<JacocoTaskExtension> {
+                isEnabled = providers.gradleProperty("coverage").isPresent
+            }
+        }
+        tasks.named("jacocoTestReport") {
+            dependsOn(tasks.named("test"))
+        }
     }
 
     java {

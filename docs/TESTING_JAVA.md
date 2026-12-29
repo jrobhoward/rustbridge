@@ -252,6 +252,25 @@ test JVM; nothing needs to be passed by hand. The build uses Java 21, 22 and 25 
 Gradle uses installed JDKs and downloads any that are missing (the Foojay resolver in
 `settings.gradle.kts`).
 
+## Coverage
+
+JaCoCo measures the coverage of the three published modules (`rustbridge-core`, `rustbridge-ffm`
+and `rustbridge-kotlin`). It changes the classes under test, so the tests run without it unless
+`-Pcoverage` is given:
+
+```bash
+# Every module, with rustbridge-ffm's classes for Java 21
+./gradlew -Pcoverage jacocoTestReport
+
+# rustbridge-ffm's classes for Java 22 and later (see Two JDKs)
+./gradlew -Pcoverage :rustbridge-ffm:jacocoTestJava25Report
+```
+
+The reports are in each module's `build/reports/jacoco/<task>/html/index.html`, where `<task>` is
+`test` or `jacocoTestJava25Report`. Each module's report counts only its own tests, so code in
+`rustbridge-core` that only the `rustbridge-ffm` tests reach shows as missed. No coverage
+threshold is enforced.
+
 ## Best Practices
 
 1. **Test names as specifications**: a test name should read like a sentence describing behavior
