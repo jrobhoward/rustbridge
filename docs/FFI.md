@@ -222,13 +222,15 @@ Gracefully shuts down the plugin.
 **Parameters:**
 - `handle`: Plugin handle from `plugin_init`
 
-**Returns:** `true` if the plugin stopped (including when `on_stop` timed out), `false` if
-`on_stop` returned an error, the handle is unknown, or the call was refused (below).
+**Returns:** `true` if the plugin stopped (including when `on_stop` timed out, or was skipped after a
+panic), `false` if `on_stop` returned an error or panicked, the handle is unknown, or the call was
+refused (below).
 
 **What it waits for**, in order (`T` is `shutdown_timeout_ms`, 5000 by default):
 1. The plugin's `on_stop`, up to `T`. If it times out, it is cancelled at its next `.await`, the
    plugin is Stopped, and the result is still `true`. Code that blocks without awaiting cannot be
-   timed out.
+   timed out. This step is skipped if the plugin is Failed, because a call panicked (see
+   [When on_stop() Is Not Called](./PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called)).
 2. Calls in progress on other threads, up to `T`: calls on this instance and on other instances
    of the same library. They are not cancelled. If they have not returned by then, the instance is
    freed when the last of them returns.

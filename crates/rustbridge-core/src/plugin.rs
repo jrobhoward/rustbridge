@@ -146,6 +146,10 @@ pub trait Plugin: Send + Sync + 'static {
     ///
     /// Use this to cleanup resources, close connections, etc.
     /// The plugin transitions to Stopped state after this returns.
+    ///
+    /// This is not called after a request panicked, or if [`on_start`](Plugin::on_start)
+    /// failed. The plugin is always dropped, so release what must not be left behind in
+    /// those cases, such as threads, in its [`Drop`].
     async fn on_stop(&self, ctx: &PluginContext) -> PluginResult<()>;
 
     /// Get plugin metadata

@@ -321,6 +321,7 @@ While panics won't crash the host application, they do:
 - Transition the plugin to `Failed` state
 - Log a panic backtrace
 - Prevent further requests
+- Skip `on_stop()` when the plugin is closed. Only its `Drop` runs (see [When on_stop() Is Not Called](./PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called))
 
 **Best practice:** Avoid panics. Use `Result` and proper error handling.
 

@@ -483,7 +483,7 @@ class NativePlugin:
 1. **Never return stack pointers** - Response data must be heap-allocated
 2. **Use Vec for responses** - Let rustbridge convert to FfiBuffer
 3. **No static mut** - Avoid mutable statics for response data
-4. **Clear on shutdown** - Release all resources in `on_stop()`
+4. **Clear on shutdown** - Release all resources in `on_stop()`, or in `Drop` if they must also be released [after a panic](./PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called)
 
 ## Debugging Memory Issues
 

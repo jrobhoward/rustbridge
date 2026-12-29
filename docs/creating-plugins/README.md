@@ -172,7 +172,7 @@ impl Plugin for CalculatorPlugin {
 **The Plugin trait:**
 - `on_start()` - Initialization (database connections, caches, etc.)
 - `handle_request()` - Main entry point for all messages
-- `on_stop()` - Cleanup (close connections, flush data)
+- `on_stop()` - Cleanup (close connections, flush data). It is [not called after a panic](../PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called)
 
 ## Step 4: Generate FFI Entry Point
 

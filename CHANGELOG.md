@@ -37,6 +37,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Java/C#/Python/Go**: A bundle whose `bundle_version` is not `1.0` or `1.1` is refused, as it already was in Rust and Erlang
 - **Java/C#**: A bundle whose manifest has no `plugin.name`, `plugin.version` or `platforms` is refused when it is opened. Java also refuses a manifest with text after its JSON, as the other packages do
 - **Rust/Erlang/CLI**: An encrypted file in a bundle is reported as such, instead of as "File not found in bundle"
+- **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) no longer writes outside the output directory when the manifest's name for a schema is a path such as `../../messages.h` or an absolute path. It could overwrite any file the host can write to. It now throws `IOException`, or `PluginException` in Python. On every OS, a name is refused if it has an empty, `.` or `..` part, a `:` or a NUL character. A bundle checked against a trusted key was not affected, unless the key's owner made it so. The other packages do not extract schemas

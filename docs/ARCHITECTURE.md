@@ -137,6 +137,7 @@ stateDiagram-v2
     Starting --> Failed: on_start() error
 
     Active --> Stopping: plugin_shutdown()
+    Active --> Failed: plugin_call() panic
     Stopping --> Stopped: on_stop() complete
     Stopping --> Failed: on_stop() error
 

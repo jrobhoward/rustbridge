@@ -39,6 +39,7 @@ stateDiagram-v2
     Starting --> Active: on_start() succeeds
     Starting --> Failed: on_start() fails
     Active --> Stopping: plugin_shutdown()
+    Active --> Failed: a request panics
     Stopping --> Stopped: on_stop() succeeds or times out
     Stopping --> Failed: on_stop() fails
     Stopped --> [*]
@@ -94,6 +95,7 @@ stateDiagram-v2
 
 **Transitions to:**
 - Stopping (when `plugin_shutdown()` is called)
+- Failed (if a request panics)
 
 ### 3: Stopping
 **Description**: Plugin is shutting down.
@@ -116,7 +118,7 @@ the plugin, or the close never returns. See [`plugin_shutdown`](./FFI.md#plugin_
 
 **Transitions to:**
 - Stopped (if `on_stop()` succeeds, or does not finish within the timeout)
-- Failed (if `on_stop()` returns an error)
+- Failed (if `on_stop()` returns an error or panics)
 
 ### 4: Stopped
 **Description**: Plugin has shut down cleanly.
@@ -134,8 +136,10 @@ the plugin, or the close never returns. See [`plugin_shutdown`](./FFI.md#plugin_
 
 **What happens:**
 - Logged error with details
-- Resources released as much as possible
-- Plugin cannot be recovered (must reload)
+- New requests are rejected
+- Plugin cannot be recovered. The host can only close it, and load it again
+- After a panic in a request, closing the plugin does not call `on_stop()`. The plugin is only
+  dropped. See [When on_stop() Is Not Called](#when-on_stop-is-not-called)
 
 **Transitions to:**
 - None (terminal state)
@@ -320,6 +324,7 @@ async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
 - ✅ Use `Option::take()` to move resources out of locks
 - ✅ Log shutdown progress
 - ✅ Keep shutdown fast (< 5 seconds)
+- ✅ Put cleanup that must also happen after a panic in `Drop` ([why](#when-on_stop-is-not-called))
 - ❌ Don't panic during shutdown
 - ❌ Don't leave resources open
 
@@ -338,10 +343,70 @@ If `on_stop()` doesn't complete within the timeout:
 - Resources it had not released yet may not be cleaned up
 - Warning is logged
 
-If `on_stop()` returns an error, the plugin transitions to Failed and `plugin_shutdown` returns
-false.
+If `on_stop()` returns an error or panics, the plugin transitions to Failed and `plugin_shutdown`
+returns false.
 
 **Make sure your cleanup logic completes quickly.**
+
+### When on_stop() Is Not Called
+
+A panic can leave the plugin's state half-updated, so rustbridge does not run `on_stop()` after
+one. It always drops the plugin, so its `Drop` runs, and that of its fields:
+
+| What happened | `on_stop()` | `Drop` |
+|---------------|-------------|--------|
+| The plugin was closed normally | Called | Runs |
+| A request panicked (JSON or binary), and the plugin was closed later | **Not called** | Runs |
+| `on_start()` returned an error or panicked | **Not called** | Runs |
+| `on_stop()` returned an error, panicked or timed out | Called, but may not have finished | Runs |
+
+Most Rust types release what they hold when they are dropped, such as files, sockets and
+`std::io::BufWriter`, and Tokio tasks end at their next `.await` when the plugin's runtime stops.
+Those need nothing more. That is not enough for threads that you start yourself, external locks and
+global state, so release them in `Drop`. Nor is it for Tokio's buffered writers, which do not flush
+when they are dropped: flush them in the request that writes.
+
+This plugin stops its own thread:
+
+```rust
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+
+#[derive(Default)]
+pub struct MyPlugin {
+    /// Tells the worker to return
+    stopping: Arc<AtomicBool>,
+    /// Started in on_start
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Drop for MyPlugin {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        // The panic may have poisoned the lock
+        let worker = self.worker.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if let Some(worker) = worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+```
+
+Keep in mind that `Drop`:
+- Cannot `.await`. Cleanup that has to, such as closing a connection pool, belongs in `on_stop()`.
+- Has no timeout. `shutdown_timeout_ms` does not apply to it, so it must not wait for long.
+- Also runs after `on_stop()`. If both release the same thing, use `Option::take()` so that it is
+  released once.
+- May see the state that the panic left behind. Release resources, but don't save data that could be
+  half-updated.
+
+A thread that is not stopped keeps running after the plugin is closed. Where closing the plugin
+unloads the library, that can crash the host: on Windows, and on Linux and FreeBSD with a plugin
+that does not [keep its library loaded](#keeping-the-library-loaded).
+
+Closing a plugin after a panic succeeds: `plugin_shutdown` returns true. A host that needs to know
+that `on_stop()` will be skipped can check for the Failed state before it closes the plugin.
 
 ### Closing a Plugin from Its Own Callbacks
 
@@ -557,7 +622,7 @@ If you intend to support dynamic reload in your plugin:
 
 1. **Keep the library loaded.** See [Keeping the Library Loaded](#keeping-the-library-loaded).
 2. **Avoid non-resettable global state.** Use plugin-scoped fields (`self.cache`, `self.pool`) instead of `static` variables. See [Global State Management](#global-state-management) below.
-3. **Cancel all background work in `on_stop`.** Abort spawned tasks and join threads before returning.
+3. **Cancel all background work in `on_stop`.** Abort spawned tasks and join threads before returning. Join threads in `Drop` instead if they must also stop [after a panic](#when-on_stop-is-not-called).
 4. **Close all resources in `on_stop`.** Database pools, file handles, HTTP clients -- take ownership and drop them.
 5. **Test reload cycles.** Load, call, shutdown, drop, then load again and verify the plugin works correctly.
 6. **Document whether your plugin supports reload.** Not all plugins need to.
@@ -974,7 +1039,7 @@ async fn handle_request(...) -> PluginResult<Vec<u8>> {
 1. **Lifecycle States**: Understand the six states and valid transitions
 2. **Initialization**: Use `on_start()` for resource setup, validate config, fail fast
 3. **Operation**: Handle requests safely, use locks correctly, log errors
-4. **Shutdown**: Clean up resources in `on_stop()`, reset global state
+4. **Shutdown**: Clean up resources in `on_stop()`, reset global state. After a panic, only `Drop` runs
 5. **Reload**: Not recommended. If you need it, keep the library loaded and test reload cycles
 6. **Global State**: Prefer plugin-scoped state, make globals resettable
 7. **Resource Cleanup**: Close connections, cancel tasks, free resources
