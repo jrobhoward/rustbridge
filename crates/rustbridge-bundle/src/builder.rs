@@ -395,6 +395,13 @@ impl BundleBuilder {
             )));
         }
 
+        // Loaders do not extract schemas with other names
+        if let Some(name) = self.schema_names().find(|name| !is_valid_schema_name(name)) {
+            return Err(BundleError::InvalidManifest(format!(
+                "schema name cannot be used as a file name: {name:?}"
+            )));
+        }
+
         // Create the ZIP file
         let file = File::create(output_path)?;
         let mut zip = ZipWriter::new(file);
@@ -488,6 +495,19 @@ impl BundleBuilder {
         Ok(())
     }
 
+    /// The names of all schemas in the manifest, including those of single variants.
+    fn schema_names(&self) -> impl Iterator<Item = &String> {
+        let variants = self
+            .manifest
+            .platforms
+            .values()
+            .flat_map(|platform| platform.variants.values());
+        self.manifest
+            .schemas
+            .keys()
+            .chain(variants.flat_map(|variant| variant.schemas.keys()))
+    }
+
     /// Get a mutable reference to a specific variant.
     fn get_variant_mut(
         &mut self,
@@ -541,6 +561,18 @@ pub fn verify_sha256(data: &[u8], expected: &str) -> bool {
     let expected_hex = expected.strip_prefix("sha256:").unwrap_or(expected);
 
     actual == expected_hex
+}
+
+/// Whether loaders can extract a schema with this name: it is a file name, or a relative path with
+/// `/`, that stays inside the output directory on every operating system.
+///
+/// The loaders have the same rule. See `testdata/schema_names.json`.
+fn is_valid_schema_name(name: &str) -> bool {
+    !name.contains([':', '\0'])
+        && name
+            .split(['/', '\\'])
+            // Windows ignores dots and spaces at the end of a name
+            .all(|part| !part.trim_matches(['.', ' ']).is_empty())
 }
 
 /// Detect schema format from file extension.

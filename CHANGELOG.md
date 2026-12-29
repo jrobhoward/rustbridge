@@ -48,6 +48,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Erlang**: `rustbridge_plugin:stop/1` returns at once while a call is running. It could wait for the call if other large requests were queued
 - **Erlang**: The port driver exits when its plugin is stopped during a call. It kept running until that call and all queued ones had returned. The call now has `shutdown_timeout_ms` to finish, and queued calls are dropped
 - **Java/C#/Go**: Signature files that are not valid UTF-8 are refused, as Rust, Python and Erlang do. Java and C# accepted invalid text in the untrusted comment, and Go in both comments and in the manifest. A signature still had to match, so this did not let anyone change a signed bundle's contents
+- **Rust/CLI**: `BundleBuilder::write`, and with it the CLI, refuses a schema name that loaders do not extract, such as `../messages.h` ([rules](./docs/BUNDLE_FORMAT.md#optional-fields)). It wrote bundles whose schemas could not be extracted
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security

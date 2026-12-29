@@ -427,3 +427,65 @@ fn BundleBuilder___write_unknown_platform___returns_error() {
 
     assert!(result.unwrap_err().to_string().contains("unknown platform"));
 }
+
+/// The shared schema names that every loader refuses to extract, or extracts, as given by `valid`.
+fn shared_schema_names(valid: bool) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/schema_names.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    cases
+        .iter()
+        .filter(|case| case["valid"].as_bool().unwrap() == valid)
+        .map(|case| case["schema"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Write a bundle with this schema, for all variants or only in the release variant.
+fn write_with_schema(dir: &Path, name: &str, in_variant: bool) -> BundleResult<()> {
+    let source = dir.join("source");
+    fs::write(&source, "{}")?;
+    let mut builder = BundleBuilder::new(Manifest::new("test", "1.0.0"))
+        .add_library(Platform::LinuxX86_64, &source)?
+        .add_schema_file(&source, name)?;
+    if in_variant {
+        let schemas = std::mem::take(&mut builder.manifest_mut().schemas);
+        builder.set_variant_schemas(Platform::LinuxX86_64, "release", schemas)?;
+    }
+    builder.write(dir.join("test.rbp"))
+}
+
+#[test]
+fn BundleBuilder___write___schema_name_that_loaders_extract___succeeds() {
+    let names = shared_schema_names(true);
+
+    for name in &names {
+        for in_variant in [false, true] {
+            let dir = TempDir::new().unwrap();
+
+            let result = write_with_schema(dir.path(), name, in_variant);
+
+            assert!(result.is_ok(), "{name:?}: {result:?}");
+        }
+    }
+    assert!(!names.is_empty());
+}
+
+#[test]
+fn BundleBuilder___write___schema_name_that_loaders_refuse___returns_error_and_writes_nothing() {
+    let names = shared_schema_names(false);
+
+    for name in &names {
+        for in_variant in [false, true] {
+            let dir = TempDir::new().unwrap();
+
+            let result = write_with_schema(dir.path(), name, in_variant);
+
+            assert!(
+                matches!(&result, Err(BundleError::InvalidManifest(message)) if message.contains(&format!("{name:?}"))),
+                "{name:?}: {result:?}"
+            );
+            assert!(!dir.path().join("test.rbp").exists());
+        }
+    }
+    assert!(!names.is_empty());
+}

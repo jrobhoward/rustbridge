@@ -416,7 +416,7 @@ This checksum is computed by hashing the concatenation of all schema file checks
 | `public_key` | string | Minisign Ed25519 public key the bundle was signed with (not proof of who signed it, see [Trust Model](#trust-model)) |
 | `slh_dsa_public_key` | string | Minisign SLH-DSA public key the bundle was signed with (rustbridge 3.1 and later; not proof of who signed it) |
 | `api` | object | API metadata including message definitions |
-| `schemas` | object | Schema file references, by schema name. A name is a file name, or a relative path with `/`, such as `v1/messages.h`. Loaders do not extract a schema whose name has an empty, `.` or `..` part, a `:` or a NUL character |
+| `schemas` | object | Schema file references, by schema name. A name is a file name, or a relative path with `/`, such as `v1/messages.h`. New bundles cannot contain, and loaders do not extract, a schema whose name has an empty, `.` or `..` part, a `:` or a NUL character |
 | `bridges` | object | Bridge libraries |
 
 ## Platform Support
