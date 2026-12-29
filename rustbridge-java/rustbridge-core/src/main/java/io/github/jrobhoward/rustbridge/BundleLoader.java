@@ -7,6 +7,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.InvalidKeyException;
@@ -598,7 +600,13 @@ public class BundleLoader implements AutoCloseable {
                     "Signature verification enabled but " + sigPath + " not found in bundle"
             );
         }
-        return new String(readZipEntry(sigEntry, MAX_SIGNATURE_SIZE), StandardCharsets.UTF_8);
+        byte[] signature = readZipEntry(sigEntry, MAX_SIGNATURE_SIZE);
+        try {
+            // Unlike new String(...), this does not replace invalid characters
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(signature)).toString();
+        } catch (CharacterCodingException e) {
+            throw new IOException(sigPath + " is not valid UTF-8", e);
+        }
     }
 
     /**

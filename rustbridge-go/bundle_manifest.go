@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"unicode/utf8"
 )
 
 // GitInfo holds git repository information.
@@ -176,6 +177,11 @@ func (m *BundleManifest) GetEffectiveSchemas(platform, variant string) map[strin
 
 // ParseManifest parses a bundle manifest from JSON bytes.
 func ParseManifest(data []byte) (*BundleManifest, error) {
+	// Unmarshal would replace invalid characters
+	if !utf8.Valid(data) {
+		return nil, errors.New("failed to parse manifest JSON: not valid UTF-8")
+	}
+
 	var m BundleManifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, errors.New("failed to parse manifest JSON: " + err.Error())

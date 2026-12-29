@@ -547,6 +547,7 @@ Every loader accepts and rejects the same signature files. A signature is valid 
 
 - The file has exactly the lines shown above for its format: no blank or extra lines, and no
   carriage return other than in a CRLF line ending
+- The file is valid UTF-8
 - The comment lines start with `untrusted comment: ` and `trusted comment: `, and contain no
   ASCII control characters (0x00–0x1F and 0x7F) other than tab. Other text, including
   non-ASCII, is allowed

@@ -99,7 +99,8 @@ def sign(
     if prehash:
         message = hashlib.blake2b(message).digest()
     signature = change(key.sign(message).signature)
-    comment = trusted.removeprefix("trusted comment: ").encode()
+    # A lone surrogate, such as "\udcff", stands for the byte 0xff, which is not valid UTF-8
+    comment = trusted.removeprefix("trusted comment: ").encode(errors="surrogateescape")
     global_signature = change_global(key.sign(signature + comment).signature)
     lines = [untrusted, b64(algorithm + key_id + signature), trusted, b64(global_signature)]
     return "\n".join(lines) + "\n"
@@ -526,6 +527,7 @@ MALFORMED = [
     malformed("manifest is not JSON", manifest=b"not JSON"),
     malformed("manifest cut off", manifest=VALID_MANIFEST[:-10]),
     malformed("manifest is not UTF-8", manifest=b"\xff" + VALID_MANIFEST),
+    malformed("plugin name is not UTF-8", manifest=VALID_MANIFEST.replace(b'"test"', b'"\xff"')),
     malformed("text after the manifest", manifest=VALID_MANIFEST + b" {}"),
     malformed("manifest is null", manifest=b"null"),
     malformed("manifest is a list", manifest=b"[]"),
@@ -640,6 +642,22 @@ MALFORMED = [
             ("signature is not UTF-8", b"\xff\xfe" * 20),
             ("signature is not base64", VALID.replace(LINES[1], "!" + LINES[1][1:]).encode()),
             ("signature is of other data", VALID.encode()),
+        ]
+    ),
+    # These would be valid signatures if the comments were valid UTF-8
+    *(
+        malformed(
+            f"{file} {name}",
+            files={f"{file}.minisig": sign(data, **{comment: f"{comment} comment: {text}"}).encode(errors="surrogateescape")},
+            result=result,
+            check="trusted",
+        )
+        for file, data in (("manifest.json", VALID_MANIFEST), ("lib/libtest.so", LIBRARY))
+        for comment in ("untrusted", "trusted")
+        for name, text, result in [
+            (f"{comment} comment is not ASCII", "\u00e9\U0001f980", "loads"),
+            (f"{comment} comment is not UTF-8", "\udcff", "fails"),
+            (f"{comment} comment has an encoded surrogate", "\udced\udca0\udc80", "fails"),
         ]
     ),
     malformed("public_key is not a key", {"public_key": "text"}, check="embedded"),

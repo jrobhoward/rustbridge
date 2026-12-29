@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -386,6 +387,9 @@ func readSignature(z *zip.Reader, path string, verifier *MinisignVerifier) (stri
 	}
 	if err != nil {
 		return "", err
+	}
+	if !utf8.Valid(sigData) {
+		return "", fmt.Errorf("%s is not valid UTF-8", sigPath)
 	}
 	return string(sigData), nil
 }

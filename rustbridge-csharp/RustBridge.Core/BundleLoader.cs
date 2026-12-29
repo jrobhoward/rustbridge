@@ -713,7 +713,16 @@ public sealed class BundleLoader : IDisposable
         var sigEntry = _zipArchive.GetEntry(sigPath)
             ?? throw new IOException(
                 $"Signature verification enabled but {sigPath} not found in bundle");
-        return System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry, MaxSignatureSize));
+        var signature = ReadZipEntry(sigEntry, MaxSignatureSize);
+        try
+        {
+            // Unlike Encoding.UTF8, this does not replace invalid characters
+            return new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetString(signature);
+        }
+        catch (ArgumentException e)
+        {
+            throw new IOException($"{sigPath} is not valid UTF-8", e);
+        }
     }
 
     private void VerifyManifestSignature(byte[] manifestData)
