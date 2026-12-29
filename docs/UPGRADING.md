@@ -26,6 +26,7 @@ The [changelog](../CHANGELOG.md) lists every change.
 - **Malformed bundles are reported with the documented exception:** `IOException` in Java and C#, or for a library's signature `SignatureException` (Java) and `CryptographicException` (C#), and `PluginException` in Python. If your code catches another one, such as `RuntimeException`, `JsonException` or `BadZipFile`, catch the documented one instead.
 - **More malformed bundles are refused** when they are opened, such as one without a plugin name or with an unknown `bundle_version`. Rust already refused these.
 - **Schema names must be relative paths without `..`.** The Java, C# and Python loaders do not extract other names, and the CLI and `BundleBuilder` do not write them. See the [rules](./BUNDLE_FORMAT.md#optional-fields).
+- **Library paths must not contain a `:`.** No loader extracts such a library, and the CLI and `BundleBuilder` do not write one.
 - **C#: extracted libraries are private.** On Unix, a library that `ExtractLibrary()` puts in a temporary directory can be loaded only by the user who extracted it. Use `ExtractLibrary(outputDir)` if other users need it.
 - **Python: a `Path` without a directory**, such as `Path("libplugin.so")`, means the file in the current directory. A string without a directory is still looked for in the system's library directories.
 

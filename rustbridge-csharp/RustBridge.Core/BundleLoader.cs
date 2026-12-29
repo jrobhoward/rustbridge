@@ -789,7 +789,9 @@ public sealed class BundleLoader : IDisposable
     private static string OutputPath(string libraryPath, string outputDir)
     {
         var fileName = Path.GetFileName(libraryPath);
-        if (fileName is "" or "." or ".." || fileName.Contains('\0'))
+        // On Windows, combining a name such as "C:plugin.dll" gives a path outside outputDir. The rule
+        // is the same on every OS
+        if (fileName is "" or "." or ".." || fileName.Contains('\0') || libraryPath.Contains(':'))
         {
             throw new IOException($"Not the path of a file: {libraryPath}");
         }

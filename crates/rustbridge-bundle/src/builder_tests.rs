@@ -489,3 +489,22 @@ fn BundleBuilder___write___schema_name_that_loaders_refuse___returns_error_and_w
     }
     assert!(!names.is_empty());
 }
+
+#[test]
+fn BundleBuilder___write___library_name_that_loaders_refuse___returns_error_and_writes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let output = dir.path().join("test.rbp");
+    let mut manifest = Manifest::new("test", "1.0.0");
+    let path = "lib/linux-x86_64/release/C:test.so";
+    manifest.add_platform_variant(Platform::LinuxX86_64, "release", path, "00", None);
+
+    let result = BundleBuilder::new(manifest)
+        .add_bytes(path, b"library".to_vec())
+        .write(&output);
+
+    assert!(
+        matches!(&result, Err(BundleError::InvalidManifest(message)) if message.contains(path)),
+        "{result:?}"
+    );
+    assert!(!output.exists());
+}
