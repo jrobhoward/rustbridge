@@ -18,8 +18,8 @@ This guide walks you through using rustbridge plugins from Java using the Foreig
 
 ```kotlin
 dependencies {
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.1.1")
-    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.1")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-core:2.2.0")
+    implementation("io.github.jrobhoward.rustbridge:rustbridge-ffm:2.2.0")
 }
 ```
 
@@ -27,8 +27,8 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:2.1.1'
-    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.1'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-core:2.2.0'
+    implementation 'io.github.jrobhoward.rustbridge:rustbridge-ffm:2.2.0'
 }
 ```
 
@@ -39,12 +39,12 @@ dependencies {
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-core</artifactId>
-        <version>2.1.1</version>
+        <version>2.2.0</version>
     </dependency>
     <dependency>
         <groupId>io.github.jrobhoward.rustbridge</groupId>
         <artifactId>rustbridge-ffm</artifactId>
-        <version>2.1.1</version>
+        <version>2.2.0</version>
     </dependency>
 </dependencies>
 ```

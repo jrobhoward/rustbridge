@@ -28,7 +28,7 @@ cd thumbnail-rust-consumer
 In `Cargo.toml`, add this line under the `[dependencies]` line that `cargo new` wrote:
 
 ```toml
-rustbridge-consumer = "3.1"
+rustbridge-consumer = "3.2"
 ```
 
 ## Define Binary Structs

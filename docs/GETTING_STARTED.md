@@ -25,7 +25,7 @@ guide walks you through creating a plugin, packaging it, and running it from you
 Verify your installation:
 
 ```bash
-rustbridge --version  # Should show rustbridge 3.1.0 or later
+rustbridge --version  # Should show rustbridge 3.2.0 or later
 ```
 
 > **macOS**: To paste commands that have comments, run `setopt interactive_comments` first. Otherwise zsh treats `#` as
@@ -164,7 +164,7 @@ cd my-consumer
 In `Cargo.toml`, add these lines under the `[dependencies]` line that `cargo new` wrote:
 
 ```toml
-rustbridge-consumer = "3.1"
+rustbridge-consumer = "3.2"
 serde = { version = "1.0", features = ["derive"] }
 ```
 

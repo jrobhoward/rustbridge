@@ -255,7 +255,7 @@ cargo new my-consumer
 cd my-consumer
 
 # Add dependency to Cargo.toml
-# rustbridge-consumer = "3.1"
+# rustbridge-consumer = "3.2"
 
 # Build and run
 cargo build --release
@@ -382,5 +382,5 @@ Dated facts, to be re-verified rather than trusted:
 - [docs/ERROR_HANDLING.md](./docs/ERROR_HANDLING.md) - Error types and FFI error codes
 - [docs/DEBUGGING.md](./docs/DEBUGGING.md) - Debugging techniques
 - [docs/VERSIONING.md](./docs/VERSIONING.md) - Versioning policy and release process
-- [docs/UPGRADING.md](./docs/UPGRADING.md) - Moving from 3.0 to 3.1, and from 1.x or 2.x to 3.0
+- [docs/UPGRADING.md](./docs/UPGRADING.md) - Moving from 3.1 to 3.2, from 3.0 to 3.1, and from 1.x or 2.x to 3.0
 - [docs/ROADMAP.md](./docs/ROADMAP.md) - Ideas for later, including work left out of past maintenance passes

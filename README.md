@@ -91,7 +91,7 @@ rustbridge handles the messy bits. You get:
 
 rustbridge is stable and in maintenance. I plan to update it two or three times a year, and sooner for security advisories or GitHub issues that need it.
 
-- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 3.0 to 3.1, or from 1.x or 2.x to 3.0
+- [Upgrading](https://github.com/jrobhoward/rustbridge/blob/main/docs/UPGRADING.md) — What to change when moving from 3.1 to 3.2, from 3.0 to 3.1, or from 1.x or 2.x to 3.0
 - [Roadmap](https://github.com/jrobhoward/rustbridge/blob/main/docs/ROADMAP.md) — Ideas for later
 - [Support policy](https://github.com/jrobhoward/rustbridge/blob/main/docs/VERSIONING.md#support-policy) — Which versions get fixes
 
@@ -200,7 +200,7 @@ pip install rustbridge                                                      # Py
 dotnet add package RustBridge.Core && dotnet add package RustBridge.Native   # C# (NuGet)
 ```
 
-Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.1.1`.
+Java/Kotlin dependencies are available on Maven Central as `io.github.jrobhoward.rustbridge:rustbridge-ffm:2.2.0`.
 
 📖 **[Full Installation Guide](https://github.com/jrobhoward/rustbridge/blob/main/docs/INSTALL.md)** — All languages
 and package managers.

@@ -10,13 +10,27 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+## TBD — Rust 3.2.0
+
+**Published:** Rust crates 3.2.0 (crates.io), rustbridge-cli 3.2.0, Java/Kotlin 2.2.0 (Maven Central),
+C# 2.2.0 (NuGet), Python 2.2.0 (PyPI), Go rustbridge-go/v0.13.0. Erlang 2.2.0 (not published)
+
+A minor release in every ecosystem, with the fixes from a review of the whole project. In short:
+
+- **Loading a bundle is safer.** In every package, a small bundle can no longer make the loader use many gigabytes of memory. In some of them, a bundle's schema could be extracted outside the directory you chose, or another user of the computer could replace a library after its signature was checked. The Java packages also update Jackson, for four published vulnerabilities. See Security below
+- **Malformed bundles are always reported with the documented error or exception.** Go could panic instead, and Java, C# and Python could throw others
+- **Rebuild your plugins** to keep a panic in a `Drop` from aborting the host. Other fixes need only the new host packages
+- **Rust and Erlang hosts extract bundles to the system's temporary directory**, no longer next to the bundle
+
+See [docs/UPGRADING.md](./docs/UPGRADING.md#from-31-to-32).
+
 ### Added
 - **All**: A limit on the size of the files that loaders read from a bundle: 1 GiB for libraries and other files, which hosts can change with `BundleLoader::set_max_file_size` (Rust), `maxFileSize` (Java/Kotlin), `WithMaxFileSize` (C#, Go) or `max_file_size` (Python), 16 MiB for the manifest and 1 MiB for signatures. See [Size Limits](./docs/BUNDLE_FORMAT.md#size-limits) and Security below
 - **Rust**: `BundleError::FileTooLarge`
 - **Java/Kotlin**: The JARs contain the license files, and the sources JAR of `rustbridge-ffm` also has the sources of its classes for Java 22 and later
 
 ### Changed
-- **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
+- **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.2.0, and Kotlin projects Jackson 3.1.10
 - **Rust/Erlang**: `NativePluginLoader::load_bundle`, `load_bundle_with_config` and `load_bundle_variant_with_config`, and `rustbridge_plugin:start_link_bundle` in Erlang, extract the library to a new directory in the system's temporary directory instead of `.rustbridge-cache` next to the bundle (see Security below). It is deleted when the plugin is dropped or the process exits (on Windows, only when the plugin is dropped). Bundles can now be loaded from a read-only directory. You can delete `.rustbridge-cache` directories that earlier versions left behind. If `/tmp` is mounted with `noexec`, set `TMPDIR` to another directory, or use `load_bundle_to_dir` in Rust
 - **Rust/Erlang**: A bundle whose `plugin.name` or `plugin.version` looks like a path, such as `org/hello`, loads again. 3.1.1 refused it, because the names were part of the path that the library was extracted to
 - **Rust/Erlang/CLI**: Bundles must be stored or compressed with Deflate, as the CLI writes them. A bundle that was repacked with another method, such as bzip2, LZMA or Zstandard, no longer loads. The decompressors for those methods are no longer built in, which takes `rustbridge-bundle` from 75 crates to 43, none of which compile C code
@@ -64,15 +78,6 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **All**: A small bundle can no longer make a loader use many gigabytes of memory. The manifest and signatures are decompressed before the bundle is verified, and there was no limit on their size, so a trusted key did not help: a 3 KB bundle made the Rust loader use 8 GB, for example. The loaders now refuse files over the limits above
 - **Python**: Bundles compressed with bzip2 or LZMA are refused, because Python's `zipfile` cannot limit how much of them it decompresses at a time. `rustbridge` has never written such bundles
 - **Rust/Erlang/Java/C#/Python**: The manifest whose signature is checked is always the one that the loader uses. The loaders read it from the bundle twice, once to use it and once to check its signature, so a program that changed the bundle in between could make them report another name, version or schema for a plugin. The library could not be replaced this way, because its own signature is checked too. Go was not affected
-
-## 2026-12-28 — Java/Kotlin 2.1.1
-
-**Published:** Java/Kotlin 2.1.1 (Maven Central)
-
-A patch release of the Java/Kotlin packages for security fixes in Jackson. The other packages are
-not released.
-
-### Security
 - **Java/Kotlin**: Update Jackson 3.1.9 → 3.1.10, which fixes CVE-2026-142547 in `jackson-core`: JSON read from bytes can take far more CPU time than its size suggests, if it has many long property names chosen to collide. `BundleLoader` reads a bundle's `manifest.json` this way, before it checks the signature, so a trusted key does not prevent it. Plugin responses are read from strings, which Jackson says are not affected in the same way
 - **Java/Kotlin**: Jackson 3.1.10 also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh in `jackson-databind`. All three concern polymorphic types (`@JsonTypeInfo`), which rustbridge's own types do not use, but request and response types passed to rustbridge may
 

@@ -1,9 +1,33 @@
 # Upgrading
 
+- [From 3.1 to 3.2](#from-31-to-32)
 - [From 3.0 to 3.1](#from-30-to-31)
 - [From 1.x or 2.x to 3.0](#from-1x-or-2x-to-30)
 
 The [changelog](../CHANGELOG.md) lists every change.
+
+## From 3.1 to 3.2
+
+3.2 is a minor release: code that compiled with 3.1 still compiles, and bundles made by the `rustbridge` CLI or `BundleBuilder` still load, unless they are [very large](./BUNDLE_FORMAT.md#size-limits). The host packages that go with it are Java/Kotlin, C# and Python 2.2, Go v0.13 and Erlang 2.2. Some behaviour changed, mostly to make loading bundles safer:
+
+**Plugins**
+
+- **Rebuild them with 3.2.** A panic in a plugin's `Drop` could abort the host, and the fix is in the plugin. Every other fix is in the host packages.
+
+**Rust and Erlang applications**
+
+- **Bundles are extracted to the system's temporary directory.** `NativePluginLoader::load_bundle` and `rustbridge_plugin:start_link_bundle` used `.rustbridge-cache` next to the bundle, where another user could replace the library. You can delete those directories. If `/tmp` is mounted with `noexec`, plugins do not load from there: set `TMPDIR` to another directory that only trusted users can write to, or use `load_bundle_to_dir` in Rust.
+- **Erlang: stopping a plugin during a call** gives that call `shutdown_timeout_ms` to finish and drops the calls that are queued. Before, the port driver ran them all first.
+
+**All applications that load bundles**
+
+- **Large files are refused.** The limit is 1 GiB for a library, which you can change, and less for the manifest and signatures. See [Size Limits](./BUNDLE_FORMAT.md#size-limits).
+- **Bundles must be stored or compressed with Deflate**, as rustbridge makes them. Rust, Erlang and Python accepted other methods, such as LZMA. If you repack bundles, use Deflate.
+- **Malformed bundles are reported with the documented exception:** `IOException` in Java and C#, or for a library's signature `SignatureException` (Java) and `CryptographicException` (C#), and `PluginException` in Python. If your code catches another one, such as `RuntimeException`, `JsonException` or `BadZipFile`, catch the documented one instead.
+- **More malformed bundles are refused** when they are opened, such as one without a plugin name or with an unknown `bundle_version`. Rust already refused these.
+- **Schema names must be relative paths without `..`.** The Java, C# and Python loaders do not extract other names, and the CLI and `BundleBuilder` do not write them. See the [rules](./BUNDLE_FORMAT.md#optional-fields).
+- **C#: extracted libraries are private.** On Unix, a library that `ExtractLibrary()` puts in a temporary directory can be loaded only by the user who extracted it. Use `ExtractLibrary(outputDir)` if other users need it.
+- **Python: a `Path` without a directory**, such as `Path("libplugin.so")`, means the file in the current directory. A string without a directory is still looked for in the system's library directories.
 
 ## From 3.0 to 3.1
 

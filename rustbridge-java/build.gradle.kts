@@ -7,7 +7,7 @@ plugins {
 
 allprojects {
     group = "io.github.jrobhoward.rustbridge"
-    version = "2.1.1"
+    version = "2.2.0"
 
     repositories {
         mavenCentral()
