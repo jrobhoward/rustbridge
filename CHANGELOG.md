@@ -23,6 +23,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ### Fixed
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) creates the subdirectory that a schema name such as `v1/messages.h` needs. It used to fail unless the subdirectory existed
+- **Go**: `ExtractLibrary` and `ExtractVariant` no longer overwrite an existing file, which could crash a program that had loaded it. They put a new file in its place, or keep the old one if it is the same library
+- **Go**: A bundle whose manifest has `null` for a platform, variant or schema is refused with an error. It could make `ListVariants`, `ExtractLibrary` and `Load` panic
 
 ### Security
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) no longer writes outside the output directory when the manifest's name for a schema is a path such as `../../messages.h` or an absolute path. It could overwrite any file the host can write to. It now throws `IOException`, or `PluginException` in Python. On every OS, a name is refused if it has an empty, `.` or `..` part, a `:` or a NUL character. A bundle checked against a trusted key was not affected, unless the key's owner made it so. The other packages do not extract schemas

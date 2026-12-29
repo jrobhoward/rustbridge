@@ -2,6 +2,7 @@ package rustbridge
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -400,5 +401,22 @@ func TestGetEffectiveSchemaChecksum___VariantOverridesTopLevel___ReturnsVariantC
 
 	if result != "sha256:variant_level" {
 		t.Errorf("GetEffectiveSchemaChecksum = %q, want sha256:variant_level", result)
+	}
+}
+
+func TestParseManifest___NullEntry___ReturnsError(t *testing.T) {
+	for _, test := range []struct{ entry, manifest string }{
+		{`platform "linux-x86_64"`, `"platforms": {"linux-x86_64": null}`},
+		{`variant "release"`, `"platforms": {"linux-x86_64": {"variants": {"release": null}}}`},
+		{`schema "a.json"`, `"platforms": {}, "schemas": {"a.json": null}`},
+		{`schema "a.json"`, `"platforms": {"linux-x86_64": {"variants": {"release": {"schemas": {"a.json": null}}}}}`},
+	} {
+		data := `{"bundle_version": "1.0", "plugin": {"name": "a", "version": "1.0.0"}, ` + test.manifest + `}`
+
+		_, err := ParseManifest([]byte(data))
+
+		if err == nil || !strings.Contains(err.Error(), test.entry+" is null") {
+			t.Errorf("%s: err = %v", test.manifest, err)
+		}
 	}
 }

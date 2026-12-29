@@ -91,7 +91,8 @@ defer plugin.Close()
 ```
 
 `ExtractLibrary` and `ExtractVariant` extract a library to a directory you choose, to load it with
-`Load` yourself.
+`Load` yourself. If the directory already has a file with that name, a new file replaces it, and
+plugins that were loaded from the old file keep using that one.
 
 ## Making JSON Calls
 

@@ -2,6 +2,7 @@ package rustbridge
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -138,11 +139,15 @@ func (bl *BundleLoader) Load(bundlePath string, pluginOpts ...Option) (*Plugin, 
 
 // ExtractLibrary extracts the platform-specific library from a bundle to destDir.
 // Returns the path to the extracted library file.
+//
+// If destDir already has a file with the library's name, a new file replaces it, unless it is the
+// same library. Plugins that were loaded from the old file keep using it.
 func (bl *BundleLoader) ExtractLibrary(bundlePath, destDir string) (string, error) {
 	return bl.extractVariant(bundlePath, destDir, "")
 }
 
-// ExtractVariant extracts a specific variant of the library from a bundle to destDir.
+// ExtractVariant extracts a specific variant of the library from a bundle to destDir. It treats
+// an existing file as ExtractLibrary does.
 func (bl *BundleLoader) ExtractVariant(bundlePath, destDir, variant string) (string, error) {
 	return bl.extractVariant(bundlePath, destDir, variant)
 }
@@ -302,11 +307,35 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 		return "", fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	if err := os.WriteFile(outputPath, libData, 0o755); err != nil {
+	if err := replaceFile(destDir, libFilename, libData); err != nil {
 		return "", fmt.Errorf("failed to write library: %w", err)
 	}
 
 	return outputPath, nil
+}
+
+// replaceFile puts an executable file with this name and contents in dir.
+//
+// A program may have the old file loaded as a library, and overwriting it could crash that program.
+// So this puts a new file in its place, or keeps the old one if it is the same.
+func replaceFile(dir, name string, contents []byte) error {
+	path := filepath.Join(dir, name)
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, contents) {
+		return nil
+	}
+
+	// In dir, because a file cannot be renamed to another file system
+	tmpDir, err := os.MkdirTemp(dir, ".rustbridge-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	newPath := filepath.Join(tmpDir, "library")
+	if err := os.WriteFile(newPath, contents, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(newPath, path)
 }
 
 // verifiers returns the verifiers that signatures must pass: the trusted key's, or with

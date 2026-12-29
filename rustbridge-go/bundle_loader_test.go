@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -714,5 +715,58 @@ func TestExtractLibrary___MaxFileSize___ChecksLibrary(t *testing.T) {
 		if (len(files) == 1) != test.ok {
 			t.Errorf("%s: extracted files = %v", test.name, files)
 		}
+	}
+}
+
+// Overwriting a library that is loaded, instead of replacing its file, can crash the program.
+func TestExtractLibrary___OtherLibraryAtPath___LeavesOldFileUnchanged(t *testing.T) {
+	loader := NewBundleLoader(WithVerifySignatures(false))
+	dir := t.TempDir()
+	oldPath, err := loader.ExtractLibrary(createTestBundle(t, []byte("old library"), CurrentPlatform()), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFile, err := os.Open(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldFile.Close()
+
+	newPath, err := loader.ExtractLibrary(createTestBundle(t, []byte("new"), CurrentPlatform()), dir)
+
+	if err != nil || newPath != oldPath {
+		t.Fatalf("ExtractLibrary = %q, %v", newPath, err)
+	}
+	if data, _ := io.ReadAll(oldFile); string(data) != "old library" {
+		t.Errorf("the old file contains %q", data)
+	}
+	if data, _ := os.ReadFile(newPath); string(data) != "new" {
+		t.Errorf("the new file contains %q", data)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 1 {
+		t.Errorf("files in the directory: %v", files)
+	}
+}
+
+func TestExtractLibrary___SameLibraryAtPath___KeepsFile(t *testing.T) {
+	loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+	dir := t.TempDir()
+	path, err := loader.ExtractLibrary(signedBundle(t), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = loader.ExtractLibrary(signedBundle(t), dir)
+
+	after, statErr := os.Stat(path)
+	if err != nil || statErr != nil {
+		t.Fatalf("ExtractLibrary error: %v, Stat error: %v", err, statErr)
+	}
+	if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
+		t.Error("the file was written again")
 	}
 }

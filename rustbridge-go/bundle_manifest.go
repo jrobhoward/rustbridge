@@ -3,6 +3,7 @@ package rustbridge
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 )
 
@@ -189,6 +190,40 @@ func ParseManifest(data []byte) (*BundleManifest, error) {
 	if m.Plugin.Version == "" {
 		return nil, errors.New("missing required field: plugin.version")
 	}
+	if err := m.checkNullEntries(); err != nil {
+		return nil, err
+	}
 
 	return &m, nil
+}
+
+// checkNullEntries returns an error if a platform, variant or schema is null. They would be nil
+// pointers in the maps, which callers do not expect.
+func (m *BundleManifest) checkNullEntries() error {
+	if err := checkNullSchemas(m.Schemas); err != nil {
+		return err
+	}
+	for name, platform := range m.Platforms {
+		if platform == nil {
+			return fmt.Errorf("invalid manifest: platform %q is null", name)
+		}
+		for name, variant := range platform.Variants {
+			if variant == nil {
+				return fmt.Errorf("invalid manifest: variant %q is null", name)
+			}
+			if err := checkNullSchemas(variant.Schemas); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkNullSchemas(schemas map[string]*SchemaInfo) error {
+	for name, schema := range schemas {
+		if schema == nil {
+			return fmt.Errorf("invalid manifest: schema %q is null", name)
+		}
+	}
+	return nil
 }
