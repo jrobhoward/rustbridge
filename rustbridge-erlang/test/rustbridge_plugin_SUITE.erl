@@ -103,28 +103,42 @@ init_per_suite(Config) ->
         end,
     LibPath = filename:join([WorkspaceRoot, "target", "release", LibName]),
 
-    BundleCandidates = [
-        filename:join([WorkspaceRoot, "examples", "hello-plugin", "target", "bundle"]),
-        filename:join([WorkspaceRoot, "target", "bundle"])
-    ],
-    BundlePath = find_bundle(BundleCandidates),
-
     case filelib:is_file(LibPath) of
         true ->
+            BundlePath = filename:join(?config(priv_dir, Config), "hello-plugin.rbp"),
+            ok = write_bundle(BundlePath, LibPath),
             TestData = filename:join([WorkspaceRoot, "crates", "rustbridge-bundle", "testdata"]),
             [{lib_path, LibPath}, {bundle_path, BundlePath}, {testdata, TestData} | Config];
         false ->
             {skip, {hello_plugin_not_found, LibPath}}
     end.
 
-%% Search directories for a hello-plugin .rbp bundle.
-find_bundle([]) ->
-    undefined;
-find_bundle([Dir | Rest]) ->
-    case filelib:wildcard(filename:join(Dir, "hello-plugin-*.rbp")) of
-        [Path | _] -> Path;
-        [] -> find_bundle(Rest)
-    end.
+%% Write an unsigned bundle. It has the same library for every platform, so that this does not
+%% have to find out the current one.
+write_bundle(BundlePath, LibPath) ->
+    {ok, Lib} = file:read_file(LibPath),
+    LibEntry = "lib/" ++ filename:basename(LibPath),
+    Checksum = binary:encode_hex(crypto:hash(sha256, Lib), lowercase),
+    Release = #{
+        library => list_to_binary(LibEntry), checksum => <<"sha256:", Checksum/binary>>
+    },
+    Platforms = [
+        <<"linux-x86_64">>,
+        <<"linux-aarch64">>,
+        <<"darwin-x86_64">>,
+        <<"darwin-aarch64">>,
+        <<"windows-x86_64">>,
+        <<"windows-aarch64">>,
+        <<"freebsd-x86_64">>
+    ],
+    Manifest = #{
+        bundle_version => <<"1.0">>,
+        plugin => #{name => <<"hello-plugin">>, version => <<"1.0.0">>},
+        platforms => #{P => #{variants => #{release => Release}} || P <- Platforms}
+    },
+    Files = [{"manifest.json", iolist_to_binary(json:encode(Manifest))}, {LibEntry, Lib}],
+    {ok, _} = zip:create(BundlePath, Files),
+    ok.
 
 %% Walk up the directory tree until we find rebar.config.
 find_rebar_root(Dir) ->
@@ -143,15 +157,10 @@ end_per_suite(_Config) ->
     ok.
 
 init_per_testcase(load_bundle___hello_plugin___is_active, Config) ->
-    case ?config(bundle_path, Config) of
-        undefined ->
-            {skip, bundle_not_found};
-        BundlePath ->
-            {ok, Pid} = rustbridge_plugin:start_link_bundle(
-                BundlePath, #{}, #{verify_signatures => false}
-            ),
-            [{plugin, Pid} | Config]
-    end;
+    {ok, Pid} = rustbridge_plugin:start_link_bundle(
+        ?config(bundle_path, Config), #{}, #{verify_signatures => false}
+    ),
+    [{plugin, Pid} | Config];
 init_per_testcase(log_callback___receives_log_messages, Config) ->
     %% Special setup: start plugin with a custom log handler
     LibPath = ?config(lib_path, Config),

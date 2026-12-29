@@ -641,6 +641,19 @@ else
     echo ""
 fi
 
+# The Erlang port driver is outside the Cargo workspace, so the run above does not check it
+if { [ "$RUN_RUST_TESTS" = true ] || [ "$RUN_ERLANG_TESTS" = true ]; } && [ "$FAST_MODE" = false ]; then
+    print_header "Running Clippy on the Erlang Port Driver"
+
+    if ! cargo clippy --locked --all-targets --manifest-path rustbridge-erlang/port-driver/Cargo.toml -- -D warnings; then
+        print_error "Clippy checks of the Erlang port driver failed!"
+        exit 1
+    fi
+    print_success "All clippy checks of the Erlang port driver passed"
+
+    echo ""
+fi
+
 # ============================================================================
 # Summary
 # ============================================================================

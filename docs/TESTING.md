@@ -27,9 +27,12 @@ All code (including tests and examples) must pass clippy cleanly:
 
 ```bash
 cargo clippy --workspace --examples --tests -- -D warnings
+
+# The Erlang port driver is outside the workspace
+cargo clippy --all-targets --manifest-path rustbridge-erlang/port-driver/Cargo.toml -- -D warnings
 ```
 
-This command must run with **zero warnings** before code is considered ready for review.
+Both commands must run with **zero warnings** before code is considered ready for review.
 
 ### Use of `.unwrap()` and `.expect()` in Tests
 
