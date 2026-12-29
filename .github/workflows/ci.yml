@@ -403,6 +403,47 @@ jobs:
           pip install -e ".[dev]"
           python -m pytest tests/ --benchmark-disable
 
+  # Creates a project with `rustbridge new`, and builds and runs its plugin and
+  # its consumers with the packages of this checkout. The tests of
+  # rustbridge-cli do not build what the templates make.
+  new-project:
+    name: New project (rustbridge new)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: new-project
+
+      - name: Set up Java 21 + 22 + 25 (multi-release FFM build)
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: |
+            21
+            22
+            25
+
+      - name: Set up .NET 10.0
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Create, build and run a new project
+        run: ./scripts/tutorial-env.sh "$RUNNER_TEMP/new-project"
+
   # C#'s call guard counts calls with plain atomics. ARM orders memory more
   # weakly than x86, so its tests can fail there and pass on the Linux and
   # Windows x86_64 runners. They need no plugin.

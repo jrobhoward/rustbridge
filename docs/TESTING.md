@@ -663,6 +663,7 @@ is reported as `the host process ended with exit code: 0xc0000005`.
 | Erlang | OTP 28 and 29 |
 | Go | Go 1.26 and 1.27, with the race detector |
 | Hosts (Windows) | Java, C# and Python suites on Windows |
+| New project | `./scripts/tutorial-env.sh`: creates a project with `rustbridge new`, and builds and runs its plugin and consumers |
 | C# call guard (ARM) | `CallGuardTests` on Linux ARM64 |
 | Security | `cargo deny check`, and advisories for the Erlang port driver |
 | MSRV | `cargo check` with Rust 1.95 |
