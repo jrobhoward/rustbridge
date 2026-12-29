@@ -404,7 +404,7 @@ class TestBundleLoaderEdgeCases:
         try:
             loader = BundleLoader(verify_signatures=False)
 
-            with pytest.raises(Exception):  # zipfile.BadZipFile or similar
+            with pytest.raises(PluginException):
                 loader.load(bundle_path)
         finally:
             bundle_path.unlink()
@@ -424,7 +424,7 @@ class TestBundleLoaderEdgeCases:
         try:
             loader = BundleLoader(verify_signatures=False)
 
-            with pytest.raises(Exception):  # zipfile.BadZipFile or similar
+            with pytest.raises(PluginException):
                 loader.load(bundle_path)
         finally:
             bundle_path.unlink()
@@ -438,7 +438,7 @@ class TestBundleLoaderEdgeCases:
         try:
             loader = BundleLoader(verify_signatures=False)
 
-            with pytest.raises(Exception):  # zipfile.BadZipFile or similar
+            with pytest.raises(PluginException):
                 loader.load(bundle_path)
         finally:
             bundle_path.unlink()
@@ -674,7 +674,7 @@ class TestBundleLoaderSlhDsaSignatures:
         bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, "lib/libtest.so.minisig2", b"bad")
         loader = BundleLoader(trusted_public_key=SLH_DSA_KEY)
 
-        with pytest.raises(ValueError):
+        with pytest.raises(PluginException):
             loader.extract_library(bundle, tmp_path)
 
     @pytest.mark.parametrize(
@@ -696,7 +696,7 @@ class TestBundleLoaderSlhDsaSignatures:
         try:
             loader.extract_library(bundle, tmp_path / "out")
             result = True
-        except (PluginException, ValueError):
+        except PluginException:
             result = False
 
         assert result is succeeds
@@ -784,3 +784,48 @@ class TestBundleLoaderSizeLimits:
 
         with pytest.raises(PluginException, match="compression"):
             loader.get_manifest(bundle)
+
+
+MALFORMED_BUNDLES = json.loads(SIGNED_BUNDLE.with_name("malformed_bundles.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", MALFORMED_BUNDLES, ids=[case["name"] for case in MALFORMED_BUNDLES])
+def test_malformed_bundles___shared_cases___have_expected_result(
+    case: dict[str, str], tmp_path: Path
+) -> None:
+    bundle = tmp_path / "test.rbp"
+    bundle.write_bytes(bytes.fromhex(case["bundle"]))
+    loader = BundleLoader(
+        verify_signatures=case["check"] != "none",
+        trusted_public_key=SIGNED_BUNDLE_KEY if case["check"] == "trusted" else None,
+        embedded_key_integrity_only=case["check"] == "embedded",
+    )
+    actions = {
+        "library": [
+            lambda: loader.extract_library(bundle, tmp_path / "out"),
+            lambda: loader.extract_library_to_temp(bundle),
+        ],
+        "schema": [
+            lambda: loader.read_schema(bundle, "messages.json"),
+            lambda: loader.extract_schema(bundle, "messages.json", tmp_path / "out"),
+        ],
+        "bridge": [
+            lambda: loader.extract_jni_bridge(bundle, tmp_path / "out"),
+            lambda: loader.extract_jni_bridge_to_temp(bundle),
+        ],
+    }[case["uses"]]
+
+    # Any other exception is not documented, and fails the test
+    for action in actions:
+        try:
+            action()
+            result = "loads"
+        except PluginException:
+            result = "fails"
+
+        assert case["result"] in (result, "either")
+    for action in (loader.list_files, loader.has_jni_bridge, loader.get_schemas, loader.list_variants):
+        try:
+            action(bundle)
+        except PluginException:
+            assert case["result"] != "loads"

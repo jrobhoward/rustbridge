@@ -770,3 +770,40 @@ func TestExtractLibrary___SameLibraryAtPath___KeepsFile(t *testing.T) {
 		t.Error("the file was written again")
 	}
 }
+
+func TestExtractLibrary___SharedMalformedBundles___HaveExpectedResult(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(signedBundle(t)), "malformed_bundles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Name, Check, Uses, Result, Bundle string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	options := map[string]BundleOption{
+		"none":     WithVerifySignatures(false),
+		"trusted":  WithTrustedPublicKey(signedBundleKey),
+		"embedded": WithEmbeddedKeyIntegrityOnly(),
+	}
+	for _, test := range cases {
+		t.Run(test.Name, func(t *testing.T) {
+			bundle, err := hex.DecodeString(test.Bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "test.rbp")
+			if err := os.WriteFile(path, bundle, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			loader := NewBundleLoader(options[test.Check])
+
+			_, err = loader.ExtractLibrary(path, t.TempDir())
+
+			// This loader does not read schemas or extract bridges
+			if test.Result == "loads" && err != nil || test.Result == "fails" && test.Uses == "library" && err == nil {
+				t.Errorf("result should be %q, error = %v", test.Result, err)
+			}
+			loader.ListVariants(path, "")
+		})
+	}
+}

@@ -19,6 +19,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SignatureException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -535,6 +536,61 @@ class BundleLoaderTest {
         }
 
         assertEquals(Set.of("signed-test"), loadedNames.keySet(), loadedNames.toString());
+    }
+
+    private interface LoaderAction {
+        void run(BundleLoader loader) throws IOException, SignatureException;
+    }
+
+    @TestFactory
+    Stream<DynamicTest> malformedBundles___shared_cases___have_expected_result() throws IOException {
+        Path path = Path.of("../../crates/rustbridge-bundle/testdata/malformed_bundles.json");
+        JsonNode cases = JsonMapper.getInstance().readTree(Files.readAllBytes(path));
+
+        return StreamSupport.stream(cases.spliterator(), false)
+                .map(c -> DynamicTest.dynamicTest(c.get("name").asString(), () -> checkMalformedBundle(c)));
+    }
+
+    private void checkMalformedBundle(JsonNode malformed) throws IOException {
+        Path directory = Files.createTempDirectory(tempDir, "malformed");
+        Path bundle = directory.resolve("test.rbp");
+        Files.write(bundle, HexFormat.of().parseHex(malformed.get("bundle").asString()));
+        BundleLoader.Builder builder = BundleLoader.builder().bundlePath(bundle);
+        switch (malformed.get("check").asString()) {
+            case "trusted" -> builder.trustedPublicKey(SIGNED_BUNDLE_KEY);
+            case "embedded" -> builder.embeddedKeyIntegrityOnly(true);
+            default -> builder.verifySignatures(false);
+        }
+        List<LoaderAction> actions = switch (malformed.get("uses").asString()) {
+            case "library" -> List.of(
+                    loader -> loader.extractLibrary(directory.resolve("out")), BundleLoader::extractLibrary);
+            case "schema" -> List.of(
+                    loader -> loader.readSchema("messages.json"),
+                    loader -> loader.extractSchema("messages.json", directory.resolve("out")));
+            default -> List.of(); // This loader does not extract bridges
+        };
+
+        // Any other exception is not documented, and fails the test
+        for (LoaderAction action : actions) {
+            boolean loaded;
+            try (BundleLoader loader = builder.build()) {
+                action.run(loader);
+                loaded = true;
+            } catch (IOException | SignatureException e) {
+                loaded = false;
+            }
+
+            if (!malformed.get("result").asString().equals("either")) {
+                assertEquals(malformed.get("result").asString().equals("loads"), loaded);
+            }
+        }
+        try (BundleLoader loader = builder.build()) {
+            loader.getDefaultVariant("linux-x86_64");
+            loader.listFiles();
+            loader.listVariants("linux-x86_64");
+        } catch (IOException e) {
+            assertNotEquals("loads", malformed.get("result").asString());
+        }
     }
 
     private static BundleLoader.Builder unverified(Path bundlePath) {

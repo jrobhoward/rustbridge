@@ -1056,7 +1056,7 @@ Note: The top-level `build_info` is absent in combined bundles because no single
 ### Forward Compatibility
 
 - Bundle loaders SHOULD ignore unknown fields in the manifest
-- Bundle loaders MUST accept both `"1.0"` and `"1.1"` as valid `bundle_version` values
+- Bundle loaders MUST accept both `"1.0"` and `"1.1"` as valid `bundle_version` values, and refuse any other value
 - Bundle loaders SHOULD warn about `min_rustbridge_version` mismatches
 - Bundle loaders MUST ignore files they don't use, such as `.minisig2` files in loaders that
   verify only Ed25519

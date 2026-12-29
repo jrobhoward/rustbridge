@@ -833,3 +833,63 @@ fn BundleLoader___set_max_file_size___does_not_limit_the_manifest() {
 
     assert!(result.is_ok());
 }
+
+/// The cases of the shared malformed bundles, and the result of loading each.
+fn load_malformed_bundles() -> Vec<(serde_json::Value, BundleResult<PathBuf>)> {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(testdata("malformed_bundles.json")).unwrap())
+            .unwrap();
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path().join("test.rbp");
+
+    cases
+        .into_iter()
+        .map(|case| {
+            let check = match case["check"].as_str().unwrap() {
+                "trusted" => SignatureCheck::TrustedKey(TEST_ED25519_KEY),
+                "embedded" => SignatureCheck::EmbeddedKeyIntegrityOnly,
+                _ => SignatureCheck::Skip,
+            };
+            fs::write(
+                &path,
+                hex::decode(case["bundle"].as_str().unwrap()).unwrap(),
+            )
+            .unwrap();
+            let output_dir = TempDir::new().unwrap();
+            let result = BundleLoader::open(&path).and_then(|mut loader| {
+                let platform = Platform::current().unwrap();
+                loader.extract_library_verified(platform, "release", output_dir.path(), check)
+            });
+            (case, result)
+        })
+        .collect()
+}
+
+#[test]
+fn BundleLoader___shared_malformed_bundles___have_expected_result() {
+    let wrong: Vec<String> = load_malformed_bundles()
+        .into_iter()
+        .filter(|(case, result)| match case["result"].as_str().unwrap() {
+            "loads" => result.is_err(),
+            // This loader does not read schemas or extract bridges
+            "fails" => case["uses"] == "library" && result.is_ok(),
+            _ => false,
+        })
+        .map(|(case, result)| format!("{}: {result:?}", case["name"]))
+        .collect();
+
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn BundleLoader___encrypted_file___is_not_reported_as_missing() {
+    let results = load_malformed_bundles();
+
+    for name in ["manifest encrypted", "library encrypted"] {
+        let (_, result) = results
+            .iter()
+            .find(|(case, _)| case["name"] == name)
+            .unwrap();
+        assert!(matches!(result, Err(BundleError::Zip(_))), "{result:?}");
+    }
+}

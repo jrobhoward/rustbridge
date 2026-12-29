@@ -184,6 +184,9 @@ func ParseManifest(data []byte) (*BundleManifest, error) {
 	if m.BundleVersion == "" {
 		return nil, errors.New("missing required field: bundle_version")
 	}
+	if m.BundleVersion != "1.0" && m.BundleVersion != "1.1" {
+		return nil, fmt.Errorf("unsupported bundle_version: %q", m.BundleVersion)
+	}
 	if m.Plugin.Name == "" {
 		return nil, errors.New("missing required field: plugin.name")
 	}

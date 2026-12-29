@@ -495,6 +495,68 @@ public class BundleLoaderTests : IDisposable
         Assert.Equal(["signed-test"], loadedNames.Keys);
     }
 
+    private static readonly Dictionary<string, JsonElement> MalformedBundles =
+        JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "malformed_bundles.json")))
+            .RootElement.EnumerateArray().ToDictionary(c => c.GetProperty("name").GetString()!);
+
+    public static TheoryData<string> MalformedBundleNames => new(MalformedBundles.Keys);
+
+    [Theory]
+    [MemberData(nameof(MalformedBundleNames))]
+    public void MalformedBundles___SharedCases___HaveExpectedResult(string name)
+    {
+        string Field(string field) => MalformedBundles[name].GetProperty(field).GetString()!;
+        var bundle = Path.Combine(_tempDir, "test.rbp");
+        File.WriteAllBytes(bundle, Convert.FromHexString(Field("bundle")));
+        var output = Path.Combine(_tempDir, "out");
+        var builder = BundleLoader.Create().WithBundlePath(bundle);
+        _ = Field("check") switch
+        {
+            "trusted" => builder.WithTrustedPublicKey(SignedBundleKey),
+            "embedded" => builder.WithEmbeddedKeyIntegrityOnly(true),
+            _ => builder.WithSignatureVerification(false),
+        };
+        Action<BundleLoader>[] actions = Field("uses") switch
+        {
+            "library" => [loader => loader.ExtractLibrary(output), loader => loader.ExtractLibrary()],
+            "schema" => [loader => loader.ReadSchema("messages.json"), loader => loader.ExtractSchema("messages.json", output)],
+            _ => [loader => loader.ExtractJniBridge(output), loader => loader.ExtractJniBridge()],
+        };
+
+        // Any other exception is not documented, and fails the test
+        foreach (var action in actions)
+        {
+            bool loaded;
+            try
+            {
+                using var loader = builder.Build();
+                action(loader);
+                loaded = true;
+            }
+            catch (Exception e) when (e is IOException or CryptographicException)
+            {
+                loaded = false;
+            }
+
+            if (Field("result") != "either")
+            {
+                Assert.Equal(Field("result") == "loads", loaded);
+            }
+        }
+        try
+        {
+            using var loader = builder.Build();
+            loader.HasJniBridge();
+            loader.GetDefaultVariant("linux-x86_64");
+            loader.ListFiles();
+            loader.ListVariants("linux-x86_64");
+        }
+        catch (IOException)
+        {
+            Assert.NotEqual("loads", Field("result"));
+        }
+    }
+
     private static BundleLoader.Builder Unverified(string bundlePath) =>
         BundleLoader.Create().WithBundlePath(bundlePath).WithSignatureVerification(false);
 
@@ -639,11 +701,11 @@ public class BundleLoaderTests : IDisposable
     }
 
     [Fact]
-    public void Bundle___InvalidManifestJson___ThrowsJsonException()
+    public void Bundle___InvalidManifestJson___ThrowsIOException()
     {
         var bundlePath = CreateBundleWithInvalidManifest();
 
-        Assert.Throws<JsonException>(() =>
+        Assert.Throws<IOException>(() =>
             BundleLoader.Create()
                 .WithBundlePath(bundlePath)
                 .WithSignatureVerification(false)

@@ -77,10 +77,11 @@ public sealed class BundleLoader : IDisposable
         _maxFileSize = builder.MaxFileSize;
 
         _fileStream = new FileStream(_bundlePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        _zipArchive = new ZipArchive(_fileStream, ZipArchiveMode.Read);
 
         try
         {
+            _zipArchive = new ZipArchive(_fileStream, ZipArchiveMode.Read);
+
             // Read only once: another program could change the bundle in between
             var manifestData = ReadManifest();
             Manifest = ParseManifest(manifestData);
@@ -90,10 +91,14 @@ public sealed class BundleLoader : IDisposable
                 VerifyManifestSignature(manifestData);
             }
         }
-        catch
+        catch (Exception e)
         {
-            _zipArchive.Dispose();
+            _zipArchive?.Dispose();
             _fileStream.Dispose();
+            if (e is InvalidDataException)
+            {
+                throw new IOException($"Not a valid bundle: {_bundlePath}", e);
+            }
             throw;
         }
     }
@@ -371,8 +376,7 @@ public sealed class BundleLoader : IDisposable
         }
 
         // Determine output path
-        var fileName = Path.GetFileName(libraryPath);
-        var outputPath = Path.Combine(outputDir, fileName);
+        var outputPath = OutputPath(libraryPath, outputDir);
 
         // Check if file already exists when user specifies path
         if (failIfExists && File.Exists(outputPath))
@@ -437,8 +441,7 @@ public sealed class BundleLoader : IDisposable
         }
 
         // Determine output path
-        var fileName = Path.GetFileName(libraryPath);
-        var outputPath = Path.Combine(outputDir, fileName);
+        var outputPath = OutputPath(libraryPath, outputDir);
 
         // Check if file already exists when user specifies path
         if (failIfExists && File.Exists(outputPath))
@@ -508,7 +511,7 @@ public sealed class BundleLoader : IDisposable
             throw new IOException($"Schema name cannot be used as a file name: {schemaName}");
         }
 
-        var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path)
+        var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path ?? "")
             ?? throw new IOException($"Schema file not found in bundle: {schemaInfo.Path}");
 
         var schemaData = ReadZipEntry(schemaEntry, _maxFileSize);
@@ -539,7 +542,7 @@ public sealed class BundleLoader : IDisposable
             throw new IOException($"Schema not found in bundle: {schemaName}");
         }
 
-        var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path)
+        var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path ?? "")
             ?? throw new IOException($"Schema file not found in bundle: {schemaInfo.Path}");
 
         var schemaData = ReadZipEntry(schemaEntry, _maxFileSize);
@@ -584,8 +587,64 @@ public sealed class BundleLoader : IDisposable
             PropertyNameCaseInsensitive = true
         };
 
-        return JsonSerializer.Deserialize<BundleManifest>(manifestData, options)
-            ?? throw new IOException("Failed to parse bundle manifest");
+        BundleManifest manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<BundleManifest>(manifestData, options)
+                ?? throw new IOException("Invalid bundle manifest: it is null");
+        }
+        catch (JsonException e)
+        {
+            throw new IOException("Failed to parse bundle manifest", e);
+        }
+        CheckManifest(manifest);
+        return manifest;
+    }
+
+    /// <summary>
+    /// Check the fields that hosts and this loader use without checking for null.
+    /// </summary>
+    private static void CheckManifest(BundleManifest manifest)
+    {
+        if (manifest.BundleVersion is not ("1.0" or "1.1"))
+        {
+            throw new IOException($"Unsupported bundle_version: {manifest.BundleVersion}");
+        }
+        if (string.IsNullOrEmpty(manifest.Plugin?.Name) || string.IsNullOrEmpty(manifest.Plugin.Version))
+        {
+            throw new IOException("Invalid bundle manifest: plugin.name and plugin.version are required");
+        }
+        if (manifest.Platforms == null)
+        {
+            throw new IOException("Invalid bundle manifest: platforms is required");
+        }
+        CheckNoNull("schema", manifest.Schemas);
+        foreach (var platforms in new[] { manifest.Platforms, manifest.Bridges?.Jni })
+        {
+            foreach (var platform in CheckNoNull("platform", platforms))
+            {
+                foreach (var variant in CheckNoNull("variant", platform.Variants))
+                {
+                    CheckNoNull("schema", variant.Schemas);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Get the values of a map in the manifest, if none of them is null.
+    /// </summary>
+    private static IEnumerable<T> CheckNoNull<T>(string kind, Dictionary<string, T>? entries)
+    {
+        entries ??= [];
+        foreach (var (name, entry) in entries)
+        {
+            if (entry == null)
+            {
+                throw new IOException($"Invalid bundle manifest: {kind} {name} is null");
+            }
+        }
+        return entries.Values;
     }
 
     /// <summary>
@@ -629,7 +688,15 @@ public sealed class BundleLoader : IDisposable
     /// </summary>
     private static MinisignVerifier EmbeddedVerifier(string key, string field, string suffix)
     {
-        var verifier = new MinisignVerifier(key);
+        MinisignVerifier verifier;
+        try
+        {
+            verifier = new MinisignVerifier(key);
+        }
+        catch (ArgumentException e)
+        {
+            throw new IOException($"The manifest's {field} is not a valid key", e);
+        }
         if (verifier.SignatureSuffix != suffix)
         {
             throw new IOException($"The manifest's {field} is a key of the wrong algorithm");
@@ -653,9 +720,17 @@ public sealed class BundleLoader : IDisposable
     {
         foreach (var verifier in GetVerifiers())
         {
-            if (!verifier.Verify(manifestData, ReadSignature("manifest.json", verifier)))
+            var signature = ReadSignature("manifest.json", verifier);
+            try
             {
-                throw new IOException("Manifest signature verification failed");
+                if (!verifier.Verify(manifestData, signature))
+                {
+                    throw new IOException("Manifest signature verification failed");
+                }
+            }
+            catch (CryptographicException e)
+            {
+                throw new IOException("Manifest signature verification failed", e);
             }
         }
     }
@@ -676,24 +751,48 @@ public sealed class BundleLoader : IDisposable
     /// </summary>
     private static byte[] ReadZipEntry(ZipArchiveEntry entry, long limit)
     {
-        using var stream = entry.Open();
-        using var memoryStream = new MemoryStream();
-        var buffer = new byte[81920];
-        int count;
-        while ((count = stream.Read(buffer)) > 0)
+        try
         {
-            // Counts the bytes, because the size that the archive states can be wrong
-            if (memoryStream.Length + count > limit)
+            using var stream = entry.Open();
+            using var memoryStream = new MemoryStream();
+            var buffer = new byte[81920];
+            int count;
+            while ((count = stream.Read(buffer)) > 0)
             {
-                throw new IOException($"{entry.FullName} is larger than {limit} bytes");
+                // Counts the bytes, because the size that the archive states can be wrong
+                if (memoryStream.Length + count > limit)
+                {
+                    throw new IOException($"{entry.FullName} is larger than {limit} bytes");
+                }
+                memoryStream.Write(buffer, 0, count);
             }
-            memoryStream.Write(buffer, 0, count);
+            return memoryStream.ToArray();
         }
-        return memoryStream.ToArray();
+        catch (InvalidDataException e)
+        {
+            throw new IOException($"Cannot read {entry.FullName} in bundle", e);
+        }
     }
 
-    private static bool VerifyChecksum(byte[] data, string expectedChecksum)
+    /// <summary>
+    /// Get the path in <paramref name="outputDir"/> to extract a library to.
+    /// </summary>
+    private static string OutputPath(string libraryPath, string outputDir)
     {
+        var fileName = Path.GetFileName(libraryPath);
+        if (fileName is "" or "." or ".." || fileName.Contains('\0'))
+        {
+            throw new IOException($"Not the path of a file: {libraryPath}");
+        }
+        return Path.Combine(outputDir, fileName);
+    }
+
+    private static bool VerifyChecksum(byte[] data, string? expectedChecksum)
+    {
+        if (expectedChecksum == null)
+        {
+            return false;
+        }
         var hash = SHA256.HashData(data);
         var actualChecksum = Convert.ToHexString(hash).ToLowerInvariant();
 

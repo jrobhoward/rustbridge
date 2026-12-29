@@ -3,6 +3,8 @@ package io.github.jrobhoward.rustbridge;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -318,8 +320,7 @@ public class BundleLoader implements AutoCloseable {
         }
 
         // Determine output path
-        String fileName = Paths.get(libraryPath).getFileName().toString();
-        Path outputPath = outputDir.resolve(fileName);
+        Path outputPath = outputDir.resolve(fileName(libraryPath));
 
         // Check if file already exists when user specifies path
         if (failIfExists && Files.exists(outputPath)) {
@@ -341,6 +342,21 @@ public class BundleLoader implements AutoCloseable {
         }
 
         return outputPath;
+    }
+
+    /**
+     * Get the file name of a path from the manifest.
+     */
+    private static Path fileName(String path) throws IOException {
+        try {
+            Path fileName = Paths.get(path).getFileName();
+            if (fileName != null && !fileName.equals(Path.of(".")) && !fileName.equals(Path.of(".."))) {
+                return fileName;
+            }
+        } catch (InvalidPathException e) {
+            // Not a file name either
+        }
+        throw new IOException("Not the path of a file: " + path);
     }
 
     /**
@@ -393,7 +409,7 @@ public class BundleLoader implements AutoCloseable {
         }
 
         // Extract the schema file
-        ZipEntry schemaEntry = zipFile.getEntry(schemaInfo.path());
+        ZipEntry schemaEntry = schemaInfo.path() != null ? zipFile.getEntry(schemaInfo.path()) : null;
         if (schemaEntry == null) {
             throw new IOException("Schema file not found in bundle: " + schemaInfo.path());
         }
@@ -435,7 +451,7 @@ public class BundleLoader implements AutoCloseable {
         }
 
         // Extract the schema file
-        ZipEntry schemaEntry = zipFile.getEntry(schemaInfo.path());
+        ZipEntry schemaEntry = schemaInfo.path() != null ? zipFile.getEntry(schemaInfo.path()) : null;
         if (schemaEntry == null) {
             throw new IOException("Schema file not found in bundle: " + schemaInfo.path());
         }
@@ -469,12 +485,60 @@ public class BundleLoader implements AutoCloseable {
         return readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
     }
 
-    private static BundleManifest parseManifest(byte[] manifestData) {
+    private static BundleManifest parseManifest(byte[] manifestData) throws IOException {
+        BundleManifest manifest;
         try {
-            return JsonMapper.getInstance().readValue(manifestData, BundleManifest.class);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to parse bundle manifest", e);
+            manifest = JsonMapper.getInstance()
+                    .readerFor(BundleManifest.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(manifestData);
+        } catch (JacksonException e) {
+            throw new IOException("Failed to parse bundle manifest", e);
         }
+        checkManifest(manifest);
+        return manifest;
+    }
+
+    /**
+     * Check the fields that hosts and this loader use without checking for null.
+     */
+    private static void checkManifest(@Nullable BundleManifest manifest) throws IOException {
+        if (manifest == null) {
+            throw new IOException("Invalid bundle manifest: it is null");
+        }
+        if (!"1.0".equals(manifest.bundleVersion) && !"1.1".equals(manifest.bundleVersion)) {
+            throw new IOException("Unsupported bundle_version: " + manifest.bundleVersion);
+        }
+        if (manifest.plugin == null || isEmpty(manifest.plugin.name()) || isEmpty(manifest.plugin.version())) {
+            throw new IOException("Invalid bundle manifest: plugin.name and plugin.version are required");
+        }
+        if (manifest.platforms == null) {
+            throw new IOException("Invalid bundle manifest: platforms is required");
+        }
+        checkNoNull("platform", manifest.platforms);
+        checkNoNull("schema", manifest.schemas);
+        for (BundleManifest.PlatformInfo platform : manifest.platforms.values()) {
+            checkNoNull("variant", platform.variants());
+            if (platform.variants() != null) {
+                for (BundleManifest.VariantInfo variant : platform.variants().values()) {
+                    checkNoNull("schema", variant.schemas());
+                }
+            }
+        }
+    }
+
+    private static void checkNoNull(String kind, @Nullable Map<String, ?> entries) throws IOException {
+        if (entries != null) {
+            for (Map.Entry<String, ?> entry : entries.entrySet()) {
+                if (entry.getValue() == null) {
+                    throw new IOException("Invalid bundle manifest: " + kind + " " + entry.getKey() + " is null");
+                }
+            }
+        }
+    }
+
+    private static boolean isEmpty(@Nullable String value) {
+        return value == null || value.isEmpty();
     }
 
     /**
@@ -584,7 +648,10 @@ public class BundleLoader implements AutoCloseable {
     /**
      * Verify SHA256 checksum.
      */
-    private boolean verifyChecksum(byte[] data, String expectedChecksum) {
+    private boolean verifyChecksum(byte[] data, @Nullable String expectedChecksum) {
+        if (expectedChecksum == null) {
+            return false;
+        }
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(data);

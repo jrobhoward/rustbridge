@@ -4,9 +4,33 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 from rustbridge.core.plugin_exception import PluginException
+
+_T = TypeVar("_T")
+
+
+def _check_type(value: Any, expected: type[_T], name: str) -> _T:
+    if not isinstance(value, expected):
+        raise PluginException(
+            f"Invalid manifest: {name} is {type(value).__name__}, not {expected.__name__}"
+        )
+    return value
+
+
+def _get(data: dict[str, Any], name: str, expected: type[_T]) -> _T | None:
+    """Get an optional field. null is the same as no field."""
+    value = data.get(name)
+    return None if value is None else _check_type(value, expected, name)
+
+
+def _get_objects(data: dict[str, Any], name: str) -> dict[str, dict[str, Any]]:
+    """Get an optional field that contains objects by name, such as platforms."""
+    objects = _get(data, name, dict) or {}
+    for key, value in objects.items():
+        _check_type(value, dict, f"{name}.{key}")
+    return objects
 
 
 @dataclass
@@ -232,76 +256,92 @@ class BundleManifest:
         """
         try:
             data = json.loads(json_str)
-        except json.JSONDecodeError as e:
+        except (ValueError, RecursionError) as e:
             raise PluginException(f"Failed to parse manifest JSON: {e}") from e
 
         return cls.from_dict(data)
 
     @staticmethod
-    def _parse_build_info(data: dict[str, Any] | None) -> BuildInfo | None:
-        """Parse a BuildInfo from a dictionary."""
+    def _parse_build_info(parent: dict[str, Any]) -> BuildInfo | None:
+        """Parse the BuildInfo of a manifest or variant."""
+        data = _get(parent, "build_info", dict)
         if not data:
             return None
         git_info: GitInfo | None = None
-        git_data = data.get("git")
+        git_data = _get(data, "git", dict)
         if git_data:
             git_info = GitInfo(
-                commit=git_data.get("commit"),
-                branch=git_data.get("branch"),
-                tag=git_data.get("tag"),
-                dirty=git_data.get("dirty"),
+                commit=_get(git_data, "commit", str),
+                branch=_get(git_data, "branch", str),
+                tag=_get(git_data, "tag", str),
+                dirty=_get(git_data, "dirty", bool),
             )
-        custom_data = data.get("custom")
+        custom_data = _get(data, "custom", dict)
         custom: dict[str, str] | None = None
-        if custom_data and isinstance(custom_data, dict):
+        if custom_data:
             custom = {str(k): str(v) for k, v in custom_data.items()}
         return BuildInfo(
-            built_by=data.get("built_by"),
-            built_at=data.get("built_at"),
-            host=data.get("host"),
-            compiler=data.get("compiler"),
-            rustbridge_version=data.get("rustbridge_version"),
+            built_by=_get(data, "built_by", str),
+            built_at=_get(data, "built_at", str),
+            host=_get(data, "host", str),
+            compiler=_get(data, "compiler", str),
+            rustbridge_version=_get(data, "rustbridge_version", str),
             git=git_info,
             custom=custom,
         )
 
     @staticmethod
-    def _parse_sbom(data: dict[str, Any] | None) -> Sbom | None:
-        """Parse an Sbom from a dictionary."""
+    def _parse_sbom(parent: dict[str, Any]) -> Sbom | None:
+        """Parse the Sbom of a manifest or variant."""
+        data = _get(parent, "sbom", dict)
         if not data:
             return None
         return Sbom(
-            cyclonedx=data.get("cyclonedx"),
-            spdx=data.get("spdx"),
+            cyclonedx=_get(data, "cyclonedx", str),
+            spdx=_get(data, "spdx", str),
         )
 
     @staticmethod
-    def _parse_schemas(data: dict[str, Any] | None) -> dict[str, SchemaInfo]:
-        """Parse schemas from a dictionary."""
-        if not data:
-            return {}
-        schemas: dict[str, SchemaInfo] = {}
-        for schema_name, schema_value in data.items():
-            schemas[schema_name] = SchemaInfo(
-                path=schema_value.get("path", ""),
-                checksum=schema_value.get("checksum", ""),
-                format=schema_value.get("format"),
-                description=schema_value.get("description"),
+    def _parse_schemas(parent: dict[str, Any]) -> dict[str, SchemaInfo]:
+        """Parse the schemas of a manifest or variant."""
+        return {
+            name: SchemaInfo(
+                path=_get(schema, "path", str) or "",
+                checksum=_get(schema, "checksum", str) or "",
+                format=_get(schema, "format", str),
+                description=_get(schema, "description", str),
             )
-        return schemas
+            for name, schema in _get_objects(parent, "schemas").items()
+        }
 
     @classmethod
-    def _parse_variant(cls, variant_value: dict[str, Any]) -> VariantInfo:
+    def _parse_variant(cls, data: dict[str, Any]) -> VariantInfo:
         """Parse a VariantInfo from a dictionary, including v1.1 fields."""
         return VariantInfo(
-            library=variant_value.get("library", ""),
-            checksum=variant_value.get("checksum", ""),
-            build=variant_value.get("build"),
-            build_info=cls._parse_build_info(variant_value.get("build_info")),
-            sbom=cls._parse_sbom(variant_value.get("sbom")),
-            schema_checksum=variant_value.get("schema_checksum"),
-            schemas=cls._parse_schemas(variant_value.get("schemas")),
+            library=_get(data, "library", str) or "",
+            checksum=_get(data, "checksum", str) or "",
+            build=data.get("build"),
+            build_info=cls._parse_build_info(data),
+            sbom=cls._parse_sbom(data),
+            schema_checksum=_get(data, "schema_checksum", str),
+            schemas=cls._parse_schemas(data),
         )
+
+    @classmethod
+    def _parse_platforms(cls, parent: dict[str, Any], name: str) -> dict[str, PlatformInfo]:
+        """Parse the libraries of a plugin or bridge, by platform."""
+        return {
+            platform: PlatformInfo(
+                library=_get(data, "library", str) or "",
+                checksum=_get(data, "checksum", str) or "",
+                default_variant=_get(data, "default_variant", str),
+                variants={
+                    variant: cls._parse_variant(variant_data)
+                    for variant, variant_data in _get_objects(data, "variants").items()
+                },
+            )
+            for platform, data in _get_objects(parent, name).items()
+        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BundleManifest:
@@ -315,94 +355,50 @@ class BundleManifest:
             The parsed BundleManifest.
 
         Raises:
-            PluginException: If required fields are missing.
+            PluginException: If required fields are missing, or a field has the wrong type.
         """
-        bundle_version = data.get("bundle_version")
+        _check_type(data, dict, "the manifest")
+        bundle_version = _get(data, "bundle_version", str)
         if not bundle_version:
             raise PluginException("Missing required field: bundle_version")
+        if bundle_version not in ("1.0", "1.1"):
+            raise PluginException(f"Unsupported bundle_version: {bundle_version}")
 
-        plugin_data = data.get("plugin", {})
-        plugin_name = plugin_data.get("name")
-        plugin_version = plugin_data.get("version")
+        plugin_data = _get(data, "plugin", dict) or {}
+        plugin_name = _get(plugin_data, "name", str)
+        plugin_version = _get(plugin_data, "version", str)
 
         if not plugin_name:
             raise PluginException("Missing required field: plugin.name")
         if not plugin_version:
             raise PluginException("Missing required field: plugin.version")
 
-        # Parse platforms
-        platforms_data = data.get("platforms", {})
-        platforms: dict[str, PlatformInfo] = {}
-        for platform_key, platform_value in platforms_data.items():
-            # Parse variants if present, including v1.1 fields
-            variants: dict[str, VariantInfo] = {}
-            variants_data = platform_value.get("variants", {})
-            for variant_name, variant_value in variants_data.items():
-                variants[variant_name] = cls._parse_variant(variant_value)
-
-            platforms[platform_key] = PlatformInfo(
-                library=platform_value.get("library", ""),
-                checksum=platform_value.get("checksum", ""),
-                default_variant=platform_value.get("default_variant"),
-                variants=variants,
-            )
-
-        # Parse plugin info
-        plugin_info = None
-        if plugin_data:
-            plugin_info = PluginInfo(
-                name=plugin_name,
-                version=plugin_version,
-                description=plugin_data.get("description"),
-                authors=plugin_data.get("authors", []),
-                license=plugin_data.get("license"),
-                repository=plugin_data.get("repository"),
-            )
-
-        # Parse schemas
-        schemas = cls._parse_schemas(data.get("schemas"))
-
-        # Parse build info
-        build_info = cls._parse_build_info(data.get("build_info"))
-
-        # Parse SBOM
-        sbom = cls._parse_sbom(data.get("sbom"))
-
-        # Parse bridges
         bridges: BridgeInfo | None = None
-        bridges_data = data.get("bridges")
+        bridges_data = _get(data, "bridges", dict)
         if bridges_data:
-            jni_platforms: dict[str, PlatformInfo] = {}
-            jni_data = bridges_data.get("jni", {})
-            for platform_key, platform_value in jni_data.items():
-                # Parse variants if present
-                variants: dict[str, VariantInfo] = {}
-                variants_data = platform_value.get("variants", {})
-                for variant_name, variant_value in variants_data.items():
-                    variants[variant_name] = cls._parse_variant(variant_value)
-
-                jni_platforms[platform_key] = PlatformInfo(
-                    library=platform_value.get("library", ""),
-                    checksum=platform_value.get("checksum", ""),
-                    default_variant=platform_value.get("default_variant"),
-                    variants=variants,
-                )
-            bridges = BridgeInfo(jni=jni_platforms)
+            bridges = BridgeInfo(jni=cls._parse_platforms(bridges_data, "jni"))
 
         return cls(
             bundle_version=bundle_version,
             plugin_name=plugin_name,
             plugin_version=plugin_version,
-            platforms=platforms,
-            public_key=data.get("public_key"),
-            plugin_info=plugin_info,
-            schemas=schemas,
-            build_info=build_info,
-            sbom=sbom,
-            schema_checksum=data.get("schema_checksum"),
-            notices=data.get("notices"),
+            platforms=cls._parse_platforms(data, "platforms"),
+            public_key=_get(data, "public_key", str),
+            plugin_info=PluginInfo(
+                name=plugin_name,
+                version=plugin_version,
+                description=_get(plugin_data, "description", str),
+                authors=_get(plugin_data, "authors", list) or [],
+                license=_get(plugin_data, "license", str),
+                repository=_get(plugin_data, "repository", str),
+            ),
+            schemas=cls._parse_schemas(data),
+            build_info=cls._parse_build_info(data),
+            sbom=cls._parse_sbom(data),
+            schema_checksum=_get(data, "schema_checksum", str),
+            notices=_get(data, "notices", str),
             bridges=bridges,
-            slh_dsa_public_key=data.get("slh_dsa_public_key"),
+            slh_dsa_public_key=_get(data, "slh_dsa_public_key", str),
         )
 
     def get_effective_build_info(

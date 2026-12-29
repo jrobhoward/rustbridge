@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use zip::ZipArchive;
+use zip::result::ZipError;
 
 /// The largest manifest that is read, in bytes. The manifest is read before anything is
 /// verified, and a small bundle can contain a file that decompresses to many gigabytes.
@@ -433,9 +434,13 @@ fn verify_file_signature(
 
 /// Read a file from the archive, if it is not larger than `limit` bytes.
 fn read_entry(archive: &mut ZipArchive<File>, path: &str, limit: u64) -> BundleResult<Vec<u8>> {
-    let file = archive
-        .by_name(path)
-        .map_err(|_| BundleError::MissingFile(format!("File not found in bundle: {path}")))?;
+    let file = archive.by_name(path).map_err(|e| match e {
+        ZipError::FileNotFound => {
+            BundleError::MissingFile(format!("File not found in bundle: {path}"))
+        }
+        // Such as an encrypted file
+        e => archive_error(e),
+    })?;
 
     // Counts the bytes, because the size that the archive states can be wrong
     let mut contents = Vec::new();

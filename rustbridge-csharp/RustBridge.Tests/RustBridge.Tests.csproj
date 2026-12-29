@@ -27,6 +27,8 @@
              Link="signed-swapped.rbp" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\signed-slh-dsa.rbp"
              Link="signed-slh-dsa.rbp" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\malformed_bundles.json"
+             Link="malformed_bundles.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\schema_names.json"
              Link="schema_names.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -8,14 +8,25 @@
 - signed-swapped.rbp: signed.rbp with another plugin name in its manifest, which makes the
   signatures wrong. The files have the same size and checksums (CRC-32), so that a test can
   overwrite one with the other while a loader has it open
+- malformed_bundles.json: small bundles, most of them malformed, for checking that a loader
+  reports the error it documents. In each case:
+  - "bundle" is the file, in hexadecimal
+  - "check" says how to verify signatures: "none", "trusted" (with signed.rbp's Ed25519 key)
+    or "embedded" (only with the key in the bundle)
+  - "uses" is what to do after opening the bundle: extract the "library", read the "schema"
+    messages.json, or extract the JNI "bridge". A loader that cannot do that may accept the case
+  - "result" is "loads", "fails", or "either" if the loaders' parsers differ
 
 Run with PyNaCl and PyCryptodome 4.8 or later installed: python generate.py
 The keys are derived from fixed strings and SLH-DSA signs deterministically, so the output
 only changes when the cases do.
 """
 
+import copy
 import hashlib
+import io
 import json
+import struct
 import zipfile
 import zlib
 from base64 import b64encode
@@ -350,3 +361,291 @@ def write_swapped_bundle(path, signed_path):
 
 
 write_swapped_bundle(Path(__file__).with_name("signed-swapped.rbp"), Path(__file__).with_name("signed.rbp"))
+
+
+LIBRARY = b"not a real library"
+SCHEMA = b"{}"
+REMOVED = object()  # Removes a field
+
+
+def malformed_manifest(changes=(), uses="library"):
+    """A valid manifest, with changes: a dict of paths, such as "plugin/name", to values."""
+    release = {"library": "lib/libtest.so", "checksum": "sha256:" + hashlib.sha256(LIBRARY).hexdigest()}
+    platforms = [
+        f"{system}-{arch}" for system in ("linux", "darwin", "windows") for arch in ("x86_64", "aarch64")
+    ] + ["freebsd-x86_64"]
+    manifest = {
+        "bundle_version": "1.0",
+        "plugin": {"name": "test", "version": "1.0.0"},
+        "platforms": {platform: {"variants": {"release": dict(release)}} for platform in platforms},
+        "public_key": public_key(),
+    }
+    if uses == "schema":
+        checksum = "sha256:" + hashlib.sha256(SCHEMA).hexdigest()
+        manifest["schemas"] = {"messages.json": {"path": "schema/messages.json", "format": "json-schema", "checksum": checksum}}
+    if uses == "bridge":
+        manifest["bridges"] = {"jni": copy.deepcopy(manifest["platforms"])}
+    for path, value in dict(changes).items():
+        *parents, last = path.split("/")
+        targets = [manifest]
+        for part in parents:  # "*" stands for every platform
+            targets = [child for t in targets for child in (t.values() if part == "*" else [t[part]])]
+        for target in targets:
+            for key in list(target) if last == "*" else [last]:
+                if value is REMOVED:
+                    del target[key]
+                else:
+                    target[key] = value
+    return json.dumps(manifest, separators=(",", ":")).encode()
+
+
+VALID_MANIFEST = malformed_manifest()
+
+
+def malformed_bundle(changes=(), files=(), manifest=None, edit=lambda bundle: bundle, check="none", uses="library"):
+    """A bundle with the manifest changed, files added, replaced or removed (None), and its bytes edited."""
+    if manifest is None:
+        manifest = malformed_manifest(changes, uses)
+    contents = {"manifest.json": manifest, "lib/libtest.so": LIBRARY}
+    if uses == "schema":
+        contents["schema/messages.json"] = SCHEMA
+    if check != "none":
+        contents["manifest.json.minisig"] = sign(manifest).encode()
+        contents["lib/libtest.so.minisig"] = sign(LIBRARY).encode()
+    contents.update(files)
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as bundle:
+        for name, data in contents.items():
+            if data is not None:
+                bundle.writestr(zipfile.ZipInfo(name), data)
+    return edit(file.getvalue())
+
+
+def edit_headers(name, local=(), central=(), data=None):
+    """Change fields of a file's zip headers, given as (offset, format, value), and its data."""
+
+    def edit(bundle):
+        bundle = bytearray(bundle)
+        with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+            info = archive.getinfo(name)
+        start = info.header_offset
+        for offset, form, value in local:
+            struct.pack_into(form, bundle, start + offset, value)
+        if data is not None:
+            data_start = start + 30 + len(name)
+            size = info.file_size
+            bundle[data_start : data_start + size] = data(bundle[data_start : data_start + size])
+        entry = bundle.find(b"PK\x01\x02")
+        while bundle[entry + 46 : entry + 46 + len(name)] != name.encode():
+            entry = bundle.index(b"PK\x01\x02", entry + 1)
+        for offset, form, value in central:
+            struct.pack_into(form, bundle, entry + offset, value)
+        return bytes(bundle)
+
+    return edit
+
+
+def set_method(name, method):
+    return edit_headers(name, local=[(8, "<H", method)], central=[(10, "<H", method)])
+
+
+def encrypt(name):
+    """Mark a file as encrypted, and change its contents as if it was."""
+    return edit_headers(
+        name,
+        local=[(6, "<H", 1)],
+        central=[(8, "<H", 1)],
+        data=lambda contents: bytes(byte ^ 0xA5 for byte in contents),
+    )
+
+
+def malformed(name, changes=(), result="fails", bundle=None, check="none", uses="library", **options):
+    if bundle is None:
+        bundle = malformed_bundle(changes, check=check, uses=uses, **options)
+    return {"name": name, "check": check, "uses": uses, "result": result, "bundle": bundle.hex()}
+
+
+VALID_BUNDLE = malformed_bundle()
+VARIANT = "platforms/*/variants/release"
+JNI_VARIANT = "bridges/jni/*/variants/release"
+MALFORMED = [
+    # So that a mistake that makes every case fail is noticed
+    malformed("valid", result="loads"),
+    malformed("valid, trusted key", result="loads", check="trusted"),
+    malformed("valid, embedded key", result="loads", check="embedded"),
+    malformed("valid, schema", result="loads", uses="schema"),
+    malformed("valid, bridge", result="loads", uses="bridge"),
+    malformed("valid, version 1.1", {"bundle_version": "1.1"}, result="loads"),
+    # The zip file
+    malformed("empty file", bundle=b""),
+    malformed("not a zip file", bundle=b"This is not a zip file.\n" * 10),
+    malformed("only the first half", bundle=VALID_BUNDLE[: len(VALID_BUNDLE) // 2]),
+    malformed("without its first 100 bytes", bundle=VALID_BUNDLE[100:], result="either"),
+    malformed("zip file without files", bundle=b"PK\x05\x06" + bytes(18)),
+    malformed(
+        "file count too high",
+        bundle=VALID_BUNDLE[:-14] + b"\xff\x7f" * 2 + VALID_BUNDLE[-10:],
+        result="either",
+    ),
+    malformed(
+        "directory offset too high", bundle=VALID_BUNDLE[:-6] + b"\xff\xff\xff\x7f" + VALID_BUNDLE[-2:]
+    ),
+    malformed("manifest encrypted", edit=encrypt("manifest.json")),
+    malformed("library encrypted", edit=encrypt("lib/libtest.so")),
+    malformed("manifest compressed with bzip2", edit=set_method("manifest.json", 12)),
+    malformed("library compressed with bzip2", edit=set_method("lib/libtest.so", 12)),
+    malformed("library's compression method unknown", edit=set_method("lib/libtest.so", 77)),
+    malformed("manifest is not Deflate data", edit=set_method("manifest.json", 8)),
+    malformed("library is not Deflate data", edit=set_method("lib/libtest.so", 8)),
+    malformed(
+        "manifest's offset too high",
+        edit=edit_headers("manifest.json", central=[(42, "<I", 0x7FFFFFFF)]),
+    ),
+    malformed(
+        "library's offset too high",
+        edit=edit_headers("lib/libtest.so", central=[(42, "<I", 0x7FFFFFFF)]),
+    ),
+    malformed(
+        "library's sizes too high",
+        edit=edit_headers("lib/libtest.so", central=[(20, "<I", 0x7FFFFFF0), (24, "<I", 0x7FFFFFF0)]),
+    ),
+    malformed(
+        "library's CRC-32 wrong",
+        edit=edit_headers("lib/libtest.so", local=[(14, "<I", 1)], central=[(16, "<I", 1)]),
+        result="either",
+    ),
+    malformed(
+        "another file's name is not UTF-8",
+        files={"aa": b""},
+        edit=edit_headers("aa", central=[(8, "<H", 0x800), (46, "<H", 0xFFFF)]),
+        result="either",
+    ),
+    # The manifest as a whole
+    malformed("no manifest", files={"manifest.json": None}),
+    malformed("empty manifest", manifest=b""),
+    malformed("manifest is not JSON", manifest=b"not JSON"),
+    malformed("manifest cut off", manifest=VALID_MANIFEST[:-10]),
+    malformed("manifest is not UTF-8", manifest=b"\xff" + VALID_MANIFEST),
+    malformed("text after the manifest", manifest=VALID_MANIFEST + b" {}"),
+    malformed("manifest is null", manifest=b"null"),
+    malformed("manifest is a list", manifest=b"[]"),
+    malformed("manifest is a string", manifest=b'"text"'),
+    malformed("manifest is a number", manifest=b"1"),
+    malformed("manifest is empty object", manifest=b"{}"),
+    malformed(
+        "manifest nested 11000 deep",
+        manifest=VALID_MANIFEST[:-1] + b',"future":' + b"[" * 11000 + b"]" * 11000 + b"}",
+        result="either",
+    ),
+    malformed(
+        "number of 5000 digits",
+        manifest=VALID_MANIFEST[:-1] + b',"future":' + b"9" * 5000 + b"}",
+        result="either",
+    ),
+    # Its fields
+    malformed("no bundle_version", {"bundle_version": REMOVED}),
+    malformed("bundle_version is null", {"bundle_version": None}),
+    malformed("bundle_version is empty", {"bundle_version": ""}),
+    malformed("bundle_version is unknown", {"bundle_version": "2.0"}),
+    malformed("bundle_version is a list", {"bundle_version": ["1.0"]}),
+    malformed("no plugin", {"plugin": REMOVED}),
+    malformed("plugin is null", {"plugin": None}),
+    malformed("plugin is a string", {"plugin": "test"}),
+    malformed("no plugin name", {"plugin/name": REMOVED}),
+    malformed("plugin name is null", {"plugin/name": None}),
+    malformed("plugin name is empty", {"plugin/name": ""}),
+    malformed("plugin name is an object", {"plugin/name": {}}),
+    malformed("no plugin version", {"plugin/version": REMOVED}),
+    malformed("plugin version is null", {"plugin/version": None}),
+    malformed("plugin authors is a number", {"plugin/authors": 1}),
+    malformed("no platforms", {"platforms": REMOVED}),
+    malformed("platforms is null", {"platforms": None}),
+    malformed("platforms is a list", {"platforms": []}),
+    malformed("platforms is a string", {"platforms": "linux-x86_64"}),
+    malformed("platforms is empty", {"platforms": {}}),
+    malformed("platform is null", {"platforms/*": None}),
+    malformed("platform is a string", {"platforms/*": "lib/libtest.so"}),
+    malformed("platform is empty", {"platforms/*": {}}),
+    malformed("variants is null", {"platforms/*/variants": None}),
+    malformed("variants is a list", {"platforms/*/variants": ["release"]}),
+    malformed("variant is null", {VARIANT: None}),
+    malformed("variant is a string", {VARIANT: "lib/libtest.so"}),
+    malformed("variant is empty", {VARIANT: {}}),
+    malformed("default_variant is a list", {"platforms/*/default_variant": []}, result="either"),
+    malformed("default_variant is an object", {"platforms/*/default_variant": {"a": 1}}, result="either"),
+    malformed("default_variant does not exist", {"platforms/*/default_variant": "other"}, result="either"),
+    malformed("library is null", {f"{VARIANT}/library": None}),
+    malformed("library is a list", {f"{VARIANT}/library": ["lib/libtest.so"]}),
+    malformed("library is a number", {f"{VARIANT}/library": 1}),
+    malformed("library is not in the bundle", {f"{VARIANT}/library": "lib/other.so"}),
+    malformed("no checksum", {f"{VARIANT}/checksum": REMOVED}),
+    malformed("checksum is null", {f"{VARIANT}/checksum": None}),
+    malformed("checksum is a number", {f"{VARIANT}/checksum": 1}),
+    malformed("checksum is empty", {f"{VARIANT}/checksum": ""}),
+    malformed("checksum is wrong", {f"{VARIANT}/checksum": "sha256:" + "0" * 64}),
+    malformed("build_info is a string", {"build_info": "text"}),
+    malformed("build_info of a variant is a string", {f"{VARIANT}/build_info": "text"}),
+    malformed("git is a string", {"build_info": {"git": "text"}}),
+    malformed("custom is a string", {"build_info": {"custom": "text"}}, result="either"),
+    malformed("sbom is a string", {"sbom": "text"}),
+    malformed("bridges is a string", {"bridges": "text"}, result="either"),
+    malformed("schemas is a list", {"schemas": ["messages.json"]}),
+    malformed("schemas of a variant is a list", {f"{VARIANT}/schemas": ["messages.json"]}),
+    # The names that files are extracted to
+    *(
+        malformed(f"library is {name!r}", {f"{VARIANT}/library": name}, result, files={name: LIBRARY})
+        for name, result in [
+            ("..", "fails"),
+            ("lib/..", "fails"),
+            (".", "fails"),
+            ("/", "fails"),
+            ("lib/", "either"),
+            ("lib/a\0b.so", "fails"),
+            ("a\0/b.so", "either"),
+        ]
+    ),
+    # Schemas
+    malformed("schema is null", {"schemas/messages.json": None}, uses="schema"),
+    malformed("schema is a string", {"schemas/messages.json": "schema/messages.json"}, uses="schema"),
+    malformed("schemas is null", {"schemas": None}, uses="schema"),
+    malformed("no schema path", {"schemas/messages.json/path": REMOVED}, uses="schema"),
+    malformed("schema path is null", {"schemas/messages.json/path": None}, uses="schema"),
+    malformed("schema path is a list", {"schemas/messages.json/path": ["schema/messages.json"]}, uses="schema"),
+    malformed("no schema checksum", {"schemas/messages.json/checksum": REMOVED}, uses="schema"),
+    malformed("schema checksum is null", {"schemas/messages.json/checksum": None}, uses="schema"),
+    malformed("schema is not in the bundle", {"schemas/messages.json/path": "schema/other.json"}, uses="schema"),
+    # Bridges
+    malformed("bridges is null", {"bridges": None}, uses="bridge"),
+    malformed("jni is null", {"bridges/jni": None}, uses="bridge"),
+    malformed("jni is a list", {"bridges/jni": ["linux-x86_64"]}, uses="bridge"),
+    malformed("jni platform is null", {"bridges/jni/*": None}, uses="bridge"),
+    malformed("jni variants is null", {"bridges/jni/*/variants": None}, uses="bridge"),
+    malformed("jni variant is null", {JNI_VARIANT: None}, uses="bridge"),
+    malformed("jni library is null", {f"{JNI_VARIANT}/library": None}, uses="bridge"),
+    malformed("jni checksum is null", {f"{JNI_VARIANT}/checksum": None}, uses="bridge"),
+    malformed(
+        "jni library is 'lib/..'",
+        {f"{JNI_VARIANT}/library": "lib/.."},
+        files={"lib/..": LIBRARY},
+        uses="bridge",
+    ),
+    # Signatures
+    *(
+        malformed(f"{file} {name}", files={f"{file}.minisig": signature}, check="trusted")
+        for file in ("manifest.json", "lib/libtest.so")
+        for name, signature in [
+            ("not signed", None),
+            ("signature is empty", b""),
+            ("signature is garbage", b"garbage\n" * 4),
+            ("signature is not UTF-8", b"\xff\xfe" * 20),
+            ("signature is not base64", VALID.replace(LINES[1], "!" + LINES[1][1:]).encode()),
+            ("signature is of other data", VALID.encode()),
+        ]
+    ),
+    malformed("public_key is not a key", {"public_key": "text"}, check="embedded"),
+    malformed("public_key is a list", {"public_key": ["text"]}, check="embedded"),
+    malformed("public_key is null", {"public_key": None}, check="embedded"),
+    malformed("public_key is an SLH-DSA key", {"public_key": slh_dsa_public_key()}, check="embedded"),
+]
+output = Path(__file__).with_name("malformed_bundles.json")
+output.write_text(json.dumps(MALFORMED, indent=2) + "\n", encoding="utf-8", newline="\n")

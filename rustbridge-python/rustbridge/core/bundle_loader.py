@@ -12,6 +12,8 @@ import stat
 import sys
 import tempfile
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -311,7 +313,7 @@ class BundleLoader:
         Returns:
             Path to the extracted library file.
         """
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             # Load manifest
             manifest = self._load_manifest(zip_file)
 
@@ -345,8 +347,7 @@ class BundleLoader:
                 self._verify_library_signature(zip_file, manifest, library_path, lib_data)
 
             # Determine output path
-            lib_filename = Path(library_path).name
-            output_path = dest_dir / lib_filename
+            output_path = self._output_path(library_path, dest_dir)
 
             # Check if file already exists when user specifies path
             if fail_if_exists and output_path.exists():
@@ -568,7 +569,7 @@ class BundleLoader:
         Returns:
             Path to the extracted library file.
         """
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             # Load manifest
             manifest = self._load_manifest(zip_file)
 
@@ -608,8 +609,7 @@ class BundleLoader:
                 self._verify_library_signature(zip_file, manifest, library_path, lib_data)
 
             # Determine output path
-            lib_filename = Path(library_path).name
-            output_path = dest_dir / lib_filename
+            output_path = self._output_path(library_path, dest_dir)
 
             # Check if file already exists when user specifies path
             if fail_if_exists and output_path.exists():
@@ -647,7 +647,7 @@ class BundleLoader:
         Raises:
             PluginException: If the manifest cannot be read, or its signature is not valid.
         """
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             return self._load_manifest(zip_file)
 
     def list_files(self, bundle_path: str | Path) -> list[str]:
@@ -660,7 +660,7 @@ class BundleLoader:
         Returns:
             List of file paths within the bundle.
         """
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             return zip_file.namelist()
 
     def get_schemas(self, bundle_path: str | Path) -> dict[str, SchemaInfo]:
@@ -700,7 +700,7 @@ class BundleLoader:
         bundle_path = Path(bundle_path)
         dest_dir = Path(dest_dir)
 
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             manifest = self._load_manifest(zip_file)
 
             schema_info = manifest.schemas.get(schema_name)
@@ -746,7 +746,7 @@ class BundleLoader:
         Raises:
             PluginException: If reading fails or schema not found.
         """
-        with zipfile.ZipFile(bundle_path, "r") as zip_file:
+        with self._open_bundle(bundle_path) as zip_file:
             manifest = self._load_manifest(zip_file)
 
             schema_info = manifest.schemas.get(schema_name)
@@ -764,7 +764,7 @@ class BundleLoader:
                     f"Checksum verification failed for schema {schema_name}"
                 )
 
-            return schema_data.decode("utf-8")
+            return self._decode(schema_data, schema_info.path)
 
     @staticmethod
     def get_current_platform() -> str:
@@ -790,11 +790,23 @@ class BundleLoader:
 
         return f"{os_name}-{arch_name}"
 
+    @staticmethod
+    @contextmanager
+    def _open_bundle(bundle_path: str | Path) -> Iterator[zipfile.ZipFile]:
+        """Open a bundle, and raise PluginException if it is not a valid zip file."""
+        with open(bundle_path, "rb") as file:
+            try:
+                zip_file = zipfile.ZipFile(file)
+            except Exception as e:  # zipfile raises many types, not only BadZipFile
+                raise PluginException(f"Not a valid bundle: {e}") from e
+            with zip_file:
+                yield zip_file
+
     def _load_manifest(self, zip_file: zipfile.ZipFile) -> BundleManifest:
         """Load the manifest from a zip file, and verify its signature if enabled."""
         # Read only once: another program could change the bundle in between
         manifest_data = self._read_zip_entry(zip_file, "manifest.json", _MAX_MANIFEST_SIZE)
-        manifest = BundleManifest.from_json(manifest_data.decode("utf-8"))
+        manifest = BundleManifest.from_json(self._decode(manifest_data, "manifest.json"))
         if self._verify_signatures:
             self._verify_manifest_signature(zip_file, manifest, manifest_data)
         return manifest
@@ -819,7 +831,10 @@ class BundleLoader:
             (manifest.slh_dsa_public_key, "slh_dsa_public_key", ".minisig2"),
         ):
             if key:
-                verifier = MinisignVerifier(key)
+                try:
+                    verifier = MinisignVerifier(key)
+                except ValueError as e:
+                    raise PluginException(f"The manifest's {field_name} is not valid: {e}") from e
                 if verifier.signature_suffix != suffix:
                     raise PluginException(
                         f"The manifest's {field_name} is a key of the wrong algorithm"
@@ -838,7 +853,24 @@ class BundleLoader:
             raise PluginException(
                 f"Signature verification enabled but {sig_path} not found in bundle"
             )
-        return self._read_zip_entry(zip_file, sig_path, _MAX_SIGNATURE_SIZE).decode("utf-8")
+        data = self._read_zip_entry(zip_file, sig_path, _MAX_SIGNATURE_SIZE)
+        return self._decode(data, sig_path)
+
+    @staticmethod
+    def _decode(data: bytes, path: str) -> str:
+        """Decode the contents of a text file in the bundle."""
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise PluginException(f"{path} is not valid UTF-8: {e}") from e
+
+    @staticmethod
+    def _output_path(library_path: str, dest_dir: Path) -> Path:
+        """Get the path in dest_dir to extract a library to."""
+        name = Path(library_path).name
+        if name in ("", ".."):
+            raise PluginException(f"Not the path of a file: {library_path}")
+        return dest_dir / name
 
     def _verify_manifest_signature(
         self, zip_file: zipfile.ZipFile, manifest: BundleManifest, manifest_data: bytes
@@ -846,8 +878,9 @@ class BundleLoader:
         """Verify the signature of manifest_data, which manifest was parsed from."""
         for verifier in self._verifiers(manifest):
             signature = self._read_signature(zip_file, "manifest.json", verifier)
-            if not verifier.verify(manifest_data, signature):
-                raise PluginException("Manifest signature verification failed")
+            self._check_signature(
+                verifier, manifest_data, signature, "Manifest signature verification failed"
+            )
 
     def _verify_library_signature(
         self,
@@ -859,10 +892,24 @@ class BundleLoader:
         """Verify the library signature."""
         for verifier in self._verifiers(manifest):
             signature = self._read_signature(zip_file, library_path, verifier)
-            if not verifier.verify(library_data, signature):
-                raise PluginException(
-                    f"Library signature verification failed: {library_path}"
-                )
+            self._check_signature(
+                verifier,
+                library_data,
+                signature,
+                f"Library signature verification failed: {library_path}",
+            )
+
+    @staticmethod
+    def _check_signature(
+        verifier: MinisignVerifier, data: bytes, signature: str, failure: str
+    ) -> None:
+        """Raise PluginException with the message failure if the signature is not valid."""
+        try:
+            valid = verifier.verify(data, signature)
+        except ValueError as e:
+            raise PluginException(f"{failure}: {e}") from e
+        if not valid:
+            raise PluginException(failure)
 
     @staticmethod
     def _read_zip_entry(zip_file: zipfile.ZipFile, path: str, limit: int) -> bytes:
@@ -877,9 +924,12 @@ class BundleLoader:
                 f"{path} uses an unsupported compression method: {info.compress_type}"
             )
         limit = min(limit, sys.maxsize - 1)
-        with zip_file.open(info) as file:
-            # Counts the bytes, because the size that the archive states can be wrong
-            data = file.read(limit + 1)
+        try:
+            with zip_file.open(info) as file:
+                # Counts the bytes, because the size that the archive states can be wrong
+                data = file.read(limit + 1)
+        except Exception as e:  # zipfile raises many types, not only BadZipFile
+            raise PluginException(f"Cannot read {path} in bundle: {e}") from e
         if len(data) > limit:
             raise PluginException(f"{path} is larger than {limit} bytes")
         return data
