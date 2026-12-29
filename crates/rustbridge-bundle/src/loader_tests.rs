@@ -740,3 +740,69 @@ fn BundleLoader___set_max_file_size___largest_value___reads_file() {
 
     assert!(result.is_ok());
 }
+
+/// Change the compression method that every header of a zip file states.
+fn set_compression_method(path: &Path, method: u16) {
+    let mut data = fs::read(path).unwrap();
+    for (signature, offset) in [(b"PK\x03\x04", 8), (b"PK\x01\x02", 10)] {
+        let headers: Vec<usize> = data
+            .windows(signature.len())
+            .enumerate()
+            .filter(|(_, bytes)| bytes == signature)
+            .map(|(start, _)| start)
+            .collect();
+        assert!(!headers.is_empty());
+        for start in headers {
+            data[start + offset..start + offset + 2].copy_from_slice(&method.to_le_bytes());
+        }
+    }
+    fs::write(path, data).unwrap();
+}
+
+#[test]
+fn BundleLoader___open___other_compression_method___returns_error() {
+    for (name, method) in [
+        ("deflate64", 9),
+        ("bzip2", 12),
+        ("lzma", 14),
+        ("zstd", 93),
+        ("xz", 95),
+        ("ppmd", 98),
+    ] {
+        let temp_dir = TempDir::new().unwrap();
+        let path = copy_bundle_replacing("signed.rbp", &temp_dir, "", b"");
+        set_compression_method(&path, method);
+
+        let result = BundleLoader::open(&path);
+
+        let error = result.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            error.contains(&format!("compression method not supported: {method}")),
+            "{name}: {error}"
+        );
+    }
+}
+
+#[test]
+fn BundleLoader___open___stored_and_deflated_files___succeeds() {
+    for method in [
+        zip::CompressionMethod::Stored,
+        zip::CompressionMethod::Deflated,
+    ] {
+        let temp_dir = TempDir::new().unwrap();
+        let path = temp_dir.path().join("test.rbp");
+        let manifest = BundleLoader::open(testdata("signed.rbp"))
+            .unwrap()
+            .read_file(MANIFEST_FILE)
+            .unwrap();
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
+        zip.start_file(MANIFEST_FILE, options).unwrap();
+        zip.write_all(&manifest).unwrap();
+        zip.finish().unwrap();
+
+        let result = BundleLoader::open(&path);
+
+        assert!(result.is_ok(), "{method}");
+    }
+}

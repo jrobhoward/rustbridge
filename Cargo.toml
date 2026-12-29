@@ -68,8 +68,9 @@ toml = "1.0"
 parking_lot = "0.13"
 anyprobe = { version = "0.9", default-features = false }
 
-# Archive handling
-zip = "9"
+# Archive handling. Bundles only use Deflate, and the default features would add a decompressor
+# for every other method, each reading data that nothing has verified yet.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.11"
 hex = "0.4"
 

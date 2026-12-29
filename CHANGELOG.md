@@ -18,6 +18,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
 - **Rust/Erlang**: `NativePluginLoader::load_bundle`, `load_bundle_with_config` and `load_bundle_variant_with_config`, and `rustbridge_plugin:start_link_bundle` in Erlang, extract the library to a new directory in the system's temporary directory instead of `.rustbridge-cache` next to the bundle (see Security below). It is deleted when the plugin is dropped or the process exits (on Windows, only when the plugin is dropped). Bundles can now be loaded from a read-only directory. You can delete `.rustbridge-cache` directories that earlier versions left behind. If `/tmp` is mounted with `noexec`, set `TMPDIR` to another directory, or use `load_bundle_to_dir` in Rust
 - **Rust/Erlang**: A bundle whose `plugin.name` or `plugin.version` looks like a path, such as `org/hello`, loads again. 3.1.1 refused it, because the names were part of the path that the library was extracted to
+- **Rust/Erlang/CLI**: Bundles must be stored or compressed with Deflate, as the CLI writes them. A bundle that was repacked with another method, such as bzip2, LZMA or Zstandard, no longer loads. The decompressors for those methods are no longer built in, which takes `rustbridge-bundle` from 75 crates to 43, none of which compile C code
+- **Rust/CLI**: The files in a new bundle are dated 1980-01-01 instead of the time that the bundle was made
 
 ### Fixed
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) creates the subdirectory that a schema name such as `v1/messages.h` needs. It used to fail unless the subdirectory existed

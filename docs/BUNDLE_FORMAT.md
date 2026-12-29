@@ -59,7 +59,8 @@ my-plugin-1.0.0.rbp
 ```
 
 Files must be stored uncompressed or compressed with Deflate, which is what the CLI writes.
-Loaders may refuse any other compression method.
+Loaders may refuse any other compression method. The files' dates have no meaning: the CLI writes
+1980-01-01.
 
 ### Size Limits
 
