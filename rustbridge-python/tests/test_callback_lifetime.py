@@ -5,6 +5,7 @@ that aborted it before the fix.
 """
 
 import ctypes.util
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -361,7 +362,7 @@ def test_remove_temp_dir___plugin_open_in_it___plugin_closed_before_removal(
     library.write_bytes(hello_plugin_path.read_bytes())
     plugin = NativePluginLoader.load(str(library))
 
-    _remove_temp_dir(str(temp_dir))
+    _remove_temp_dir(str(temp_dir), os.getpid())
 
     assert plugin.state == LifecycleState.STOPPED
     assert not temp_dir.exists()

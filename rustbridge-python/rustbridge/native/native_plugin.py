@@ -6,6 +6,7 @@ import atexit
 import contextlib
 import ctypes
 import json
+import os
 import sys
 import threading
 import weakref
@@ -40,6 +41,9 @@ _open_plugins: weakref.WeakSet[NativePlugin] = weakref.WeakSet()
 # callback, so the callback and the library must outlive the Python object: these references
 # keep them. A refused shutdown is tried again at exit
 _refused_plugins: set[NativePlugin] = set()
+# In a forked child, the plugins that its parent had open. They are never shut down here, so
+# their libraries may still call their log callbacks, which these references keep
+_inherited_plugins: list[NativePlugin] = []
 _registry_lock = threading.RLock()
 
 # What plugin_get_state returns for a handle the plugin does not know
@@ -64,7 +68,19 @@ def close_open_plugins() -> None:
             plugin.shutdown()
 
 
+def _leave_plugins_to_parent() -> None:
+    """Forget the plugins of the parent process. Runs in every forked child."""
+    global _registry_lock
+    # The thread that held the lock may not exist in the child
+    _registry_lock = threading.RLock()
+    _inherited_plugins.extend([*_open_plugins, *_refused_plugins])
+    _open_plugins.clear()
+    _refused_plugins.clear()
+
+
 atexit.register(close_open_plugins)
+if hasattr(os, "register_at_fork"):  # Windows has no fork
+    os.register_at_fork(after_in_child=_leave_plugins_to_parent)
 
 
 class NativePlugin:
@@ -104,6 +120,7 @@ class NativePlugin:
         """
         self._library = library
         self._handle = handle
+        self._process = os.getpid()
         self._log_callback = log_callback
         self._callback_ref = _callback_ref
         # Set by the first shutdown: calls are refused from then on
@@ -387,9 +404,18 @@ class NativePlugin:
         then returns False, and the plugin keeps running. Calling it again from another thread
         tries again; plugins still running at interpreter exit are tried once more then.
 
+        In a forked child, this does not stop a plugin that the parent process loaded: it
+        only refuses further calls in the child.
+
         Returns:
-            True if the plugin stopped, or another thread is stopping it.
+            True if the plugin stopped, another thread is stopping it, or it belongs to the
+            parent process.
         """
+        # The plugin's threads are not in the child, and shutting it down would wait for them
+        # forever. Before taking the lock, whose holder may not be in the child either
+        if self._process != os.getpid():
+            self._disposed = True
+            return True
         with self._lock:
             if self._close_state in (_CLOSING, _STOPPED):
                 return True

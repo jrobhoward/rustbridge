@@ -328,6 +328,33 @@ finally:
     plugin.shutdown()
 ```
 
+## Forked Processes
+
+Load plugins after forking, in the process that uses them. A child made by `os.fork()`, or by
+`multiprocessing` with the `fork` start method (the default on Linux before Python 3.14), has a
+copy of its parent's plugins but not of their threads. In the child:
+
+- Calls to the parent's plugins can wait forever, for example if the handler uses a timer.
+- Closing them, or ending the child, does not affect the parent. It does not run `on_stop()` in
+  the child.
+- A plugin that the child loads itself works as usual, even from the same library file.
+
+A program that becomes a daemon should load its plugins afterwards. A server that forks workers
+can extract the library once, and load it in each worker:
+
+```python
+# Before forking. The file is deleted when this process exits, not when its children do
+library_path = loader.extract_library_to_temp("my-plugin-1.0.0.rbp")
+
+# In each worker
+with NativePluginLoader.load(library_path) as plugin:
+    plugin.call("echo", '{"message": "Hello"}')
+```
+
+Loading the bundle in each worker works too, but before Python 3.13 it leaves a temporary directory
+behind for each `multiprocessing` worker that uses `fork` or `forkserver`, because those do not run
+exit handlers.
+
 ## Complete Example
 
 ```python
