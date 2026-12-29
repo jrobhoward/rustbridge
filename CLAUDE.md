@@ -268,7 +268,7 @@ See [docs/TESTING_RUST_CONSUMER.md](./docs/TESTING_RUST_CONSUMER.md) for Rust co
 
 The project is in maintenance mode: fixes, hardening and dependency upkeep across **all six ecosystems**, not new features (unless a GitHub issue justifies one). A maintenance pass covers the questions below. Report findings before changing anything, and do experiments in a scratch clone, not the working tree.
 
-Start with `./scripts/maintenance-check.sh`, which reports advisories, newer Rust dependencies, upcoming lints and CI warnings. It does not cover runtime support dates (section 3) or signing (section 5).
+Start with `./scripts/maintenance-check.sh`, which reports advisories, newer dependencies (Rust and the host packages), upcoming lints and CI warnings. It does not cover runtime support dates (section 3) or signing (section 5).
 
 Before a release, run `./scripts/tutorial-env.sh`. It builds every package locally, checks a new project in each language, and prints how to follow the tutorials with those packages. If a change could affect a tutorial, follow it.
 
@@ -319,6 +319,8 @@ curl -s -X POST https://api.osv.dev/v1/querybatch -d '{"queries":[
 ```
 
 A hit does not mean the code is exploitable (the Go module imports only `blake2b` from `x/crypto`, for example), but module-level scanners flag every downstream user, so bump anyway. Say which you checked: "flagged" versus "reachable".
+
+No hit does not mean there is no advisory either: OSV listed two for Jackson 3.1.9 by Git commit, without Maven versions, so this query missed them. `maintenance-check.sh` therefore also lists the pinned versions that have a newer patch release. Read those releases' notes, or take the update.
 
 The crypto dependencies exist only for minisign verification: Ed25519 with BLAKE2b (`.minisig`), and SLH-DSA-SHA2-128s with SHA-256 (`.minisig2`). Python and Go verify SLH-DSA with rustbridge's own code (`rustbridge-python/rustbridge/core/_slh_dsa.py`, `rustbridge-go/slh_dsa.go`), which must keep passing NIST's test vectors in `testdata/slh_dsa_nist_vectors.json` (`testdata/fetch_nist_vectors.py` re-creates the file). All six verifiers must accept and reject the same inputs; when touching one, run the same negative cases against the others. The shared cases are in `crates/rustbridge-bundle/testdata/` (`minisign_vectors.json`, `minisign2_vectors.json` and the signed bundles), and every suite runs them (Erlang uses the Rust verifier).
 
