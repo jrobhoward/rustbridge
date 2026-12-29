@@ -337,7 +337,7 @@ public class BundleLoader implements AutoCloseable {
         Files.write(outputPath, libData);
 
         // Make executable on Unix
-        if (!System.getProperty("os.name").toLowerCase().contains("win")) {
+        if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
             outputPath.toFile().setExecutable(true);
         }
 
@@ -672,8 +672,8 @@ public class BundleLoader implements AutoCloseable {
      * Detect the current platform string.
      */
     private String detectPlatform() {
-        String os = System.getProperty("os.name").toLowerCase();
-        String arch = System.getProperty("os.arch").toLowerCase();
+        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        String arch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
 
         String osName;
         if (os.contains("linux")) {

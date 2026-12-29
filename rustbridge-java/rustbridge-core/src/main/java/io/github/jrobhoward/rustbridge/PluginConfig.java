@@ -7,6 +7,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -56,7 +57,7 @@ public class PluginConfig {
      * @return this config for chaining
      */
     public @NotNull PluginConfig logLevel(@NotNull LogLevel level) {
-        this.logLevel = level.name().toLowerCase();
+        this.logLevel = level.name().toLowerCase(Locale.ROOT);
         return this;
     }
 
@@ -70,7 +71,7 @@ public class PluginConfig {
      * @return this config for chaining
      */
     public @NotNull PluginConfig logLevel(@NotNull String level) {
-        this.logLevel = level.toLowerCase();
+        this.logLevel = level.toLowerCase(Locale.ROOT);
         return this;
     }
 

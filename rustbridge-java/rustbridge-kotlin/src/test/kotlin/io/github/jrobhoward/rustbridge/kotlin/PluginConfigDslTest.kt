@@ -1,8 +1,10 @@
 package io.github.jrobhoward.rustbridge.kotlin
 
 import io.github.jrobhoward.rustbridge.LogLevel
+import io.github.jrobhoward.rustbridge.PluginConfig
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*
+import java.math.BigDecimal
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
@@ -182,5 +184,77 @@ class PluginConfigDslTest {
         val json = String(config.toJsonBytes())
 
         assertTrue(json.contains("\"shutdown_timeout_ms\":10000"))
+    }
+
+    @Test
+    @Order(40)
+    @DisplayName("copy___empty_block___keeps_every_setting")
+    fun copy___empty_block___keeps_every_setting() {
+        val base = pluginConfig {
+            workerThreads = 4
+            logLevel = LogLevel.WARN
+            maxConcurrentOps = 7
+            shutdownTimeout = 90.seconds
+            data {
+                "url" to "postgres://localhost"
+                "nothing" to null
+                "sizes" to listOf(1, 5_000_000_000, 0.1f, BigDecimal("12345678901234567890.123456789"))
+                "nested" to mapOf(Pair("on", true))
+            }
+            initParams { "migrate" to true }
+        }
+
+        val copied = base.copy { }
+
+        assertEquals(String(base.toJsonBytes()), String(copied.toJsonBytes()))
+    }
+
+    @Test
+    @Order(41)
+    @DisplayName("copy___default_config___keeps_defaults")
+    fun copy___default_config___keeps_defaults() {
+        val copied = defaultPluginConfig().copy { }
+
+        assertEquals(String(defaultPluginConfig().toJsonBytes()), String(copied.toJsonBytes()))
+    }
+
+    @Test
+    @Order(42)
+    @DisplayName("copy___block_changes_settings___changes_only_those_of_the_copy")
+    fun copy___block_changes_settings___changes_only_those_of_the_copy() {
+        val base = pluginConfig {
+            workerThreads = 4
+            data {
+                "kept" to 1
+                "changed" to 1
+            }
+        }
+        val before = String(base.toJsonBytes())
+
+        val copied = base.copy {
+            workerThreads = workerThreads?.times(2)
+            logLevel = LogLevel.DEBUG
+            data { "changed" to 2 }
+        }
+
+        val expected = pluginConfig {
+            workerThreads = 8
+            logLevel = LogLevel.DEBUG
+            data {
+                "kept" to 1
+                "changed" to 2
+            }
+        }
+        assertEquals(String(expected.toJsonBytes()), String(copied.toJsonBytes()))
+        assertEquals(before, String(base.toJsonBytes()))
+    }
+
+    @Test
+    @Order(43)
+    @DisplayName("copy___unknown_log_level___throws")
+    fun copy___unknown_log_level___throws() {
+        val base = PluginConfig.defaults().logLevel("verbose")
+
+        assertThrows(IllegalArgumentException::class.java) { base.copy { } }
     }
 }

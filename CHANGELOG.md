@@ -37,6 +37,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Java/C#/Python/Go**: A bundle whose `bundle_version` is not `1.0` or `1.1` is refused, as it already was in Rust and Erlang
 - **Java/C#**: A bundle whose manifest has no `plugin.name`, `plugin.version` or `platforms` is refused when it is opened. Java also refuses a manifest with text after its JSON, as the other packages do
 - **Rust/Erlang/CLI**: An encrypted file in a bundle is reported as such, instead of as "File not found in bundle"
+- **Java/Kotlin**: Plugins load on systems whose language is Turkish or Azerbaijani. The log level `info` was sent to the plugin as `ınfo`, which it refused, if a program set it. Kotlin's `pluginConfig` always sets it, so no plugin loaded with it
+- **Kotlin**: `PluginConfig.copy` keeps the settings of the original, as its documentation says. It started from an empty configuration
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security

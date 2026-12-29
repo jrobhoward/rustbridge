@@ -1,13 +1,37 @@
 package io.github.jrobhoward.rustbridge;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PluginConfigTest {
+
+    private final Locale originalLocale = Locale.getDefault();
+
+    @AfterEach
+    void restoreLocale() {
+        Locale.setDefault(originalLocale);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LogLevel.class)
+    void logLevel___turkish_locale___writes_ascii_name(LogLevel level) {
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+
+        String fromLevel = new String(PluginConfig.defaults().logLevel(level).toJsonBytes());
+        String fromName = new String(PluginConfig.defaults().logLevel(level.name()).toJsonBytes());
+
+        String expected = "\"log_level\":\"" + level.name().toLowerCase(Locale.ROOT) + "\"";
+        assertTrue(fromLevel.contains(expected), fromLevel);
+        assertTrue(fromName.contains(expected), fromName);
+    }
 
     @Test
     void defaults___creates_config_with_default_values() {

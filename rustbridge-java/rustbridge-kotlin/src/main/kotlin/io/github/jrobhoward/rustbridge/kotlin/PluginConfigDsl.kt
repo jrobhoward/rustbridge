@@ -4,6 +4,7 @@ package io.github.jrobhoward.rustbridge.kotlin
 
 import io.github.jrobhoward.rustbridge.LogLevel
 import io.github.jrobhoward.rustbridge.PluginConfig
+import tools.jackson.databind.DeserializationFeature
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -173,14 +174,32 @@ fun defaultPluginConfig(): PluginConfig = PluginConfig.defaults()
  * Extension function to convert a [PluginConfig] into a new one with modifications.
  *
  * Note: This creates a new config and copies settings; it does not modify the original.
+ * The [block] starts from the settings of the original. Its `data` and `initParams` add to
+ * the original's values, and replace those with the same key.
  *
  * ```kotlin
  * val base = pluginConfig { workerThreads = 4 }
  * val modified = base.copy { logLevel = LogLevel.DEBUG }
  * ```
+ *
+ * @throws IllegalArgumentException if the original's log level was set to a string that is not
+ * the name of a [LogLevel]
  */
 fun PluginConfig.copy(block: PluginConfigBuilder.() -> Unit): PluginConfig {
-    // Note: PluginConfig doesn't expose getters, so we start fresh
-    // This is a convenience method for creating a new config with a DSL
-    return pluginConfig(block)
+    // PluginConfig has no getters, so read the settings from the JSON that plugins receive.
+    // USE_BIG_DECIMAL_FOR_FLOATS keeps every digit
+    val settings = objectMapper.reader()
+        .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .readTree(toJsonBytes())
+    return pluginConfig {
+        workerThreads = settings["worker_threads"]?.intValue()
+        logLevel = LogLevel.valueOf(settings["log_level"].stringValue().uppercase())
+        maxConcurrentOps = settings["max_concurrent_ops"].intValue()
+        shutdownTimeout = settings["shutdown_timeout_ms"].longValue().milliseconds
+        settings["data"].properties().forEach { (key, value) -> this[key] = value }
+        initParams {
+            settings["init_params"]?.properties()?.forEach { (key, value) -> this[key] = value }
+        }
+        block()
+    }
 }

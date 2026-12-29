@@ -2,6 +2,7 @@ package io.github.jrobhoward.rustbridge.ffm;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -72,7 +73,7 @@ public final class TestPluginLoader {
      * @return the platform-specific filename (e.g., "libhello_plugin.so")
      */
     public static String getPlatformLibraryName(String baseName) {
-        String osName = System.getProperty("os.name").toLowerCase();
+        String osName = System.getProperty("os.name").toLowerCase(Locale.ROOT);
 
         if (osName.contains("linux")) {
             return "lib" + baseName + ".so";
@@ -91,7 +92,7 @@ public final class TestPluginLoader {
      * @return platform string like "linux", "darwin", or "windows"
      */
     public static String getCurrentPlatform() {
-        String osName = System.getProperty("os.name").toLowerCase();
+        String osName = System.getProperty("os.name").toLowerCase(Locale.ROOT);
 
         if (osName.contains("linux")) {
             return "linux";

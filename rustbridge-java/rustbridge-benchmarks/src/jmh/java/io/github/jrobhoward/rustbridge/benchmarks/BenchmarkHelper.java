@@ -3,6 +3,7 @@ package io.github.jrobhoward.rustbridge.benchmarks;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Locale;
 
 /**
  * Helper utilities for JMH benchmarks.
@@ -48,7 +49,7 @@ public final class BenchmarkHelper {
     }
 
     private static String getLibraryName() {
-        String osName = System.getProperty("os.name").toLowerCase();
+        String osName = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         if (osName.contains("windows")) {
             return "hello_plugin.dll";
         } else if (osName.contains("mac")) {
