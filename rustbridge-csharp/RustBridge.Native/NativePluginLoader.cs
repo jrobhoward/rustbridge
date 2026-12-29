@@ -121,6 +121,10 @@ public static class NativePluginLoader
     /// <summary>
     /// Load a plugin by name, searching in standard library paths.
     /// </summary>
+    /// <remarks>
+    /// These are the current directory, ./target/release, ./target/debug and the directories in
+    /// the PATH environment variable, in this order.
+    /// </remarks>
     /// <param name="libraryName">The library name (without lib prefix or extension).</param>
     /// <returns>The loaded plugin.</returns>
     /// <exception cref="PluginException">If loading fails.</exception>
@@ -145,7 +149,7 @@ public static class NativePluginLoader
             ".",
             "./target/release",
             "./target/debug",
-            Environment.GetEnvironmentVariable("PATH") ?? ""
+            .. (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
         ];
 
         foreach (var basePath in searchPaths)

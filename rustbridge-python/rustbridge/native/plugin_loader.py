@@ -116,6 +116,9 @@ class NativePluginLoader:
         """
         Load a plugin by name, searching in standard library paths.
 
+        These are the current directory, ./target/release, ./target/debug and the
+        directories in the PATH environment variable, in this order.
+
         Args:
             library_name: The library name (without lib prefix or extension).
 

@@ -28,6 +28,22 @@ class FakeFreeLibrary:
 class TestNativeLibrary:
     """Tests for NativeLibrary."""
 
+    @pytest.mark.parametrize("prefix", ["", "./", "../release/"])
+    def test_init___relative_path_object___loads_from_current_directory(
+        self,
+        hello_plugin_path: Path,
+        skip_if_no_plugin: None,
+        monkeypatch: pytest.MonkeyPatch,
+        prefix: str,
+    ) -> None:
+        monkeypatch.chdir(hello_plugin_path.parent)
+
+        path = Path(f"{prefix}{hello_plugin_path.name}")
+
+        library = NativeLibrary(path)
+
+        assert Path(library._lib._name) == hello_plugin_path.parent / path
+
     def test_init___path_with_nul___raises_plugin_exception(
         self, hello_plugin_path: Path, skip_if_no_plugin: None
     ) -> None:

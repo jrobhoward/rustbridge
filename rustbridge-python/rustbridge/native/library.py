@@ -23,12 +23,17 @@ class NativeLibrary:
         Load a native library.
 
         Args:
-            library_path: Path to the shared library (.so, .dylib, .dll).
+            library_path: Path to the shared library (.so, .dylib, .dll). The system looks
+                for a string without a directory, such as "libplugin.so", in its library
+                directories, but for a Path in the current directory.
 
         Raises:
             PluginException: If the library cannot be loaded.
         """
-        self._path = str(library_path)
+        # Path("./libplugin.so") is Path("libplugin.so"), without the "./" that the system needs
+        self._path = str(
+            library_path.absolute() if isinstance(library_path, Path) else library_path
+        )
         try:
             self._lib = ctypes.CDLL(self._path)
         except (OSError, ValueError) as e:  # ValueError: a NUL character in the path

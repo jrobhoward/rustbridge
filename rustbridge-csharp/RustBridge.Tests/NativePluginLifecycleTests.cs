@@ -158,6 +158,25 @@ public class NativePluginLifecycleTests
     }
 
     [SkippableFact]
+    public void LoadByName___LibraryInLaterDirectoryOfPath___LoadsPlugin()
+    {
+        var directory = Path.GetDirectoryName(RequireLibraryPath());
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, originalPath, "", directory));
+
+        try
+        {
+            using var plugin = NativePluginLoader.LoadByName("hello_plugin");
+
+            Assert.Equal(LifecycleState.Active, plugin.State);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+        }
+    }
+
+    [SkippableFact]
     public void Load___PathWithNul___ThrowsPluginException()
     {
         var path = RequireLibraryPath() + "\0.txt";

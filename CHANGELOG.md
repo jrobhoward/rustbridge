@@ -42,6 +42,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Java/Kotlin/C#/Python/Go**: A type tag that contains a NUL character is refused with error code 4. It was cut off there, so `echo\0.admin` called `echo`. Rust and Erlang already refused it
 - **C#/Go**: A library path that contains a NUL character is refused. It was cut off there, so another file could be loaded
 - **Python**: Loading a library path that contains a NUL character raises `PluginException` instead of `ValueError`
+- **C#**: `NativePluginLoader.LoadByName` searches each directory in `PATH`. It took the whole variable as one directory, so it only found libraries there if `PATH` had a single entry
+- **Python**: `load_by_name` finds a library in the current directory, and `load` accepts a `Path` without a directory, such as `Path("./libplugin.so")`. `Path` drops the `./`, so the system looked only in its library directories, and could load another library with the same name. A string without a directory is still looked for there
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
 
 ### Security
