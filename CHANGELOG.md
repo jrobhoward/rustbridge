@@ -75,7 +75,7 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md#from-31-to-32).
 - **Docs**: `plugin_set_log_level`, `plugin_get_state` and `plugin_get_rejected_count` are listed as required exports, not optional ones. No host loads a library without them, and all plugins built with rustbridge have them
 - **Erlang**: `rebar3 compile` no longer fails with "Text file busy" while a plugin is running
 - **Docs**: [PLUGIN_LIFECYCLE.md](./docs/PLUGIN_LIFECYCLE.md#when-on_stop-is-not-called) says that `on_stop` is not called when a plugin is closed after a panic, and shows how to clean up in `Drop` instead. This has always been so, but was not documented
-- **Docs**: The Python wrapper in [tutorial 7](./docs/tutorials/07-backpressure-queues/02-python-consumer.md) no longer leaves callers waiting forever if it is shut down while they submit requests. Update your copy if you use it
+- **Docs**: The Python wrapper in [tutorial 7](./docs/tutorials/07-backpressure-queues/02-python-consumer.md) no longer leaves callers waiting forever if it is shut down while they submit requests, or if a request is cancelled while it is in the queue. Update your copy if you use it
 
 ### Security
 - **CLI**: `rustbridge bundle combine`, `bundle slim` and `promote` refuse a library that does not match its checksum in the manifest. They copied it, and signed the new bundle if a key was given. They still do not check the signatures of the input, so sign only bundles that you trust ([CLI.md](./docs/CLI.md#signing-an-existing-bundle))

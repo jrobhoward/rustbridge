@@ -219,6 +219,10 @@ class SynchronizedPlugin:
                 break
 
             try:
+                # Skip a request that was cancelled while it was in the queue
+                if not work_item.completion.set_running_or_notify_cancel():
+                    continue
+
                 response = self._plugin.call(work_item.type_tag, work_item.request)
                 work_item.completion.set_result(response)
             except Exception as e:
