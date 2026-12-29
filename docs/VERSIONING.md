@@ -102,16 +102,19 @@ Some tutorials quote files that `rustbridge new` generates. When a template chan
 The C ABI is the integration surface between Rust plugins and host language consumers. It consists of:
 
 **Required exports (stable since 0.5.0):**
+- `plugin_create` — Create a plugin instance
 - `plugin_init` — Initialize a plugin instance
 - `plugin_call` — JSON message transport
 - `plugin_free_buffer` — Free Rust-allocated response buffers
 - `plugin_shutdown` — Graceful shutdown
-
-**Optional exports (feature-detected at runtime):**
-- `plugin_call_raw` / `rb_response_free` — Binary transport (since 0.5.0)
 - `plugin_set_log_level` — Runtime log level changes
 - `plugin_get_state` — Lifecycle state queries
 - `plugin_get_rejected_count` — Concurrency monitoring
+
+Every host refuses to load a library that lacks one of these.
+
+**Optional exports (feature-detected at runtime):**
+- `plugin_call_raw` / `rb_response_free` — Binary transport (since 0.5.0)
 
 Consumers check for optional symbols at load time. If a symbol is missing, the feature is unavailable but the plugin still works for JSON transport. This means consumers and plugins do not need to be at the same version — they just need ABI compatibility.
 

@@ -22,16 +22,18 @@ Every rustbridge plugin must export these symbols with C linkage:
 | `plugin_call` | `fn(FfiPluginHandle, *const c_char, *const u8, usize) -> FfiBuffer` | Make a synchronous request |
 | `plugin_free_buffer` | `fn(*mut FfiBuffer)` | Free a response buffer |
 | `plugin_shutdown` | `fn(FfiPluginHandle) -> bool` | Shutdown the plugin |
-
-## Optional Exports
-
-These symbols provide additional functionality:
-
-| Symbol | Signature | Description |
-|--------|-----------|-------------|
 | `plugin_set_log_level` | `fn(FfiPluginHandle, u8)` | Set log level dynamically |
 | `plugin_get_state` | `fn(FfiPluginHandle) -> u8` | Query lifecycle state |
 | `plugin_get_rejected_count` | `fn(FfiPluginHandle) -> u64` | Get rejected request count |
+
+Hosts refuse to load a library that lacks one of these.
+
+## Optional Exports
+
+Hosts load a plugin without these symbols, but cannot make binary transport calls to it:
+
+| Symbol | Signature | Description |
+|--------|-----------|-------------|
 | `plugin_call_raw` | `fn(FfiPluginHandle, u32, *const u8, usize) -> RbResponse` | Binary transport call |
 | `rb_response_free` | `fn(*mut RbResponse)` | Free a binary response |
 
