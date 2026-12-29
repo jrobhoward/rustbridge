@@ -137,11 +137,11 @@ public sealed class BundleLoader : IDisposable
 
     /// <summary>
     /// Create a unique directory under the system temp path, which is deleted when the program exits.
+    /// On Unix, only the current user can use it: another user could replace the library otherwise.
     /// </summary>
     private static string CreateTempDirectory()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "rustbridge-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(tempDir);
+        var tempDir = Directory.CreateTempSubdirectory("rustbridge-").FullName;
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try

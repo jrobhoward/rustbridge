@@ -557,6 +557,25 @@ public class BundleLoaderTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Extract___ToTempDirectory___DirectoryIsPrivate()
+    {
+        // Windows has no file modes. A user's temporary directory is private there
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var bundle = Path.Combine(_tempDir, "test.rbp");
+        File.WriteAllBytes(bundle, Convert.FromHexString(MalformedBundles["valid, bridge"].GetProperty("bundle").GetString()!));
+        using var loader = Unverified(bundle).Build();
+
+        var library = File.GetUnixFileMode(Path.GetDirectoryName(loader.ExtractLibrary())!);
+        var bridge = File.GetUnixFileMode(Path.GetDirectoryName(loader.ExtractJniBridge())!);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, library);
+        Assert.Equal(library, bridge);
+    }
+
     private static BundleLoader.Builder Unverified(string bundlePath) =>
         BundleLoader.Create().WithBundlePath(bundlePath).WithSignatureVerification(false);
 
