@@ -449,6 +449,101 @@ public class BundleLoaderTests : IDisposable
         return data;
     }
 
+    private static BundleLoader.Builder Unverified(string bundlePath) =>
+        BundleLoader.Create().WithBundlePath(bundlePath).WithSignatureVerification(false);
+
+    /// <summary>
+    /// A copy of the signed bundle, with spaces after its manifest to make it this many bytes long.
+    /// </summary>
+    private string CopyWithManifestOfSize(int size)
+    {
+        using var bundle = ZipFile.OpenRead(SignedBundle);
+        using var reader = new StreamReader(bundle.GetEntry("manifest.json")!.Open());
+        return CopyReplacing(SignedBundle, "manifest.json", reader.ReadToEnd().PadRight(size));
+    }
+
+    private static long SignedLibrarySize()
+    {
+        using var bundle = ZipFile.OpenRead(SignedBundle);
+        return bundle.GetEntry("lib/libtest.so")!.Length;
+    }
+
+    [Fact]
+    public void Build___ManifestAtSizeLimit___Succeeds()
+    {
+        var bundle = CopyWithManifestOfSize(16 * 1024 * 1024);
+
+        using var loader = Unverified(bundle).Build();
+
+        Assert.NotNull(loader.Manifest);
+    }
+
+    [Fact]
+    public void Build___ManifestOverSizeLimit___ThrowsIOException()
+    {
+        var bundle = CopyWithManifestOfSize(16 * 1024 * 1024 + 1);
+
+        var exception = Assert.Throws<IOException>(() => Unverified(bundle).Build());
+
+        Assert.Contains("manifest.json is larger than 16777216 bytes", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("manifest.json.minisig")]
+    [InlineData("lib/libtest.so.minisig")]
+    public void ExtractLibrary___SignatureOverSizeLimit___ThrowsIOException(string file)
+    {
+        var bundle = CopyReplacing(SignedBundle, file, new string(' ', 1024 * 1024 + 1));
+
+        var exception = Assert.Throws<IOException>(() =>
+        {
+            using var loader = BundleLoader.Create()
+                .WithBundlePath(bundle).WithTrustedPublicKey(SignedBundleKey).Build();
+            loader.ExtractLibrary(Path.Combine(_tempDir, "out"));
+        });
+
+        Assert.Contains($"{file} is larger than 1048576 bytes", exception.Message);
+    }
+
+    [Fact]
+    public void WithMaxFileSize___LibraryAtLimit___IsExtracted()
+    {
+        var size = SignedLibrarySize();
+        using var loader = Unverified(SignedBundle).WithMaxFileSize(size).Build();
+
+        var library = loader.ExtractLibrary(Path.Combine(_tempDir, "out"));
+
+        Assert.Equal(size, new FileInfo(library).Length);
+    }
+
+    [Fact]
+    public void WithMaxFileSize___LibraryOverLimit___WritesNothing()
+    {
+        var output = Path.Combine(_tempDir, "out");
+        using var loader = Unverified(SignedBundle).WithMaxFileSize(SignedLibrarySize() - 1).Build();
+
+        var exception = Assert.Throws<IOException>(() => loader.ExtractLibrary(output));
+
+        Assert.Contains("is larger than", exception.Message);
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public void WithMaxFileSize___LargestValue___ReadsFiles()
+    {
+        using var loader = Unverified(SignedBundle).WithMaxFileSize(long.MaxValue).Build();
+
+        var library = loader.ExtractLibrary(Path.Combine(_tempDir, "out"));
+
+        Assert.True(File.Exists(library));
+    }
+
+    [Fact]
+    public void WithMaxFileSize___Zero___ThrowsArgumentOutOfRangeException()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => BundleLoader.Create().WithMaxFileSize(0));
+    }
+
     [Fact]
     public void ReadSchema___ValidSchema___ReturnsContent()
     {

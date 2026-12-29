@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
@@ -492,6 +493,95 @@ class BundleLoaderTest {
                         }
                     }
                 }));
+    }
+
+    private static BundleLoader.Builder unverified(Path bundlePath) {
+        return BundleLoader.builder().bundlePath(bundlePath).verifySignatures(false);
+    }
+
+    /** A copy of the signed bundle, with spaces after its manifest to make it this many bytes long. */
+    private Path copyWithManifestOfSize(int size) throws IOException {
+        try (ZipFile bundle = new ZipFile(SIGNED_BUNDLE.toFile())) {
+            byte[] manifest = bundle.getInputStream(bundle.getEntry("manifest.json")).readAllBytes();
+            String padding = " ".repeat(size - manifest.length);
+            return copyReplacing(SIGNED_BUNDLE, "manifest.json", new String(manifest, StandardCharsets.UTF_8) + padding);
+        }
+    }
+
+    @Test
+    void build___manifest_at_size_limit___succeeds() throws IOException {
+        Path bundle = copyWithManifestOfSize(16 * 1024 * 1024);
+
+        try (BundleLoader loader = unverified(bundle).build()) {
+            assertNotNull(loader.getManifest());
+        }
+    }
+
+    @Test
+    void build___manifest_over_size_limit___throws_exception() throws IOException {
+        Path bundle = copyWithManifestOfSize(16 * 1024 * 1024 + 1);
+
+        IOException exception = assertThrows(IOException.class, () -> unverified(bundle).build());
+
+        assertTrue(exception.getMessage().contains("manifest.json is larger than 16777216 bytes"));
+    }
+
+    @Test
+    void extractLibrary___signature_over_size_limit___throws_exception() throws IOException {
+        for (String file : List.of("manifest.json.minisig", "lib/libtest.so.minisig")) {
+            Path bundle = copyReplacing(SIGNED_BUNDLE, file, " ".repeat(1024 * 1024 + 1));
+
+            IOException exception = assertThrows(IOException.class, () -> {
+                try (BundleLoader loader = BundleLoader.builder()
+                        .bundlePath(bundle).trustedPublicKey(SIGNED_BUNDLE_KEY).build()) {
+                    loader.extractLibrary(tempDir.resolve("out"));
+                }
+            });
+
+            assertTrue(exception.getMessage().contains(file + " is larger than 1048576 bytes"));
+        }
+    }
+
+    @Test
+    void maxFileSize___library_at_limit___is_extracted() throws Exception {
+        long size = signedLibrarySize();
+
+        try (BundleLoader loader = unverified(SIGNED_BUNDLE).maxFileSize(size).build()) {
+            Path library = loader.extractLibrary(tempDir.resolve("out"));
+
+            assertEquals(size, Files.size(library));
+        }
+    }
+
+    @Test
+    void maxFileSize___library_over_limit___writes_nothing() throws Exception {
+        try (BundleLoader loader = unverified(SIGNED_BUNDLE).maxFileSize(signedLibrarySize() - 1).build()) {
+            IOException exception = assertThrows(IOException.class,
+                    () -> loader.extractLibrary(tempDir.resolve("out")));
+
+            assertTrue(exception.getMessage().contains("is larger than"));
+            assertFalse(Files.exists(tempDir.resolve("out")));
+        }
+    }
+
+    @Test
+    void maxFileSize___larger_than_an_array___reads_files() throws Exception {
+        try (BundleLoader loader = unverified(SIGNED_BUNDLE).maxFileSize(Long.MAX_VALUE).build()) {
+            assertTrue(Files.exists(loader.extractLibrary(tempDir.resolve("out"))));
+        }
+    }
+
+    @Test
+    void maxFileSize___zero___throws_exception() {
+        BundleLoader.Builder builder = BundleLoader.builder();
+
+        assertThrows(IllegalArgumentException.class, () -> builder.maxFileSize(0));
+    }
+
+    private static long signedLibrarySize() throws IOException {
+        try (ZipFile bundle = new ZipFile(SIGNED_BUNDLE.toFile())) {
+            return bundle.getEntry("lib/libtest.so").getSize();
+        }
     }
 
     @Test

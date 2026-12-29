@@ -7,17 +7,34 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
 
+const (
+	// The largest manifest that is read, in bytes. The manifest is read before anything is
+	// verified, and a small bundle can contain a file that decompresses to many gigabytes.
+	maxManifestSize = 16 * 1024 * 1024
+
+	// The largest signature file that is read, in bytes.
+	maxSignatureSize = 1024 * 1024
+
+	// The largest other file that is read, in bytes, unless the host sets another limit.
+	defaultMaxFileSize = 1024 * 1024 * 1024
+)
+
+// errNotInBundle means that a bundle does not contain a file.
+var errNotInBundle = errors.New("file not found in bundle")
+
 // BundleLoader extracts and verifies .rbp plugin bundles.
 type BundleLoader struct {
 	verifySignatures         bool
 	trustedPublicKey         string
 	embeddedKeyIntegrityOnly bool
+	maxFileSize              int64 // 0 for the default
 }
 
 // BundleOption configures a BundleLoader.
@@ -47,6 +64,25 @@ func WithEmbeddedKeyIntegrityOnly() BundleOption {
 	return func(bl *BundleLoader) {
 		bl.embeddedKeyIntegrityOnly = true
 	}
+}
+
+// WithMaxFileSize sets the largest file to read from a bundle, in bytes once decompressed. The
+// default is 1 GiB, which a value of zero or less keeps. Reading a larger file fails.
+//
+// Files are read into memory before their checksum and signature are checked, so this also limits
+// how much memory a malicious bundle can use. It does not apply to the manifest (16 MiB) and
+// signatures (1 MiB).
+func WithMaxFileSize(bytes int64) BundleOption {
+	return func(bl *BundleLoader) {
+		bl.maxFileSize = max(bytes, 0)
+	}
+}
+
+func (bl *BundleLoader) fileSizeLimit() int64 {
+	if bl.maxFileSize == 0 {
+		return defaultMaxFileSize
+	}
+	return bl.maxFileSize
 }
 
 // NewBundleLoader creates a new BundleLoader with the given options.
@@ -142,7 +178,7 @@ func (bl *BundleLoader) GetManifest(bundlePath string) (*BundleManifest, error) 
 
 // readManifest reads the manifest, and verifies its signature if enabled.
 func (bl *BundleLoader) readManifest(z *zip.Reader) (*BundleManifest, error) {
-	manifestData, err := readZipEntry(z, "manifest.json")
+	manifestData, err := readZipEntry(z, "manifest.json", maxManifestSize)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +277,7 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 	}
 
 	// Read library data
-	libData, err := readZipEntry(&r.Reader, libraryPath)
+	libData, err := readZipEntry(&r.Reader, libraryPath, bl.fileSizeLimit())
 	if err != nil {
 		return "", err
 	}
@@ -315,9 +351,12 @@ func (bl *BundleLoader) verifiers(manifest *BundleManifest) ([]*MinisignVerifier
 // readSignature reads the signature of path that verifier checks.
 func readSignature(z *zip.Reader, path string, verifier *MinisignVerifier) (string, error) {
 	sigPath := path + verifier.signatureSuffix()
-	sigData, err := readZipEntry(z, sigPath)
-	if err != nil {
+	sigData, err := readZipEntry(z, sigPath, maxSignatureSize)
+	if errors.Is(err, errNotInBundle) {
 		return "", fmt.Errorf("signature verification enabled but %s not found in bundle", sigPath)
+	}
+	if err != nil {
+		return "", err
 	}
 	return string(sigData), nil
 }
@@ -368,8 +407,8 @@ func (bl *BundleLoader) verifyLibrarySignature(z *zip.Reader, manifest *BundleMa
 	return nil
 }
 
-// readZipEntry reads a file from a zip archive by path.
-func readZipEntry(z *zip.Reader, path string) ([]byte, error) {
+// readZipEntry reads a file from a zip archive by path, if it is not larger than limit bytes.
+func readZipEntry(z *zip.Reader, path string, limit int64) ([]byte, error) {
 	for _, f := range z.File {
 		if f.Name == path {
 			rc, err := f.Open()
@@ -377,14 +416,18 @@ func readZipEntry(z *zip.Reader, path string) ([]byte, error) {
 				return nil, fmt.Errorf("failed to open %s in bundle: %w", path, err)
 			}
 			defer rc.Close()
-			data, err := io.ReadAll(rc)
+			// Counts the bytes, because the size that the archive states can be wrong
+			data, err := io.ReadAll(io.LimitReader(rc, min(limit, math.MaxInt64-1)+1))
 			if err != nil {
 				return nil, fmt.Errorf("failed to read %s in bundle: %w", path, err)
+			}
+			if int64(len(data)) > limit {
+				return nil, fmt.Errorf("%s is larger than %d bytes", path, limit)
 			}
 			return data, nil
 		}
 	}
-	return nil, fmt.Errorf("file not found in bundle: %s", path)
+	return nil, fmt.Errorf("%w: %s", errNotInBundle, path)
 }
 
 // verifyChecksum verifies a SHA256 checksum. Handles both "sha256:xxx" and raw "xxx" formats.

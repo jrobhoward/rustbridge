@@ -44,10 +44,21 @@ public sealed class BundleLoader : IDisposable
     private static readonly Regex UnsafeSchemaName =
         new(@"[:\x00]|(?:^|[/\\])[. ]*(?:[/\\]|\z)", RegexOptions.CultureInvariant);
 
+    // The largest manifest that is read, in bytes. The manifest is read before anything is
+    // verified, and a small bundle can contain a file that decompresses to many gigabytes.
+    private const long MaxManifestSize = 16L * 1024 * 1024;
+
+    // The largest signature file that is read, in bytes
+    private const long MaxSignatureSize = 1024L * 1024;
+
+    // The largest other file that is read, in bytes, unless the host sets another limit
+    private const long DefaultMaxFileSize = 1024L * 1024 * 1024;
+
     private readonly string _bundlePath;
     private readonly bool _verifySignatures;
     private readonly string? _trustedPublicKey;
     private readonly bool _embeddedKeyIntegrityOnly;
+    private readonly long _maxFileSize;
     private readonly ZipArchive _zipArchive;
     private readonly FileStream _fileStream;
     private bool _disposed;
@@ -63,6 +74,7 @@ public sealed class BundleLoader : IDisposable
         _verifySignatures = builder.VerifySignatures;
         _trustedPublicKey = builder.TrustedPublicKey;
         _embeddedKeyIntegrityOnly = builder.EmbeddedKeyIntegrityOnly;
+        _maxFileSize = builder.MaxFileSize;
 
         _fileStream = new FileStream(_bundlePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         _zipArchive = new ZipArchive(_fileStream, ZipArchiveMode.Read);
@@ -342,7 +354,7 @@ public sealed class BundleLoader : IDisposable
         var libEntry = _zipArchive.GetEntry(libraryPath)
             ?? throw new IOException($"JNI bridge library not found in bundle: {libraryPath}");
 
-        var libData = ReadZipEntry(libEntry);
+        var libData = ReadZipEntry(libEntry, _maxFileSize);
 
         // Verify checksum
         if (!VerifyChecksum(libData, checksum))
@@ -408,7 +420,7 @@ public sealed class BundleLoader : IDisposable
         var libEntry = _zipArchive.GetEntry(libraryPath)
             ?? throw new IOException($"Library not found in bundle: {libraryPath}");
 
-        var libData = ReadZipEntry(libEntry);
+        var libData = ReadZipEntry(libEntry, _maxFileSize);
 
         // Verify checksum
         if (!VerifyChecksum(libData, checksum))
@@ -497,7 +509,7 @@ public sealed class BundleLoader : IDisposable
         var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path)
             ?? throw new IOException($"Schema file not found in bundle: {schemaInfo.Path}");
 
-        var schemaData = ReadZipEntry(schemaEntry);
+        var schemaData = ReadZipEntry(schemaEntry, _maxFileSize);
 
         // Verify checksum
         if (!VerifyChecksum(schemaData, schemaInfo.Checksum))
@@ -528,7 +540,7 @@ public sealed class BundleLoader : IDisposable
         var schemaEntry = _zipArchive.GetEntry(schemaInfo.Path)
             ?? throw new IOException($"Schema file not found in bundle: {schemaInfo.Path}");
 
-        var schemaData = ReadZipEntry(schemaEntry);
+        var schemaData = ReadZipEntry(schemaEntry, _maxFileSize);
 
         // Verify checksum
         if (!VerifyChecksum(schemaData, schemaInfo.Checksum))
@@ -560,7 +572,7 @@ public sealed class BundleLoader : IDisposable
         var manifestEntry = _zipArchive.GetEntry("manifest.json")
             ?? throw new IOException("manifest.json not found in bundle");
 
-        var manifestData = ReadZipEntry(manifestEntry);
+        var manifestData = ReadZipEntry(manifestEntry, MaxManifestSize);
 
         var options = new JsonSerializerOptions
         {
@@ -629,7 +641,7 @@ public sealed class BundleLoader : IDisposable
         var sigEntry = _zipArchive.GetEntry(sigPath)
             ?? throw new IOException(
                 $"Signature verification enabled but {sigPath} not found in bundle");
-        return System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry));
+        return System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry, MaxSignatureSize));
     }
 
     private void VerifyManifestSignature()
@@ -638,7 +650,7 @@ public sealed class BundleLoader : IDisposable
 
         // Read manifest data
         var manifestEntry = _zipArchive.GetEntry("manifest.json")!;
-        var manifestData = ReadZipEntry(manifestEntry);
+        var manifestData = ReadZipEntry(manifestEntry, MaxManifestSize);
 
         foreach (var verifier in verifiers)
         {
@@ -660,11 +672,24 @@ public sealed class BundleLoader : IDisposable
         }
     }
 
-    private static byte[] ReadZipEntry(ZipArchiveEntry entry)
+    /// <summary>
+    /// Read a file from the archive, if it is not larger than <paramref name="limit"/> bytes.
+    /// </summary>
+    private static byte[] ReadZipEntry(ZipArchiveEntry entry, long limit)
     {
         using var stream = entry.Open();
         using var memoryStream = new MemoryStream();
-        stream.CopyTo(memoryStream);
+        var buffer = new byte[81920];
+        int count;
+        while ((count = stream.Read(buffer)) > 0)
+        {
+            // Counts the bytes, because the size that the archive states can be wrong
+            if (memoryStream.Length + count > limit)
+            {
+                throw new IOException($"{entry.FullName} is larger than {limit} bytes");
+            }
+            memoryStream.Write(buffer, 0, count);
+        }
         return memoryStream.ToArray();
     }
 
@@ -715,6 +740,7 @@ public sealed class BundleLoader : IDisposable
         internal bool VerifySignatures { get; private set; } = true; // Secure by default
         internal string? TrustedPublicKey { get; private set; }
         internal bool EmbeddedKeyIntegrityOnly { get; private set; }
+        internal long MaxFileSize { get; private set; } = DefaultMaxFileSize;
 
         /// <summary>
         /// Set the path to the bundle file.
@@ -770,6 +796,27 @@ public sealed class BundleLoader : IDisposable
         public Builder WithEmbeddedKeyIntegrityOnly(bool integrityOnly)
         {
             EmbeddedKeyIntegrityOnly = integrityOnly;
+            return this;
+        }
+
+        /// <summary>
+        /// Set the largest file to read from the bundle, in bytes once decompressed.
+        /// <para>
+        /// Default: 1 GiB. Reading a larger file throws an <see cref="IOException"/>. A file must
+        /// also fit in a byte array, so it cannot be larger than about 2 GiB.
+        /// </para>
+        /// <para>
+        /// Files are read into memory before their checksum and signature are checked, so this
+        /// also limits how much memory a malicious bundle can use. It does not apply to the
+        /// manifest (16 MiB) and signatures (1 MiB).
+        /// </para>
+        /// </summary>
+        /// <param name="bytes">The limit.</param>
+        /// <exception cref="ArgumentOutOfRangeException">If <paramref name="bytes"/> is not positive.</exception>
+        public Builder WithMaxFileSize(long bytes)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+            MaxFileSize = bytes;
             return this;
         }
 

@@ -10,6 +10,10 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ## [Unreleased]
 
+### Added
+- **All**: A limit on the size of the files that loaders read from a bundle: 1 GiB for libraries and other files, which hosts can change with `BundleLoader::set_max_file_size` (Rust), `maxFileSize` (Java/Kotlin), `WithMaxFileSize` (C#, Go) or `max_file_size` (Python), 16 MiB for the manifest and 1 MiB for signatures. See [Size Limits](./docs/BUNDLE_FORMAT.md#size-limits) and Security below
+- **Rust**: `BundleError::FileTooLarge`
+
 ### Changed
 - **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
 - **Rust/Erlang**: `NativePluginLoader::load_bundle`, `load_bundle_with_config` and `load_bundle_variant_with_config`, and `rustbridge_plugin:start_link_bundle` in Erlang, extract the library to a new directory in the system's temporary directory instead of `.rustbridge-cache` next to the bundle (see Security below). It is deleted when the plugin is dropped or the process exits (on Windows, only when the plugin is dropped). Bundles can now be loaded from a read-only directory. You can delete `.rustbridge-cache` directories that earlier versions left behind. If `/tmp` is mounted with `noexec`, set `TMPDIR` to another directory, or use `load_bundle_to_dir` in Rust
@@ -21,6 +25,8 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 ### Security
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) no longer writes outside the output directory when the manifest's name for a schema is a path such as `../../messages.h` or an absolute path. It could overwrite any file the host can write to. It now throws `IOException`, or `PluginException` in Python. On every OS, a name is refused if it has an empty, `.` or `..` part, a `:` or a NUL character. A bundle checked against a trusted key was not affected, unless the key's owner made it so. The other packages do not extract schemas
 - **Rust/Erlang**: Another user of the computer can no longer replace a bundle's library between the check of its signature and loading it, if they can write to the directory that the bundle is in. The library was extracted to a predictable path there, `.rustbridge-cache/<name>/<version>/release-0`, and then loaded from it, so even a host that checks bundles against a trusted key could load a library that its owner did not sign
+- **All**: A small bundle can no longer make a loader use many gigabytes of memory. The manifest and signatures are decompressed before the bundle is verified, and there was no limit on their size, so a trusted key did not help: a 3 KB bundle made the Rust loader use 8 GB, for example. The loaders now refuse files over the limits above
+- **Python**: Bundles compressed with bzip2 or LZMA are refused, because Python's `zipfile` cannot limit how much of them it decompresses at a time. `rustbridge` has never written such bundles
 
 ## 2026-12-28 — Java/Kotlin 2.1.1
 

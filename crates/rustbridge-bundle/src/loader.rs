@@ -11,6 +11,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use zip::ZipArchive;
 
+/// The largest manifest that is read, in bytes. The manifest is read before anything is
+/// verified, and a small bundle can contain a file that decompresses to many gigabytes.
+const MAX_MANIFEST_SIZE: u64 = 16 * 1024 * 1024;
+
+/// The largest signature file that is read, in bytes.
+const MAX_SIGNATURE_SIZE: u64 = 1024 * 1024;
+
+/// The largest other file that is read, in bytes, unless the host sets another limit.
+const DEFAULT_MAX_FILE_SIZE: u64 = 1024 * 1024 * 1024;
+
 /// How to check a bundle's signatures.
 ///
 /// Only [`TrustedKey`](Self::TrustedKey) shows who made the bundle.
@@ -60,30 +70,45 @@ pub enum SignatureCheck<'a> {
 pub struct BundleLoader {
     archive: ZipArchive<File>,
     manifest: Manifest,
+    max_file_size: u64,
 }
 
 impl BundleLoader {
     /// Open a bundle file for reading.
+    ///
+    /// Fails with [`BundleError::FileTooLarge`] if the manifest is larger than 16 MiB.
     pub fn open<P: AsRef<Path>>(path: P) -> BundleResult<Self> {
         let path = path.as_ref();
         let file = File::open(path)?;
         let mut archive = ZipArchive::new(file).map_err(archive_error)?;
 
         // Read and parse manifest
-        let manifest = {
-            let mut manifest_file = archive.by_name(MANIFEST_FILE).map_err(|_| {
-                BundleError::MissingFile(format!("{MANIFEST_FILE} not found in bundle"))
-            })?;
-
-            let mut manifest_json = String::new();
-            manifest_file.read_to_string(&mut manifest_json)?;
-            Manifest::from_json(&manifest_json)?
-        };
+        if archive.index_for_name(MANIFEST_FILE).is_none() {
+            return Err(BundleError::MissingFile(format!(
+                "{MANIFEST_FILE} not found in bundle"
+            )));
+        }
+        let manifest_json = read_entry(&mut archive, MANIFEST_FILE, MAX_MANIFEST_SIZE)?;
+        let manifest = Manifest::from_json(&into_string(manifest_json)?)?;
 
         // Validate manifest
         manifest.validate()?;
 
-        Ok(Self { archive, manifest })
+        Ok(Self {
+            archive,
+            manifest,
+            max_file_size: DEFAULT_MAX_FILE_SIZE,
+        })
+    }
+
+    /// Set the largest file to read from the bundle, in bytes once decompressed. The default is
+    /// 1 GiB. Reading a larger one fails with [`BundleError::FileTooLarge`].
+    ///
+    /// Files are read into memory before their checksum and signature are checked, so this also
+    /// limits how much memory a malicious bundle can use. It does not apply to the manifest
+    /// (16 MiB) and signatures (1 MiB).
+    pub fn set_max_file_size(&mut self, bytes: u64) {
+        self.max_file_size = bytes;
     }
 
     /// Get the bundle manifest.
@@ -187,26 +212,12 @@ impl BundleLoader {
 
     /// Read a file from the bundle as bytes.
     pub fn read_file(&mut self, path: &str) -> BundleResult<Vec<u8>> {
-        let mut file = self
-            .archive
-            .by_name(path)
-            .map_err(|_| BundleError::MissingFile(format!("File not found in bundle: {path}")))?;
-
-        let mut contents = Vec::new();
-        file.read_to_end(&mut contents)?;
-        Ok(contents)
+        read_entry(&mut self.archive, path, self.max_file_size)
     }
 
     /// Read a file from the bundle as a string.
     pub fn read_file_string(&mut self, path: &str) -> BundleResult<String> {
-        let mut file = self
-            .archive
-            .by_name(path)
-            .map_err(|_| BundleError::MissingFile(format!("File not found in bundle: {path}")))?;
-
-        let mut contents = String::new();
-        file.read_to_string(&mut contents)?;
-        Ok(contents)
+        into_string(self.read_file(path)?)
     }
 
     /// List all files in the bundle.
@@ -315,7 +326,8 @@ impl BundleLoader {
         algorithm: Algorithm,
         public_key: &str,
     ) -> BundleResult<()> {
-        let sig_data = self.read_file(&algorithm.signature_path(path))?;
+        let sig_path = algorithm.signature_path(path);
+        let sig_data = read_entry(&mut self.archive, &sig_path, MAX_SIGNATURE_SIZE)?;
         let signature = String::from_utf8(sig_data).map_err(|e| {
             BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
         })?;
@@ -404,6 +416,33 @@ impl BundleLoader {
 
         Ok(output_path)
     }
+}
+
+/// Read a file from the archive, if it is not larger than `limit` bytes.
+fn read_entry(archive: &mut ZipArchive<File>, path: &str, limit: u64) -> BundleResult<Vec<u8>> {
+    let file = archive
+        .by_name(path)
+        .map_err(|_| BundleError::MissingFile(format!("File not found in bundle: {path}")))?;
+
+    // Counts the bytes, because the size that the archive states can be wrong
+    let mut contents = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut contents)?;
+    if contents.len() as u64 > limit {
+        return Err(BundleError::FileTooLarge(format!(
+            "{path} is larger than {limit} bytes"
+        )));
+    }
+    Ok(contents)
+}
+
+fn into_string(contents: Vec<u8>) -> BundleResult<String> {
+    String::from_utf8(contents).map_err(|e| {
+        BundleError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            e.utf8_error(),
+        ))
+    })
 }
 
 /// Put a file with these contents at `path`.

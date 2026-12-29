@@ -682,3 +682,79 @@ class TestBundleLoaderSlhDsaSignatures:
 
         assert manifest.public_key is None
         assert manifest.slh_dsa_public_key == SLH_DSA_KEY
+
+
+class TestBundleLoaderSizeLimits:
+    """Tests for the limits on the size of the files in a bundle, once decompressed."""
+
+    @staticmethod
+    def _read(name: str) -> bytes:
+        with zipfile.ZipFile(SIGNED_BUNDLE) as bundle:
+            return bundle.read(name)
+
+    def test_get_manifest___manifest_at_size_limit___succeeds(self, tmp_path: Path) -> None:
+        manifest = self._read("manifest.json").ljust(16 * 1024 * 1024)
+        bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, "manifest.json", manifest)
+
+        result = BundleLoader(verify_signatures=False).get_manifest(bundle)
+
+        assert result.platforms
+
+    def test_get_manifest___manifest_over_size_limit___raises_exception(self, tmp_path: Path) -> None:
+        manifest = self._read("manifest.json").ljust(16 * 1024 * 1024 + 1)
+        bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, "manifest.json", manifest)
+        loader = BundleLoader(verify_signatures=False)
+
+        with pytest.raises(PluginException, match="manifest.json is larger than 16777216 bytes"):
+            loader.get_manifest(bundle)
+
+    @pytest.mark.parametrize("file", ["manifest.json.minisig", "lib/libtest.so.minisig"])
+    def test_extract_library___signature_over_size_limit___raises_exception(
+        self, file: str, tmp_path: Path
+    ) -> None:
+        bundle = _copy_replacing(SIGNED_BUNDLE, tmp_path, file, b" " * (1024 * 1024 + 1))
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        with pytest.raises(PluginException, match=f"{file} is larger than 1048576 bytes"):
+            loader.extract_library(bundle, tmp_path)
+
+    def test_max_file_size___library_at_limit___is_extracted(self, tmp_path: Path) -> None:
+        contents = self._read("lib/libtest.so")
+        loader = BundleLoader(verify_signatures=False, max_file_size=len(contents))
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.read_bytes() == contents
+
+    def test_max_file_size___library_over_limit___writes_nothing(self, tmp_path: Path) -> None:
+        size = len(self._read("lib/libtest.so"))
+        loader = BundleLoader(verify_signatures=False, max_file_size=size - 1)
+
+        with pytest.raises(PluginException, match="is larger than"):
+            loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_max_file_size___larger_than_sys_maxsize___reads_files(self, tmp_path: Path) -> None:
+        loader = BundleLoader(verify_signatures=False, max_file_size=2**64)
+
+        library = loader.extract_library(SIGNED_BUNDLE, tmp_path)
+
+        assert library.exists()
+
+    def test_max_file_size___zero___raises_value_error(self) -> None:
+        with pytest.raises(ValueError, match="max_file_size"):
+            BundleLoader(verify_signatures=False, max_file_size=0)
+
+    # zipfile decompresses these in chunks of any size, so no limit would hold
+    @pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+    def test_get_manifest___other_compression___raises_exception(
+        self, compression: int, tmp_path: Path
+    ) -> None:
+        bundle = tmp_path / "test.rbp"
+        with zipfile.ZipFile(bundle, "w", compression) as zf:
+            zf.writestr("manifest.json", self._read("manifest.json"))
+        loader = BundleLoader(verify_signatures=False)
+
+        with pytest.raises(PluginException, match="compression"):
+            loader.get_manifest(bundle)

@@ -58,6 +58,36 @@ my-plugin-1.0.0.rbp
 │   └── sbom.spdx.json               # SPDX format
 ```
 
+Files must be stored uncompressed or compressed with Deflate, which is what the CLI writes.
+Loaders may refuse any other compression method.
+
+### Size Limits
+
+A small bundle can contain files that decompress to many gigabytes, and loaders read files into
+memory before they can check them. So they refuse files larger than this, once decompressed:
+
+| File | Limit |
+|------|-------|
+| `manifest.json` | 16 MiB |
+| Signatures | 1 MiB each |
+| Libraries and other files | 1 GiB each, unless the host sets another limit |
+
+| Host | Set the limit for libraries and other files |
+|------|---------------------------------------------|
+| Rust | `BundleLoader::set_max_file_size(bytes)` in `rustbridge-bundle` |
+| Java/Kotlin | `BundleLoader.builder().maxFileSize(bytes)` |
+| C# | `BundleLoader.Create().WithMaxFileSize(bytes)` |
+| Python | `BundleLoader(max_file_size=bytes)` |
+| Go | `NewBundleLoader(WithMaxFileSize(bytes))` |
+
+- While it reads a file, a loader can use up to about 2.5 times the file's size in memory. Set a
+  lower limit if you load bundles that you do not trust.
+- Java and C# cannot read a file larger than about 2 GiB, whatever the limit.
+- `NativePluginLoader::load_bundle` in Rust and `rustbridge_plugin:start_link_bundle` in Erlang always
+  use 1 GiB. To load a larger library, extract it first, with `rustbridge bundle extract` or the
+  Rust `BundleLoader`, and load the extracted file.
+- The CLI limits only the manifest and signatures.
+
 ## Manifest Schema
 
 The `manifest.json` file describes the bundle contents:

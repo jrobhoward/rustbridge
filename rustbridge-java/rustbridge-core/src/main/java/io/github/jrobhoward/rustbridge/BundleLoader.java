@@ -54,10 +54,26 @@ public class BundleLoader implements AutoCloseable {
     private static final Pattern UNSAFE_SCHEMA_NAME =
             Pattern.compile("[:\\x00]|(?:^|[/\\\\])[. ]*(?:[/\\\\]|\\z)");
 
+    /**
+     * The largest manifest that is read, in bytes. The manifest is read before anything is
+     * verified, and a small bundle can contain a file that decompresses to many gigabytes.
+     */
+    private static final long MAX_MANIFEST_SIZE = 16L * 1024 * 1024;
+
+    /** The largest signature file that is read, in bytes. */
+    private static final long MAX_SIGNATURE_SIZE = 1024L * 1024;
+
+    /** The largest other file that is read, in bytes, unless the host sets another limit. */
+    private static final long DEFAULT_MAX_FILE_SIZE = 1024L * 1024 * 1024;
+
+    /** The largest file that fits in a byte array, with one byte to spare to notice a larger one. */
+    private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 9;
+
     private final Path bundlePath;
     private final boolean verifySignatures;
     private final String trustedPublicKey;
     private final boolean embeddedKeyIntegrityOnly;
+    private final long maxFileSize;
     private final ZipFile zipFile;
     private final BundleManifest manifest;
 
@@ -66,6 +82,7 @@ public class BundleLoader implements AutoCloseable {
         this.verifySignatures = builder.verifySignatures;
         this.trustedPublicKey = builder.trustedPublicKey;
         this.embeddedKeyIntegrityOnly = builder.embeddedKeyIntegrityOnly;
+        this.maxFileSize = builder.maxFileSize;
         this.zipFile = new ZipFile(bundlePath.toFile());
 
         try {
@@ -75,7 +92,7 @@ public class BundleLoader implements AutoCloseable {
             if (verifySignatures) {
                 verifyManifestSignature();
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | Error e) {
             // Ensure ZipFile is closed if construction fails
             zipFile.close();
             throw e;
@@ -284,7 +301,7 @@ public class BundleLoader implements AutoCloseable {
             throw new IOException("Library not found in bundle: " + libraryPath);
         }
 
-        byte[] libData = readZipEntry(libEntry);
+        byte[] libData = readZipEntry(libEntry, maxFileSize);
 
         // Verify checksum
         if (!verifyChecksum(libData, checksum)) {
@@ -379,7 +396,7 @@ public class BundleLoader implements AutoCloseable {
             throw new IOException("Schema file not found in bundle: " + schemaInfo.path());
         }
 
-        byte[] schemaData = readZipEntry(schemaEntry);
+        byte[] schemaData = readZipEntry(schemaEntry, maxFileSize);
 
         // Verify checksum
         if (!verifyChecksum(schemaData, schemaInfo.checksum())) {
@@ -421,7 +438,7 @@ public class BundleLoader implements AutoCloseable {
             throw new IOException("Schema file not found in bundle: " + schemaInfo.path());
         }
 
-        byte[] schemaData = readZipEntry(schemaEntry);
+        byte[] schemaData = readZipEntry(schemaEntry, maxFileSize);
 
         // Verify checksum
         if (!verifyChecksum(schemaData, schemaInfo.checksum())) {
@@ -447,7 +464,7 @@ public class BundleLoader implements AutoCloseable {
             throw new IOException("manifest.json not found in bundle");
         }
 
-        byte[] manifestData = readZipEntry(manifestEntry);
+        byte[] manifestData = readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
         try {
             return JsonMapper.getInstance().readValue(manifestData, BundleManifest.class);
         } catch (Exception e) {
@@ -512,7 +529,7 @@ public class BundleLoader implements AutoCloseable {
                     "Signature verification enabled but " + sigPath + " not found in bundle"
             );
         }
-        return new String(readZipEntry(sigEntry), StandardCharsets.UTF_8);
+        return new String(readZipEntry(sigEntry, MAX_SIGNATURE_SIZE), StandardCharsets.UTF_8);
     }
 
     /**
@@ -523,7 +540,7 @@ public class BundleLoader implements AutoCloseable {
 
         // Read manifest data
         ZipEntry manifestEntry = zipFile.getEntry("manifest.json");
-        byte[] manifestData = readZipEntry(manifestEntry);
+        byte[] manifestData = readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
 
         for (MinisignVerifier verifier : verifiers) {
             String signature = readSignature("manifest.json", verifier);
@@ -551,17 +568,17 @@ public class BundleLoader implements AutoCloseable {
     }
 
     /**
-     * Read a zip entry into a byte array.
+     * Read a zip entry into a byte array, if it is not larger than {@code limit} bytes.
      */
-    private byte[] readZipEntry(ZipEntry entry) throws IOException {
+    private byte[] readZipEntry(ZipEntry entry, long limit) throws IOException {
+        int max = (int) Math.min(limit, MAX_ARRAY_SIZE);
         try (InputStream is = zipFile.getInputStream(entry)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int len;
-            while ((len = is.read(buffer)) != -1) {
-                baos.write(buffer, 0, len);
+            // Counts the bytes, because the size that the archive states can be wrong
+            byte[] data = is.readNBytes(max + 1);
+            if (data.length > max) {
+                throw new IOException(entry.getName() + " is larger than " + max + " bytes");
             }
-            return baos.toByteArray();
+            return data;
         }
     }
 
@@ -623,6 +640,7 @@ public class BundleLoader implements AutoCloseable {
         private boolean verifySignatures = true; // Secure by default
         private String trustedPublicKey;
         private boolean embeddedKeyIntegrityOnly;
+        private long maxFileSize = DEFAULT_MAX_FILE_SIZE;
 
         /**
          * Set the path to the bundle file.
@@ -679,6 +697,27 @@ public class BundleLoader implements AutoCloseable {
          */
         public @NotNull Builder embeddedKeyIntegrityOnly(boolean integrityOnly) {
             this.embeddedKeyIntegrityOnly = integrityOnly;
+            return this;
+        }
+
+        /**
+         * Set the largest file to read from the bundle, in bytes once decompressed.
+         *
+         * <p>Default: 1 GiB. Reading a larger file throws an {@link IOException}. A file must also
+         * fit in a byte array, so it cannot be larger than about 2 GiB.
+         *
+         * <p>Files are read into memory before their checksum and signature are checked, so this
+         * also limits how much memory a malicious bundle can use. It does not apply to the manifest
+         * (16 MiB) and signatures (1 MiB).
+         *
+         * @param bytes the limit
+         * @throws IllegalArgumentException if {@code bytes} is not positive
+         */
+        public @NotNull Builder maxFileSize(long bytes) {
+            if (bytes <= 0) {
+                throw new IllegalArgumentException("maxFileSize must be positive: " + bytes);
+            }
+            this.maxFileSize = bytes;
             return this;
         }
 

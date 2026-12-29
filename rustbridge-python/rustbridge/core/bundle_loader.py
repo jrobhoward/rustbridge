@@ -9,6 +9,7 @@ import platform
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -28,6 +29,16 @@ if TYPE_CHECKING:
 # Windows ignores spaces and dots at the end of a part, so ".. " counts as "..". The rule is the
 # same on every OS and in every loader: see schema_names.json in rustbridge-bundle's test data.
 _UNSAFE_SCHEMA_NAME = re.compile(r"[:\x00]|(?:^|[/\\])[. ]*(?:[/\\]|\Z)")
+
+# The largest manifest that is read, in bytes. The manifest is read before anything is
+# verified, and a small bundle can contain a file that decompresses to many gigabytes.
+_MAX_MANIFEST_SIZE = 16 * 1024 * 1024
+
+# The largest signature file that is read, in bytes
+_MAX_SIGNATURE_SIZE = 1024 * 1024
+
+# The largest other file that is read, in bytes, unless the host sets another limit
+_DEFAULT_MAX_FILE_SIZE = 1024 * 1024 * 1024
 
 # Type alias for log callback
 LogCallbackFn = Callable[["LogLevel", str, str], None]
@@ -79,6 +90,7 @@ class BundleLoader:
         verify_signatures: bool = True,
         trusted_public_key: str | None = None,
         embedded_key_integrity_only: bool = False,
+        max_file_size: int = _DEFAULT_MAX_FILE_SIZE,
     ) -> None:
         """
         Create a new BundleLoader.
@@ -92,7 +104,18 @@ class BundleLoader:
             embedded_key_integrity_only: Without a trusted_public_key, verify signatures
                 against the keys inside the bundle, of every algorithm it has a key for. This detects corruption, but not tampering:
                 anyone can change a bundle and sign it again with their own key.
+            max_file_size: The largest file to read from a bundle, in bytes once decompressed
+                (default: 1 GiB). Reading a larger one raises PluginException. Files are read
+                into memory before their checksum and signature are checked, so this also limits
+                how much memory a malicious bundle can use. It does not apply to the manifest
+                (16 MiB) and signatures (1 MiB).
+
+        Raises:
+            ValueError: If max_file_size is not positive.
         """
+        if max_file_size <= 0:
+            raise ValueError(f"max_file_size must be positive: {max_file_size}")
+        self._max_file_size = max_file_size
         self._verify_signatures = verify_signatures
         self._trusted_public_key = trusted_public_key
         self._embedded_key_integrity_only = embedded_key_integrity_only
@@ -311,7 +334,7 @@ class BundleLoader:
                 )
 
             # Read library data
-            lib_data = self._read_zip_entry(zip_file, library_path)
+            lib_data = self._read_zip_entry(zip_file, library_path, self._max_file_size)
 
             # Verify checksum
             if not self._verify_checksum(lib_data, checksum):
@@ -574,7 +597,7 @@ class BundleLoader:
                 )
 
             # Read library data
-            lib_data = self._read_zip_entry(zip_file, library_path)
+            lib_data = self._read_zip_entry(zip_file, library_path, self._max_file_size)
 
             # Verify checksum
             if not self._verify_checksum(lib_data, checksum):
@@ -692,7 +715,9 @@ class BundleLoader:
                 )
 
             # Read schema data
-            schema_data = self._read_zip_entry(zip_file, schema_info.path)
+            schema_data = self._read_zip_entry(
+                zip_file, schema_info.path, self._max_file_size
+            )
 
             # Verify checksum
             if not self._verify_checksum(schema_data, schema_info.checksum):
@@ -729,7 +754,9 @@ class BundleLoader:
                 raise PluginException(f"Schema not found in bundle: {schema_name}")
 
             # Read schema data
-            schema_data = self._read_zip_entry(zip_file, schema_info.path)
+            schema_data = self._read_zip_entry(
+                zip_file, schema_info.path, self._max_file_size
+            )
 
             # Verify checksum
             if not self._verify_checksum(schema_data, schema_info.checksum):
@@ -765,7 +792,7 @@ class BundleLoader:
 
     def _load_manifest(self, zip_file: zipfile.ZipFile) -> BundleManifest:
         """Load the manifest from a zip file, and verify its signature if enabled."""
-        manifest_data = self._read_zip_entry(zip_file, "manifest.json")
+        manifest_data = self._read_zip_entry(zip_file, "manifest.json", _MAX_MANIFEST_SIZE)
         manifest = BundleManifest.from_json(manifest_data.decode("utf-8"))
         if self._verify_signatures:
             self._verify_manifest_signature(zip_file, manifest)
@@ -806,13 +833,11 @@ class BundleLoader:
     ) -> str:
         """Read the signature of path that verifier checks."""
         sig_path = path + verifier.signature_suffix
-        try:
-            sig_data = self._read_zip_entry(zip_file, sig_path)
-        except PluginException:
+        if sig_path not in zip_file.namelist():
             raise PluginException(
                 f"Signature verification enabled but {sig_path} not found in bundle"
-            ) from None
-        return sig_data.decode("utf-8")
+            )
+        return self._read_zip_entry(zip_file, sig_path, _MAX_SIGNATURE_SIZE).decode("utf-8")
 
     def _verify_manifest_signature(
         self, zip_file: zipfile.ZipFile, manifest: BundleManifest
@@ -821,7 +846,7 @@ class BundleLoader:
         verifiers = self._verifiers(manifest)
 
         # Read manifest data
-        manifest_data = self._read_zip_entry(zip_file, "manifest.json")
+        manifest_data = self._read_zip_entry(zip_file, "manifest.json", _MAX_MANIFEST_SIZE)
 
         for verifier in verifiers:
             signature = self._read_signature(zip_file, "manifest.json", verifier)
@@ -844,12 +869,24 @@ class BundleLoader:
                 )
 
     @staticmethod
-    def _read_zip_entry(zip_file: zipfile.ZipFile, path: str) -> bytes:
-        """Read a file from the zip archive."""
+    def _read_zip_entry(zip_file: zipfile.ZipFile, path: str, limit: int) -> bytes:
+        """Read a file from the zip archive, if it is not larger than limit bytes."""
         try:
-            return zip_file.read(path)
+            info = zip_file.getinfo(path)
         except KeyError:
-            raise PluginException(f"File not found in bundle: {path}")
+            raise PluginException(f"File not found in bundle: {path}") from None
+        # The other formats are decompressed in chunks of any size, whatever size is asked for
+        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise PluginException(
+                f"{path} uses an unsupported compression method: {info.compress_type}"
+            )
+        limit = min(limit, sys.maxsize - 1)
+        with zip_file.open(info) as file:
+            # Counts the bytes, because the size that the archive states can be wrong
+            data = file.read(limit + 1)
+        if len(data) > limit:
+            raise PluginException(f"{path} is larger than {limit} bytes")
+        return data
 
     @staticmethod
     def _verify_checksum(data: bytes, expected_checksum: str) -> bool:

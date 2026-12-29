@@ -657,3 +657,86 @@ fn roundtrip___bundle_with_schemas___preserves_schema_info() {
         "#pragma once"
     );
 }
+
+/// The manifest of a test bundle, with spaces after it to make it `len` bytes long
+fn padded_manifest(name: &str, len: u64) -> Vec<u8> {
+    let mut manifest = BundleLoader::open(testdata(name))
+        .unwrap()
+        .read_file(MANIFEST_FILE)
+        .unwrap();
+    manifest.resize(usize::try_from(len).unwrap(), b' ');
+    manifest
+}
+
+#[test]
+fn BundleLoader___open___manifest_at_size_limit___succeeds() {
+    let temp_dir = TempDir::new().unwrap();
+    let manifest = padded_manifest("signed.rbp", MAX_MANIFEST_SIZE);
+    let path = copy_bundle_replacing("signed.rbp", &temp_dir, MANIFEST_FILE, &manifest);
+
+    let result = BundleLoader::open(path);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn BundleLoader___open___manifest_over_size_limit___returns_error() {
+    let temp_dir = TempDir::new().unwrap();
+    let manifest = padded_manifest("signed.rbp", MAX_MANIFEST_SIZE + 1);
+    let path = copy_bundle_replacing("signed.rbp", &temp_dir, MANIFEST_FILE, &manifest);
+
+    let result = BundleLoader::open(path);
+
+    assert!(matches!(result, Err(BundleError::FileTooLarge(_))));
+}
+
+#[test]
+fn extract_library_verified___signature_over_size_limit___returns_error() {
+    let signature = " ".repeat(usize::try_from(MAX_SIGNATURE_SIZE).unwrap() + 1);
+    for file in ["manifest.json.minisig", "lib/libtest.so.minisig"] {
+        let temp_dir = TempDir::new().unwrap();
+        let path = copy_bundle_replacing("signed.rbp", &temp_dir, file, signature.as_bytes());
+
+        let result = extract_verified(&path, SignatureCheck::TrustedKey(TEST_ED25519_KEY));
+
+        assert!(
+            matches!(&result, Err(BundleError::FileTooLarge(message)) if message.contains(file)),
+            "{file}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn BundleLoader___set_max_file_size___library_at_limit___is_extracted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut loader = BundleLoader::open(testdata("signed.rbp")).unwrap();
+    let size = loader.read_file("lib/libtest.so").unwrap().len() as u64;
+    loader.set_max_file_size(size);
+
+    let result = loader.extract_library(Platform::LinuxX86_64, temp_dir.path());
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn BundleLoader___set_max_file_size___library_over_limit___writes_nothing() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut loader = BundleLoader::open(testdata("signed.rbp")).unwrap();
+    let size = loader.read_file("lib/libtest.so").unwrap().len() as u64;
+    loader.set_max_file_size(size - 1);
+
+    let result = loader.extract_library(Platform::LinuxX86_64, temp_dir.path());
+
+    assert!(matches!(result, Err(BundleError::FileTooLarge(_))));
+    assert_eq!(fs::read_dir(temp_dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn BundleLoader___set_max_file_size___largest_value___reads_file() {
+    let mut loader = BundleLoader::open(testdata("signed.rbp")).unwrap();
+    loader.set_max_file_size(u64::MAX);
+
+    let result = loader.read_file("lib/libtest.so");
+
+    assert!(result.is_ok());
+}

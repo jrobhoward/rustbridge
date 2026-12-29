@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -209,7 +210,7 @@ func TestExtractLibrary___ChecksumMismatch___ReturnsError(t *testing.T) {
 
 	// Read original manifest
 	r, _ := zip.OpenReader(bundlePath)
-	manifestData, _ := readZipEntry(&r.Reader, "manifest.json")
+	manifestData, _ := readZipEntry(&r.Reader, "manifest.json", maxManifestSize)
 	r.Close()
 
 	// Write manifest unchanged
@@ -507,7 +508,7 @@ func copyReplacing(t *testing.T, source, name string, contents []byte) string {
 	for _, file := range original.File {
 		data := contents
 		if file.Name != name {
-			data, err = readZipEntry(&original.Reader, file.Name)
+			data, err = readZipEntry(&original.Reader, file.Name, defaultMaxFileSize)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -620,5 +621,98 @@ func TestGetManifest___SlhDsaOnlyBundle___HasSlhDsaKeyOnly(t *testing.T) {
 	}
 	if manifest.PublicKey != "" || manifest.SlhDsaPublicKey != slhDsaKey {
 		t.Errorf("keys = %q, %q; want only the SLH-DSA key", manifest.PublicKey, manifest.SlhDsaPublicKey)
+	}
+}
+
+// readSignedBundle reads a file of the shared signed test bundle.
+func readSignedBundle(t *testing.T, name string) []byte {
+	t.Helper()
+	bundle, err := zip.OpenReader(signedBundle(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bundle.Close()
+	data, err := readZipEntry(&bundle.Reader, name, defaultMaxFileSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// withManifestOfSize copies the signed bundle, with spaces after its manifest to make it size bytes long.
+func withManifestOfSize(t *testing.T, size int) string {
+	t.Helper()
+	manifest := readSignedBundle(t, "manifest.json")
+	padding := bytes.Repeat([]byte(" "), size-len(manifest))
+	return copyReplacing(t, signedBundle(t), "manifest.json", append(manifest, padding...))
+}
+
+func TestGetManifest___ManifestAtSizeLimit___Succeeds(t *testing.T) {
+	loader := NewBundleLoader(WithVerifySignatures(false))
+
+	_, err := loader.GetManifest(withManifestOfSize(t, maxManifestSize))
+
+	if err != nil {
+		t.Errorf("GetManifest error: %v", err)
+	}
+}
+
+func TestGetManifest___ManifestOverSizeLimit___ReturnsError(t *testing.T) {
+	loader := NewBundleLoader(WithVerifySignatures(false))
+
+	_, err := loader.GetManifest(withManifestOfSize(t, maxManifestSize+1))
+
+	if err == nil || !strings.Contains(err.Error(), "manifest.json is larger than 16777216 bytes") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestExtractLibrary___SignatureOverSizeLimit___ReturnsError(t *testing.T) {
+	for _, file := range []string{"manifest.json.minisig", "lib/libtest.so.minisig"} {
+		bundle := copyReplacing(t, signedBundle(t), file, bytes.Repeat([]byte(" "), maxSignatureSize+1))
+		loader := NewBundleLoader(WithTrustedPublicKey(signedBundleKey))
+
+		_, err := loader.ExtractLibrary(bundle, t.TempDir())
+
+		if err == nil || !strings.Contains(err.Error(), file+" is larger than 1048576 bytes") {
+			t.Errorf("%s: err = %v", file, err)
+		}
+	}
+}
+
+func TestExtractLibrary___ZeroValueLoader___UsesDefaultLimit(t *testing.T) {
+	var loader BundleLoader
+
+	_, err := loader.ExtractLibrary(signedBundle(t), t.TempDir())
+
+	if err != nil {
+		t.Errorf("ExtractLibrary error: %v", err)
+	}
+}
+
+func TestExtractLibrary___MaxFileSize___ChecksLibrary(t *testing.T) {
+	size := int64(len(readSignedBundle(t, "lib/libtest.so")))
+	for _, test := range []struct {
+		name string
+		max  int64
+		ok   bool
+	}{
+		{"at the limit", size, true},
+		{"over the limit", size - 1, false},
+		{"largest value", math.MaxInt64, true},
+		{"zero keeps the default", 0, true},
+	} {
+		dir := t.TempDir()
+		loader := NewBundleLoader(WithVerifySignatures(false), WithMaxFileSize(test.max))
+
+		_, err := loader.ExtractLibrary(signedBundle(t), dir)
+
+		if (err == nil) != test.ok {
+			t.Errorf("%s: err = %v", test.name, err)
+		}
+		files, _ := os.ReadDir(dir)
+		if (len(files) == 1) != test.ok {
+			t.Errorf("%s: extracted files = %v", test.name, files)
+		}
 	}
 }

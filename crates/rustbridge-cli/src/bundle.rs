@@ -205,8 +205,9 @@ pub fn combine(
     // Load all input bundles
     let mut loaders: Vec<BundleLoader> = Vec::new();
     for path in bundle_paths {
-        let loader =
+        let mut loader =
             BundleLoader::open(path).with_context(|| format!("Failed to open bundle: {path}"))?;
+        loader.set_max_file_size(u64::MAX);
         loaders.push(loader);
     }
 
@@ -449,6 +450,7 @@ pub fn slim(
 
     let mut loader =
         BundleLoader::open(input_path).with_context(|| format!("Failed to open: {input_path}"))?;
+    loader.set_max_file_size(u64::MAX);
 
     let source_manifest = loader.manifest().clone();
 
@@ -730,6 +732,7 @@ pub fn extract(
 ) -> Result<()> {
     let mut loader = BundleLoader::open(bundle_path)
         .with_context(|| format!("Failed to open: {bundle_path}"))?;
+    loader.set_max_file_size(u64::MAX);
 
     let extracted_path = if let Some(platform_str) = platform {
         let platform = Platform::parse(&platform_str)

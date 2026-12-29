@@ -52,6 +52,10 @@ pub enum BundleError {
     #[error("Missing required file: {0}")]
     MissingFile(String),
 
+    /// A file in the bundle is larger than the loader accepts, once decompressed.
+    #[error("File too large: {0}")]
+    FileTooLarge(String),
+
     /// Library file not found.
     #[error("Library not found: {0}")]
     LibraryNotFound(String),
