@@ -81,8 +81,8 @@ Run this from within a plugin project directory. It reads `name`, `version`, and
 | `--dev` | Create a dev bundle (includes both release and debug libraries, unsigned) |
 | `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`). Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--no-sign` | Do not sign the bundle |
-| `--schema-source <SOURCE:NAME>` | Auto-generate JSON Schema from Rust source and embed in bundle (dev mode only) |
-| `--header-source <SOURCE:NAME>` | Auto-generate C header from Rust source and embed in bundle (dev mode only) |
+| `--schema-source <SOURCE:NAME>` | Auto-generate JSON Schema from Rust source and embed in bundle |
+| `--header-source <SOURCE:NAME>` | Auto-generate C header from Rust source and embed in bundle |
 
 **Examples:**
 
@@ -102,6 +102,8 @@ rustbridge pack --no-sign --schema-source src/messages.rs:schema.json
 
 Output is written to `target/bundle/<name>-<version>.rbp` (or `<name>-<version>-dev.rbp` in dev mode).
 
+**Files that are included automatically:** if the project directory has them, `pack` adds `sbom.cdx.json`, `sbom.spdx.json` and a license file: the first of `LICENSE`, `LICENSE.md`, `LICENSE.txt`, `LICENSE-MIT` and `LICENSE-APACHE`. An SBOM can contain your name, so check it before you publish the bundle.
+
 **Cargo.toml metadata:** You can configure `pack` defaults in your plugin's `Cargo.toml` under `[package.metadata.rustbridge]`:
 
 ```toml
@@ -118,6 +120,10 @@ When these fields are present, `pack` automatically embeds the generated schema 
 
 Slim a dev bundle down to a release-only bundle, optionally signing it. This supports a workflow where developers create unsigned dev bundles locally, then promote them to signed release bundles for distribution.
 
+`promote` keeps only the platform that it runs on. For a bundle with several platforms, use [`bundle slim`](#bundle-slim), which keeps them all by default.
+
+`promote` does not check the input's signatures: see [Signing an existing bundle](#signing-an-existing-bundle).
+
 ```bash
 rustbridge promote <INPUT> [OPTIONS]
 ```
@@ -132,7 +138,7 @@ rustbridge promote <INPUT> [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `-o, --output <OUTPUT>` | Output bundle path (default: derived from input, strips `-dev` suffix) |
+| `-o, --output <OUTPUT>` | Output bundle path (default: the input's name without its `-dev` suffix, or with `-release` added if it has none) |
 | `--sign-key <PATH>` | Path to signing key (default: `~/.rustbridge/signing.key`). Give it twice, with an Ed25519 key and an SLH-DSA key, to sign with both |
 | `--no-sign` | Do not sign the bundle |
 
@@ -143,7 +149,8 @@ rustbridge promote <INPUT> [OPTIONS]
 # my-plugin-0.1.0-dev.rbp → my-plugin-0.1.0.rbp
 rustbridge promote target/bundle/my-plugin-0.1.0-dev.rbp
 
-# Explicit output path
+# Explicit output path (the directory must exist)
+mkdir -p dist
 rustbridge promote my-plugin-dev.rbp -o dist/my-plugin.rbp
 
 # Promote without signing
@@ -297,6 +304,10 @@ rustbridge bundle slim \
   --platforms linux-x86_64,linux-aarch64
 ```
 
+### Signing an existing bundle
+
+`bundle combine`, `bundle slim` and [`promote`](#promote) make a new bundle from existing ones, and sign it with your key if you give one. They refuse a library that does not match its checksum in the manifest, but they **do not check the signatures of the input**. Someone who can change an input bundle can change the checksum too, and your signature would then vouch for their library. Sign only bundles that you built yourself or got from a source you trust, such as the artifacts of your own CI run.
+
 ### `bundle list`
 
 Display the contents and metadata of a bundle.
@@ -366,7 +377,8 @@ rustbridge keygen [OPTIONS]
 # Generate an SLH-DSA key pair at the default location
 rustbridge keygen
 
-# An Ed25519 key pair, at a custom path
+# An Ed25519 key pair, at a custom path (the directory must exist)
+mkdir -p keys
 rustbridge keygen --algorithm ed25519 --output ./keys/my-signing-ed25519.key
 ```
 
@@ -411,6 +423,7 @@ rustbridge generate-header --source <SOURCE> [OPTIONS]
 **Example:**
 
 ```bash
+mkdir -p include   # the directory must exist
 rustbridge generate-header --source src/binary_messages.rs --output include/messages.h --verify
 ```
 

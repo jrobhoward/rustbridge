@@ -110,6 +110,26 @@ mod tests {
     #![allow(non_snake_case)]
 
     use super::*;
+    use rustbridge_bundle::{BundleBuilder, Manifest};
+
+    #[test]
+    fn run_promote___library_does_not_match_checksum___returns_error_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Platform::current().unwrap();
+        let mut manifest = Manifest::new("test-plugin", "1.0.0");
+        manifest.add_platform(platform, "lib/libtest.so", &"0".repeat(64));
+        let input = dir.path().join("test-dev.rbp");
+        BundleBuilder::new(manifest)
+            .add_bytes("lib/libtest.so", b"changed".to_vec())
+            .write(&input)
+            .unwrap();
+
+        let result = run_promote(input.to_string_lossy().to_string(), None, vec![], true);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("Checksum mismatch"), "{message}");
+        assert!(!dir.path().join("test.rbp").exists());
+    }
 
     #[test]
     fn derive_output___dev_bundle___strips_dev_suffix() {

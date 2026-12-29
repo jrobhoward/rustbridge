@@ -41,10 +41,11 @@ You'll be prompted for a password to protect the secret key. Where there is no t
 ### Custom Key Location
 
 ```bash
-rustbridge keygen --output my-project.key
+rustbridge keygen --output ~/.rustbridge/my-project.key
 ```
 
-This creates `my-project.key` (secret) and `my-project.pub` (public).
+This creates `my-project.key` (secret) and `my-project.pub` (public) in `~/.rustbridge`. Keep secret keys outside your
+project's directory, so that you can't commit them by accident.
 
 ### Ed25519 Keys
 

@@ -17,3 +17,6 @@ Thumbs.db
 *.so
 *.dylib
 *.dll
+
+# Secret signing keys
+*.key
