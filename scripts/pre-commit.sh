@@ -583,7 +583,8 @@ if [ "$RUN_GO_TESTS" = true ] && [ -d "rustbridge-go" ] && command_exists go; th
 
     cd rustbridge-go
 
-    if ! go test -v ./...; then
+    # Go does not notice that the example plugin changed, and would report an old result
+    if ! go test -count=1 -v ./...; then
         print_error "Go tests failed!"
         exit 1
     fi

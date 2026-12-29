@@ -27,7 +27,7 @@ cargo bench -p rustbridge-transport -- small_roundtrip             # Run specifi
 # Bundle operations
 rustbridge pack                                                    # Auto-detect and bundle from current dir
 rustbridge pack --no-sign                                          # Bundle without signing
-rustbridge promote plugin-dev.rbp --key secret.key -o plugin.rbp  # Slim dev bundle to signed release
+rustbridge promote plugin-dev.rbp --sign-key secret.key -o plugin.rbp  # Slim dev bundle to signed release
 rustbridge bundle create --name my-plugin --version 1.0.0 \
   --lib linux-x86_64:target/release/libmyplugin.so --output plugin.rbp  # Manual bundle creation
 
@@ -234,7 +234,7 @@ The `rustbridge-go/` directory is a Go module that loads plugins via CGo + dlope
 
 ```bash
 # Go development (from rustbridge-go/)
-go test -v ./...                                    # Run all tests (requires hello-plugin)
+go test -count=1 -v ./...                           # Run all tests (requires hello-plugin; -count=1 notices a rebuilt one)
 go test -run 'Test(LogLevel|Config|ResponseEnvelope)' ./...  # Unit tests only (no plugin)
 go test -bench=. -benchmem ./...                    # Run benchmarks
 make test                                           # Build plugin + run tests

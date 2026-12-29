@@ -11,7 +11,7 @@ The Go consumer uses the standard `testing` package with no external dependencie
 
 ```bash
 # From rustbridge-go/
-go test -v ./...                                                # All tests
+go test -count=1 -v ./...                                       # All tests (Go does not notice a rebuilt plugin without -count=1)
 go test -run 'Test(LogLevel|Config|ResponseEnvelope)' -v ./...  # Unit tests only
 go test -bench=. -benchmem -count=3 ./...                       # Benchmarks
 make test                                                       # Build plugin + test

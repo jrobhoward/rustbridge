@@ -8,7 +8,7 @@ build-plugin:
 
 # Run all tests
 test: build-plugin
-	go test -v ./...
+	go test -count=1 -v ./...
 
 # Run unit tests only (no plugin needed)
 test-unit:
@@ -16,7 +16,7 @@ test-unit:
 
 # Run integration tests only (requires hello-plugin)
 test-integration: build-plugin
-	go test -run 'Test(Load|Call|Close|SetLogLevel|RejectedRequest|HasBinaryTransport|CallRaw|StructSizes)' -v ./...
+	go test -run 'Test(Load|Call|Close|SetLogLevel|RejectedRequest|HasBinaryTransport|CallRaw|StructSizes)' -count=1 -v ./...
 
 # Run benchmarks
 bench: build-plugin

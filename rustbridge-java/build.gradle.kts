@@ -69,6 +69,13 @@ subprojects {
 
     tasks.withType<Test> {
         useJUnitPlatform()
+        // Without these, Gradle would not run the tests again after a change to the example plugin
+        // or the shared test bundles
+        inputs.files(
+            fileTree(rootDir.resolve("../target/release")) { include("*hello_plugin.*") },
+            fileTree(rootDir.resolve("../target/debug")) { include("*hello_plugin.*") },
+            fileTree(rootDir.resolve("../crates/rustbridge-bundle/testdata"))
+        ).withPropertyName("nativeTestInputs").withPathSensitivity(PathSensitivity.RELATIVE)
         if (usesFfm && needsPreview.get()) {
             jvmArgs("--enable-preview")
         }
