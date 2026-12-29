@@ -112,6 +112,62 @@ fn PluginHandle___shutdown___transitions_to_stopped() {
     assert_eq!(handle.state(), LifecycleState::Stopped);
 }
 
+/// A plugin whose `on_stop` waits at both barriers
+struct SlowStopPlugin(Gate);
+
+#[async_trait]
+impl Plugin for SlowStopPlugin {
+    async fn on_start(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        Ok(())
+    }
+
+    async fn handle_request(
+        &self,
+        _ctx: &PluginContext,
+        _type_tag: &str,
+        payload: &[u8],
+    ) -> PluginResult<Vec<u8>> {
+        Ok(payload.to_vec())
+    }
+
+    async fn on_stop(&self, _ctx: &PluginContext) -> PluginResult<()> {
+        self.0.entered.wait();
+        self.0.release.wait();
+        Ok(())
+    }
+}
+
+#[test]
+fn PluginHandle___shutdown___marked_failed_during_on_stop___succeeds() {
+    let (_, gate) = GatedPlugin::new(1);
+    let plugin = SlowStopPlugin(Gate {
+        entered: gate.entered.clone(),
+        release: gate.release.clone(),
+    });
+    let handle = PluginHandle::new(Box::new(plugin), PluginConfig::default()).unwrap();
+    handle.start().unwrap();
+
+    let result = std::thread::scope(|scope| {
+        let shutdown = scope.spawn(|| handle.shutdown(5000));
+        gate.entered.wait();
+        handle.mark_failed();
+        gate.release.wait();
+        shutdown.join().unwrap()
+    });
+
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(handle.state(), LifecycleState::Stopped);
+}
+
+#[test]
+fn PluginHandle___shutdown___before_start___returns_error() {
+    let handle = PluginHandle::new(Box::new(TestPlugin), PluginConfig::default()).unwrap();
+
+    let result = handle.shutdown(1000);
+
+    assert!(matches!(result, Err(PluginError::InvalidState { .. })));
+}
+
 #[test]
 fn PluginHandle___call___echo_returns_payload() {
     let handle = PluginHandle::new(Box::new(TestPlugin), PluginConfig::default()).unwrap();

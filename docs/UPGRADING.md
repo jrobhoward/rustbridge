@@ -12,7 +12,7 @@ The [changelog](../CHANGELOG.md) lists every change.
 
 **Plugins**
 
-- **Rebuild them with 3.2.** A panic in a plugin's `Drop` could abort the host, and the fix is in the plugin. Every other fix is in the host packages.
+- **Rebuild them with 3.2.** A panic in a plugin's `Drop` could abort the host, and closing one while it is in use could report a failure although it had stopped. Those fixes are in the plugin. Every other fix is in the host packages.
 
 **Rust and Erlang applications**
 

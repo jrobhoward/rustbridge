@@ -582,13 +582,15 @@ RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release l
 cargo +nightly miri test -p rustbridge-ffi -p rustbridge-runtime --lib
 MIRIFLAGS=-Zmiri-ignore-leaks cargo +nightly miri test -p rustbridge-ffi \
   --test binary_handler_lifetime_tests --test drop_panic_tests \
-  --test export_panic_tests --test init_cleanup_tests
+  --test export_panic_tests --test init_cleanup_tests --test shutdown_race_tests
 
 # TLA+: the handle registry's reclamation protocol and the caller's wake protocol, with more
-# threads than loom can check, and the log callback shared by a library's instances.
+# threads than loom can check, the log callback shared by a library's instances, and the
+# lifecycle state while calls panic during plugin_shutdown.
 # Run each .cfg next to its model (TLC works as well as kripke)
 cd docs/models && kripke -workers auto -config HandleRegistry.cfg HandleRegistry.tla
 kripke -workers auto -config LogCallback.cfg LogCallback.tla
+kripke -workers auto -config Lifecycle.cfg Lifecycle.tla
 
 # Fuzzing: bundles, manifests and signatures that make the Rust or Go loader panic (a minute for
 # each target in CI). Needs `cargo install cargo-fuzz`. A failing input is written to
@@ -611,7 +613,7 @@ cargo run --release -p rustbridge-consumer --example leak_check
 # ThreadSanitizer: the soak and the shutdown tests
 RB_SOAK_SECS=60 RUSTFLAGS="-Zsanitizer=thread" cargo +nightly test -Zbuild-std \
   --target x86_64-unknown-linux-gnu -p rustbridge-ffi --release \
-  --test soak_tests --test shutdown_drop_tests --test init_cleanup_tests \
+  --test soak_tests --test shutdown_drop_tests --test shutdown_race_tests --test init_cleanup_tests \
   --test binary_handler_lifetime_tests --test export_panic_tests -- --nocapture
 ```
 

@@ -564,6 +564,7 @@ jobs:
           cargo miri test -p rustbridge-ffi
           --test binary_handler_lifetime_tests --test drop_panic_tests
           --test export_panic_tests --test init_cleanup_tests
+          --test shutdown_race_tests
 
   # Model-checks the handle registry, handler table and request limiter: every
   # interleaving and memory ordering of small cases (see docs/CALL_SCALING.md).

@@ -51,7 +51,7 @@ impl AsyncBridge {
     where
         F: Future<Output = PluginResult<T>>,
     {
-        self.runtime.block_on(async move {
+        self.runtime.run_on_caller(async move {
             match tokio::time::timeout(timeout, future).await {
                 Ok(result) => result,
                 Err(_) => Err(PluginError::Timeout),

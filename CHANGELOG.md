@@ -19,7 +19,7 @@ A minor release in every ecosystem, with the fixes from a review of the whole pr
 
 - **Loading a bundle is safer.** In every package, a small bundle can no longer make the loader use many gigabytes of memory. In some of them, a bundle's schema could be extracted outside the directory you chose, or another user of the computer could replace a library after its signature was checked. The Java packages also update Jackson, for four published vulnerabilities. See Security below
 - **Malformed bundles are always reported with the documented error or exception.** Go could panic instead, and Java, C# and Python could throw others
-- **Rebuild your plugins** to keep a panic in a `Drop` from aborting the host. Other fixes need only the new host packages
+- **Rebuild your plugins** to keep a panic in a `Drop` from aborting the host, and for fixes to closing a plugin while it is in use. Other fixes need only the new host packages
 - **Rust and Erlang hosts extract bundles to the system's temporary directory**, no longer next to the bundle
 
 See [docs/UPGRADING.md](./docs/UPGRADING.md#from-31-to-32).
@@ -45,6 +45,10 @@ See [docs/UPGRADING.md](./docs/UPGRADING.md#from-31-to-32).
 - **Rust**: A panic in a `Drop` can no longer abort the host, or be reported by the wrong call. Rebuild a plugin to get this
   - A plugin whose own `Drop` panics: if another plugin in the same library was in a call at that moment, that call could fail in its place, or abort the host if it was panicking too. `plugin_shutdown` also returned `false`, although the plugin had stopped
   - A panic with a value whose `Drop` panics, which takes `std::panic::panic_any` with a type of your own: it aborted the host, from a plugin's constructor or handler and from the log callback of a Rust host
+- **Rust**: Closing a plugin while it is in use, in three rare cases. Rebuild a plugin to get this
+  - `plugin_shutdown` returned `false` although the plugin had stopped, if a call panicked while `on_stop` was running or just before. Hosts then report an error and keep the library loaded
+  - A call that had succeeded returned error code 11, if it was made on a plugin's own thread, such as from a log callback, and outlived the closing of the plugin that it called
+  - Closing a plugin from the `on_stop` of another one in the same library failed, also from a log callback during that `on_stop`. The plugin was closed without its own `on_stop`
 - **Java/Kotlin**: Closing a plugin no longer crashes the JVM if its log callback is still running. This could happen with two plugins loaded from the same file, which share the log callback: when the callback closed its own plugin during a call to the other one, or ran for more than about 10 seconds while another thread closed the plugin. The library now stays loaded in this case, and a warning is logged
 - **C#**: `Dispose` no longer frees a log callback that is still running, in the same cases. This did not crash in our tests, but .NET does not allow it
 - **Java/Kotlin/C#**: Closing a plugin from its log callback during a call no longer waits 5 seconds for that call, which could not end

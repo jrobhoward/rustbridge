@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 
@@ -34,8 +34,8 @@ struct Caller {
 }
 
 thread_local! {
-    /// Whether this thread belongs to a runtime (a worker or blocking thread)
-    static RUNTIME_THREAD: Cell<bool> = const { Cell::new(false) };
+    /// The runtime that this thread belongs to (as a worker or blocking thread)
+    static RUNTIME: Cell<Option<RuntimeId>> = const { Cell::new(None) };
 
     static CALLER: Caller = {
         let notify = Arc::new(Notify {
@@ -50,14 +50,31 @@ thread_local! {
     };
 }
 
+/// Identifies a runtime. Tokio's own ID also matches a thread that has only
+/// entered the runtime's context, as [`run`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RuntimeId(u64);
+
+impl RuntimeId {
+    pub(crate) fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// Mark the current thread as one of a runtime's own threads
-pub(crate) fn mark_runtime_thread() {
-    RUNTIME_THREAD.with(|t| t.set(true));
+pub(crate) fn mark_runtime_thread(runtime: RuntimeId) {
+    RUNTIME.with(|r| r.set(Some(runtime)));
+}
+
+/// The runtime that the current thread belongs to, if any
+pub(crate) fn runtime_of_this_thread() -> Option<RuntimeId> {
+    RUNTIME.with(Cell::get)
 }
 
 /// Whether the current thread is one of a runtime's own threads
 pub(crate) fn on_runtime_thread() -> bool {
-    RUNTIME_THREAD.with(Cell::get)
+    runtime_of_this_thread().is_some()
 }
 
 /// Run `future` to completion on this thread, inside `handle`'s context

@@ -134,7 +134,7 @@ The per-thread lines are 64 slots, each 128 bytes. A thread takes the next slot 
 - A replaced table, which may hold the last reference to a removed handle, is freed once every reader counter has been idle since it was replaced. `remove` frees it at once when no call is in progress. Otherwise the last call that could still be reading it frees it, outside the lock. Each counter records the newest table generation it has been idle after, so a busy counter is not missed between samples.
 - The public API is unchanged: `get`, `remove` and `register` keep their signatures, and `get` still returns an `Arc`.
 
-One difference from before: a removed handle used to be freed when the last call on *that* handle finished. Now the registry keeps it until every counter has been idle, so a call on another instance of the same library (one loaded copy of it: each library has its own registry) also holds it. Freeing the handle joins the runtime's threads and runs the plugin's `Drop`. At first that happened in whichever call freed the table, after `plugin_shutdown` had returned, perhaps on a thread calling a different instance. Now `plugin_shutdown` waits for those calls to end, up to `shutdown_timeout_ms`, and frees the handle itself. It does not wait on a thread that is inside a call (a thread-local count of lookups tells it), because it would be waiting for itself. When it does not wait, or the wait times out, the handle is freed when the last of those calls ends, as before. `tests/shutdown_drop_tests.rs` checks both cases.
+One difference from before: a removed handle used to be freed when the last call on *that* handle finished. Now the registry keeps it until every counter has been idle, so a call on another instance of the same library (one loaded copy of it: each library has its own registry) also holds it. Freeing the handle joins the runtime's threads and runs the plugin's `Drop`. At first that happened in whichever call freed the table, after `plugin_shutdown` had returned, perhaps on a thread calling a different instance. Now `plugin_shutdown` waits for those calls to end, up to `shutdown_timeout_ms`, and frees the handle itself. It does not wait on a thread that is inside a call (a thread-local count of lookups tells it), because it would be waiting for itself. When it does not wait, or the wait times out, the handle is freed when the last of those calls ends, as before. That thread can be another plugin's worker, where Tokio refuses to drop a runtime, so `AsyncRuntime` then drops it inside `block_in_place`. On a worker of the same runtime, which cannot wait for itself, it stops the runtime in the background. `tests/shutdown_drop_tests.rs` and `tests/shutdown_race_tests.rs` check these cases.
 
 ### Limiter (`rustbridge-ffi/src/limiter.rs`)
 
@@ -151,6 +151,7 @@ One difference from before: a removed handle used to be freed when the last call
 - The runtime marks its own worker and blocking threads (`on_thread_start`). A call on one of those threads runs under `tokio::task::block_in_place` around Tokio's `block_on`, so the worker's other tasks move to another thread while it waits. A call from a log callback on a worker therefore works and does not stop the plugin. A call from a `spawn_blocking` thread works, as before.
 - One difference from before: a handler may now call `Handle::block_on` itself. Inside `Runtime::block_on`, Tokio refused that with a panic. Calls from a worker thread used to panic, which marked the plugin Failed; they now succeed.
 - `AsyncRuntime::block_on` is unchanged, and the new method is `pub(crate)`.
+- Since 3.2, `on_stop` runs this way as well. Under Tokio's `block_on`, code in it (or in a log callback it triggers) could not close another plugin of the same library.
 
 ## Alternatives considered
 
@@ -224,6 +225,7 @@ Each check was run against code broken on purpose, to see that it fails:
 | A replaced handler table is freed at once | loom (read after free) |
 | The handler table is cleared while a claim is left, or claims are counted outside the lock | loom (handler lost) |
 | The handler table is published or read without release/acquire ordering | loom (read before it is complete) |
+| `plugin_shutdown` checks the state before it changes it, or treats a call's panic during `on_stop` as its own failure | TLA+ (`Lifecycle_BeforeFix.cfg`: `FalseMeansOnStopFailed`) |
 | A nested call does not re-arm the waker | TLA+ (`CallerWaker_NoFix.cfg`: deadlock: the thread parks and no wake comes) |
 
 The TLA+ models are in `docs/models/`: `HandleRegistry.tla` (the reclamation protocol: safety, no leak at the end, termination) and `CallerWaker.tla` (the caller executor's wake protocol with a nested call). Each `.cfg` file next to them is one configuration; on a 16-core machine with kripke (a TLC-compatible checker; TLC itself also works):
@@ -247,6 +249,13 @@ The TLA+ models are in `docs/models/`: `HandleRegistry.tla` (the reclamation pro
 | `LogCallback_NoWait.cfg`: no wait for log calls | fails `NoCallAfterShutdown` | <1s |
 
 The model found that `WaitReplaced` was what the code did: an instance's shutdown waited for calls to its callback only if that changed the callback in use. If a newer instance had already replaced it, a call still running the older callback was not waited for, and the host could free the callback during that call. Each registration now keeps one reference-counted callback for its whole life, and shutdown waits until no call holds it.
+
+`Lifecycle.tla` models the state of one instance, with calls that can panic on some threads and `plugin_shutdown` on others. It checks that `on_stop` runs at most once and is skipped only after a panic, and that `plugin_shutdown` returns `false` only if `on_stop` failed.
+
+| Configuration | Distinct states | Time |
+|---------------|-----------------|------|
+| `Lifecycle.cfg`: 3 threads calling, 2 shutting down | 8.6K | <1s |
+| `Lifecycle_BeforeFix.cfg`: the state changes before the 3.2 fix | fails `FalseMeansOnStopFailed` | <1s |
 
 Three readers with two lookups each and three publishes did not finish in 20 minutes (15 GB of memory and growing), so it is not kept.
 

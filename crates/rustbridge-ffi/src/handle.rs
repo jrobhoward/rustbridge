@@ -258,10 +258,14 @@ impl PluginHandle {
     /// Shutdown the plugin
     #[doc(hidden)]
     pub fn shutdown(&self, timeout_ms: u64) -> PluginResult<()> {
-        let current_state = self.context.state();
-
-        // Can only shutdown from Active state
-        if current_state != LifecycleState::Active {
+        // Can only shutdown from Active state. A request that panics can change the state to
+        // Failed at any time, so this must not check the state first and change it afterwards
+        if self
+            .context
+            .transition_to(LifecycleState::Stopping)
+            .is_err()
+        {
+            let current_state = self.context.state();
             if current_state.is_terminal() {
                 return Ok(()); // Already stopped/failed
             }
@@ -270,9 +274,6 @@ impl PluginHandle {
                 actual: current_state.to_string(),
             });
         }
-
-        // Transition to Stopping
-        self.context.transition_to(LifecycleState::Stopping)?;
 
         // Call plugin's on_stop with timeout
         let timeout = std::time::Duration::from_millis(timeout_ms);
@@ -286,7 +287,8 @@ impl PluginHandle {
 
         match result {
             Ok(()) => {
-                self.context.transition_to(LifecycleState::Stopped)?;
+                // Also if a request that panicked meanwhile changed the state to Failed
+                self.context.set_state(LifecycleState::Stopped);
                 tracing::info!("Plugin shutdown complete");
                 Ok(())
             }
@@ -318,8 +320,9 @@ impl PluginHandle {
     /// The host should call plugin_shutdown to clean up resources.
     #[doc(hidden)]
     pub fn mark_failed(&self) {
-        tracing::error!("Marking plugin as failed due to panic or unrecoverable error");
+        // Before logging it, which calls the host
         self.context.set_state(LifecycleState::Failed);
+        tracing::error!("Marking plugin as failed due to panic or unrecoverable error");
     }
 
     /// Get the count of requests rejected due to concurrency limits

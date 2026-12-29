@@ -1,8 +1,9 @@
 //! Tokio runtime management
 
+use crate::caller::RuntimeId;
 use crate::shutdown::{ShutdownHandle, ShutdownSignal};
 use rustbridge_core::{PluginError, PluginResult};
-use std::sync::Arc;
+use std::mem::ManuallyDrop;
 use tokio::runtime::{Builder, Runtime};
 
 /// Configuration for the async runtime
@@ -55,7 +56,8 @@ impl RuntimeConfig {
 /// Manages the Tokio async runtime for a plugin
 #[derive(Debug)]
 pub struct AsyncRuntime {
-    runtime: Arc<Runtime>,
+    runtime: ManuallyDrop<Runtime>,
+    id: RuntimeId,
     shutdown_handle: ShutdownHandle,
     config: RuntimeConfig,
 }
@@ -63,6 +65,7 @@ pub struct AsyncRuntime {
 impl AsyncRuntime {
     /// Create a new async runtime with the given configuration
     pub fn new(config: RuntimeConfig) -> PluginResult<Self> {
+        let id = RuntimeId::new();
         let mut builder = Builder::new_multi_thread();
 
         if let Some(threads) = config.worker_threads {
@@ -72,7 +75,7 @@ impl AsyncRuntime {
         builder
             .thread_name(&config.thread_name)
             .max_blocking_threads(config.max_blocking_threads)
-            .on_thread_start(crate::caller::mark_runtime_thread);
+            .on_thread_start(move || crate::caller::mark_runtime_thread(id));
 
         if config.enable_io {
             builder.enable_io();
@@ -87,7 +90,8 @@ impl AsyncRuntime {
             .map_err(|e| PluginError::RuntimeError(format!("Failed to create runtime: {}", e)))?;
 
         Ok(Self {
-            runtime: Arc::new(runtime),
+            runtime: ManuallyDrop::new(runtime),
+            id,
             shutdown_handle: ShutdownHandle::new(),
             config,
         })
@@ -164,7 +168,7 @@ impl AsyncRuntime {
 
         // Give tasks a brief moment to notice the shutdown signal
         // This is enough for cooperative tasks to start cleanup
-        self.runtime.block_on(async {
+        self.run_on_caller(async {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         });
 
@@ -182,6 +186,18 @@ impl Drop for AsyncRuntime {
     fn drop(&mut self) {
         // Ensure shutdown is triggered when runtime is dropped
         self.shutdown_handle.trigger();
+
+        // SAFETY: self.runtime is not used after this
+        let runtime = unsafe { ManuallyDrop::take(&mut self.runtime) };
+        // Dropping a runtime waits for its threads, which Tokio refuses with a panic on a
+        // runtime's own thread. This is one if its call was the last to use a plugin that has
+        // been shut down.
+        match crate::caller::runtime_of_this_thread() {
+            None => drop(runtime),
+            // It would wait for this thread
+            Some(id) if id == self.id => runtime.shutdown_background(),
+            Some(_) => tokio::task::block_in_place(|| drop(runtime)),
+        }
     }
 }
 
