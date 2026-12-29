@@ -792,10 +792,11 @@ class BundleLoader:
 
     def _load_manifest(self, zip_file: zipfile.ZipFile) -> BundleManifest:
         """Load the manifest from a zip file, and verify its signature if enabled."""
+        # Read only once: another program could change the bundle in between
         manifest_data = self._read_zip_entry(zip_file, "manifest.json", _MAX_MANIFEST_SIZE)
         manifest = BundleManifest.from_json(manifest_data.decode("utf-8"))
         if self._verify_signatures:
-            self._verify_manifest_signature(zip_file, manifest)
+            self._verify_manifest_signature(zip_file, manifest, manifest_data)
         return manifest
 
     def _verifiers(self, manifest: BundleManifest) -> list[MinisignVerifier]:
@@ -840,15 +841,10 @@ class BundleLoader:
         return self._read_zip_entry(zip_file, sig_path, _MAX_SIGNATURE_SIZE).decode("utf-8")
 
     def _verify_manifest_signature(
-        self, zip_file: zipfile.ZipFile, manifest: BundleManifest
+        self, zip_file: zipfile.ZipFile, manifest: BundleManifest, manifest_data: bytes
     ) -> None:
-        """Verify the manifest signature."""
-        verifiers = self._verifiers(manifest)
-
-        # Read manifest data
-        manifest_data = self._read_zip_entry(zip_file, "manifest.json", _MAX_MANIFEST_SIZE)
-
-        for verifier in verifiers:
+        """Verify the signature of manifest_data, which manifest was parsed from."""
+        for verifier in self._verifiers(manifest):
             signature = self._read_signature(zip_file, "manifest.json", verifier)
             if not verifier.verify(manifest_data, signature):
                 raise PluginException("Manifest signature verification failed")

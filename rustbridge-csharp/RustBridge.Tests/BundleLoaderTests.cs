@@ -15,6 +15,9 @@ public class BundleLoaderTests : IDisposable
     private const string SignedBundleKey = "RWRyYnRlc3RJRMolIhMxxYHsowp+ofeeGRnYpnEKAgmjtHLEz8iuPnHn";
     private const string OtherKey = "RWRX0dXiesomR/SPv8ukThZBrY9f8LrZd0XFz/H5E9jtSR0G9/sRXPu0";
 
+    // The same bundle with another plugin name in its manifest, and the same size and checksums
+    private static readonly string SwappedBundle = Path.Combine(AppContext.BaseDirectory, "signed-swapped.rbp");
+
     // Signed with SLH-DSA only
     private static readonly string SlhDsaBundle = Path.Combine(AppContext.BaseDirectory, "signed-slh-dsa.rbp");
     private const string SlhDsaKey = "U0xyYnRlc3RJRHcMxiOpAKe/7Ux++An43ReJCLHOvc+d7GxCVIekaftj";
@@ -447,6 +450,49 @@ public class BundleLoaderTests : IDisposable
         }
 
         return data;
+    }
+
+    [Fact]
+    public async Task Build___BundleChangesWhileLoading___ReportsOnlySignedManifest()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // The file cannot be opened for writing while a loader has it open
+        }
+        var bundle = Path.Combine(_tempDir, "changing.rbp");
+        var signed = File.ReadAllBytes(SignedBundle);
+        var swapped = File.ReadAllBytes(SwappedBundle);
+        File.WriteAllBytes(bundle, signed);
+        var loadedNames = new Dictionary<string, int>();
+        using var stop = new CancellationTokenSource();
+        using var file = new FileStream(bundle, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+
+        var writer = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                RandomAccess.Write(file.SafeFileHandle, swapped, 0);
+                RandomAccess.Write(file.SafeFileHandle, signed, 0);
+            }
+        });
+        for (var i = 0; i < 200; i++)
+        {
+            try
+            {
+                using var loader = BundleLoader.Create()
+                    .WithBundlePath(bundle).WithTrustedPublicKey(SignedBundleKey).Build();
+                var name = loader.Manifest.Plugin!.Name!;
+                loadedNames[name] = loadedNames.GetValueOrDefault(name) + 1;
+            }
+            catch (Exception e) when (e is IOException or JsonException or InvalidDataException)
+            {
+                // It loaded the unsigned manifest, or parts of both
+            }
+        }
+        stop.Cancel();
+        await writer;
+
+        Assert.Equal(["signed-test"], loadedNames.Keys);
     }
 
     private static BundleLoader.Builder Unverified(string bundlePath) =>

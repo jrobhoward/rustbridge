@@ -8,15 +8,21 @@ import tools.jackson.databind.JsonNode;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SignatureException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -493,6 +499,42 @@ class BundleLoaderTest {
                         }
                     }
                 }));
+    }
+
+    @Test
+    void build___bundle_changes_while_loading___reports_only_signed_manifest() throws Exception {
+        Path bundle = Files.copy(SIGNED_BUNDLE, tempDir.resolve("changing.rbp"));
+        ByteBuffer signed = ByteBuffer.wrap(Files.readAllBytes(SIGNED_BUNDLE));
+        ByteBuffer swapped = ByteBuffer.wrap(
+                Files.readAllBytes(SIGNED_BUNDLE.resolveSibling("signed-swapped.rbp")));
+        AtomicBoolean stop = new AtomicBoolean();
+        Map<String, Integer> loadedNames = new HashMap<>();
+
+        try (FileChannel file = FileChannel.open(bundle, StandardOpenOption.WRITE)) {
+            Thread writer = new Thread(() -> {
+                while (!stop.get()) {
+                    try {
+                        file.write(swapped.duplicate(), 0);
+                        file.write(signed.duplicate(), 0);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }
+            });
+            writer.start();
+            for (int i = 0; i < 200; i++) {
+                try (BundleLoader loader = BundleLoader.builder()
+                        .bundlePath(bundle).trustedPublicKey(SIGNED_BUNDLE_KEY).build()) {
+                    loadedNames.merge(loader.getManifest().plugin.name(), 1, Integer::sum);
+                } catch (IOException | RuntimeException e) {
+                    // It loaded the unsigned manifest, or parts of both
+                }
+            }
+            stop.set(true);
+            writer.join();
+        }
+
+        assertEquals(Set.of("signed-test"), loadedNames.keySet(), loadedNames.toString());
     }
 
     private static BundleLoader.Builder unverified(Path bundlePath) {

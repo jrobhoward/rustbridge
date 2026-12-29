@@ -591,6 +591,32 @@ class TestBundleLoaderSignatures:
         with pytest.raises(PluginException, match="verification failed"):
             loader.get_manifest(SIGNED_BUNDLE)
 
+    def test_get_manifest___bundle_changes_after_parsing___checks_parsed_manifest(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bundle = tmp_path / "test.rbp"
+        bundle.write_bytes(SIGNED_BUNDLE.with_name("signed-swapped.rbp").read_bytes())
+        names = []
+        from_json = BundleManifest.from_json
+
+        def parse_and_change_bundle(data: str) -> BundleManifest:
+            manifest = from_json(data)
+            names.append(manifest.plugin_name)
+            bundle.write_bytes(SIGNED_BUNDLE.read_bytes())
+            return manifest
+
+        monkeypatch.setattr(BundleManifest, "from_json", parse_and_change_bundle)
+        loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
+
+        # Without a buffer, which would hide a second read of a manifest this small
+        with bundle.open("rb", buffering=0) as file:
+            zip_file = zipfile.ZipFile(file)
+            monkeypatch.setattr(zipfile, "ZipFile", lambda *args, **kwargs: zip_file)
+            with pytest.raises(PluginException, match="Manifest signature verification failed"):
+                loader.get_manifest(bundle)
+
+        assert names == ["other-name!"]
+
     def test_get_manifest___trusted_key___succeeds(self) -> None:
         loader = BundleLoader(trusted_public_key=SIGNED_BUNDLE_KEY)
 

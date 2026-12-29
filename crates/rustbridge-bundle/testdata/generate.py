@@ -5,6 +5,9 @@
 - signed.rbp: a bundle signed with both algorithms, with a file, a platform and manifest
   fields from a future version
 - signed-slh-dsa.rbp: the same bundle signed only with SLH-DSA
+- signed-swapped.rbp: signed.rbp with another plugin name in its manifest, which makes the
+  signatures wrong. The files have the same size and checksums (CRC-32), so that a test can
+  overwrite one with the other while a loader has it open
 
 Run with PyNaCl and PyCryptodome 4.8 or later installed: python generate.py
 The keys are derived from fixed strings and SLH-DSA signs deterministically, so the output
@@ -14,6 +17,7 @@ only changes when the cases do.
 import hashlib
 import json
 import zipfile
+import zlib
 from base64 import b64encode
 from pathlib import Path
 
@@ -285,7 +289,9 @@ def write_signed_bundle(path, ed25519=True):
         },
         "public_key": public_key(),
         "slh_dsa_public_key": slh_dsa_public_key(),
-        "future_field": {"a": 1},
+        # Makes the manifest larger than the 4 KB that .NET buffers when reading a file. With a
+        # smaller one, a loader that reads it twice gets the same contents both times.
+        "future_field": {"a": "x" * 4096},
     }
     if not ed25519:
         del manifest["public_key"]
@@ -308,3 +314,39 @@ def write_signed_bundle(path, ed25519=True):
 
 write_signed_bundle(Path(__file__).with_name("signed.rbp"))
 write_signed_bundle(Path(__file__).with_name("signed-slh-dsa.rbp"), ed25519=False)
+
+
+def with_crc(data, crc):
+    """Change spaces in data to tabs so that its CRC-32 is crc.
+
+    Changing a byte changes the same bits of the CRC whatever the other bytes are, so this
+    looks for a set of spaces whose changes add up (XOR) to the wanted one.
+    """
+    wanted = zlib.crc32(data) ^ crc
+    basis = {}  # Highest bit of a change -> the change, and the spaces that make it
+    for position in (i for i, byte in enumerate(data) if byte == ord(" ")):
+        changed = data[:position] + b"\t" + data[position + 1 :]
+        change, positions = zlib.crc32(data) ^ zlib.crc32(changed), {position}
+        while change and change.bit_length() in basis:
+            other_change, other_positions = basis[change.bit_length()]
+            change, positions = change ^ other_change, positions ^ other_positions
+        if change:
+            basis[change.bit_length()] = change, positions
+    tabs = set()
+    while wanted:
+        change, positions = basis[wanted.bit_length()]
+        wanted, tabs = wanted ^ change, tabs ^ positions
+    return bytes(ord("\t") if i in tabs else byte for i, byte in enumerate(data))
+
+
+def write_swapped_bundle(path, signed_path):
+    with zipfile.ZipFile(signed_path) as signed, zipfile.ZipFile(path, "w") as bundle:
+        for info in signed.infolist():
+            contents = signed.read(info)
+            if info.filename == "manifest.json":
+                contents = contents.replace(b'"signed-test"', b'"other-name!"')
+                contents = with_crc(contents, info.CRC)
+            bundle.writestr(zipfile.ZipInfo(info.filename), contents)
+
+
+write_swapped_bundle(Path(__file__).with_name("signed-swapped.rbp"), Path(__file__).with_name("signed.rbp"))

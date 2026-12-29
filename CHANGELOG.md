@@ -31,6 +31,7 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 - **Rust/Erlang**: Another user of the computer can no longer replace a bundle's library between the check of its signature and loading it, if they can write to the directory that the bundle is in. The library was extracted to a predictable path there, `.rustbridge-cache/<name>/<version>/release-0`, and then loaded from it, so even a host that checks bundles against a trusted key could load a library that its owner did not sign
 - **All**: A small bundle can no longer make a loader use many gigabytes of memory. The manifest and signatures are decompressed before the bundle is verified, and there was no limit on their size, so a trusted key did not help: a 3 KB bundle made the Rust loader use 8 GB, for example. The loaders now refuse files over the limits above
 - **Python**: Bundles compressed with bzip2 or LZMA are refused, because Python's `zipfile` cannot limit how much of them it decompresses at a time. `rustbridge` has never written such bundles
+- **Rust/Erlang/Java/C#/Python**: The manifest whose signature is checked is always the one that the loader uses. The loaders read it from the bundle twice, once to use it and once to check its signature, so a program that changed the bundle in between could make them report another name, version or schema for a plugin. The library could not be replaced this way, because its own signature is checked too. Go was not affected
 
 ## 2026-12-28 — Java/Kotlin 2.1.1
 

@@ -86,11 +86,13 @@ public class BundleLoader implements AutoCloseable {
         this.zipFile = new ZipFile(bundlePath.toFile());
 
         try {
-            this.manifest = loadManifest();
+            // Read only once: another program could change the bundle in between
+            byte[] manifestData = readManifest();
+            this.manifest = parseManifest(manifestData);
 
             // Verify manifest signature if enabled
             if (verifySignatures) {
-                verifyManifestSignature();
+                verifyManifestSignature(manifestData);
             }
         } catch (IOException | RuntimeException | Error e) {
             // Ensure ZipFile is closed if construction fails
@@ -458,13 +460,16 @@ public class BundleLoader implements AutoCloseable {
     /**
      * Load and parse the manifest.json from the bundle.
      */
-    private BundleManifest loadManifest() throws IOException {
+    private byte[] readManifest() throws IOException {
         ZipEntry manifestEntry = zipFile.getEntry("manifest.json");
         if (manifestEntry == null) {
             throw new IOException("manifest.json not found in bundle");
         }
 
-        byte[] manifestData = readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
+        return readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
+    }
+
+    private static BundleManifest parseManifest(byte[] manifestData) {
         try {
             return JsonMapper.getInstance().readValue(manifestData, BundleManifest.class);
         } catch (Exception e) {
@@ -535,14 +540,8 @@ public class BundleLoader implements AutoCloseable {
     /**
      * Verify the manifest signature.
      */
-    private void verifyManifestSignature() throws IOException {
-        List<MinisignVerifier> verifiers = verifiers();
-
-        // Read manifest data
-        ZipEntry manifestEntry = zipFile.getEntry("manifest.json");
-        byte[] manifestData = readZipEntry(manifestEntry, MAX_MANIFEST_SIZE);
-
-        for (MinisignVerifier verifier : verifiers) {
+    private void verifyManifestSignature(byte[] manifestData) throws IOException {
+        for (MinisignVerifier verifier : verifiers()) {
             String signature = readSignature("manifest.json", verifier);
             try {
                 if (!verifier.verify(manifestData, signature)) {

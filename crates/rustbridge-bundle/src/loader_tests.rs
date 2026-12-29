@@ -806,3 +806,30 @@ fn BundleLoader___open___stored_and_deflated_files___succeeds() {
         assert!(result.is_ok(), "{method}");
     }
 }
+
+#[test]
+fn verify_manifest_signature___bundle_changed_after_open___checks_the_parsed_manifest() {
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path().join("test.rbp");
+    fs::copy(testdata("signed-swapped.rbp"), &path).unwrap();
+    let mut loader = BundleLoader::open(&path).unwrap();
+    fs::write(&path, fs::read(testdata("signed.rbp")).unwrap()).unwrap();
+
+    let result = loader.verify_manifest_signature(SignatureCheck::TrustedKey(TEST_ED25519_KEY));
+
+    assert_eq!(loader.manifest().plugin.name, "other-name!");
+    assert!(matches!(
+        result,
+        Err(BundleError::SignatureVerificationFailed(_))
+    ));
+}
+
+#[test]
+fn BundleLoader___set_max_file_size___does_not_limit_the_manifest() {
+    let mut loader = BundleLoader::open(testdata("signed.rbp")).unwrap();
+    loader.set_max_file_size(1);
+
+    let result = loader.verify_manifest_signature(SignatureCheck::TrustedKey(TEST_ED25519_KEY));
+
+    assert!(result.is_ok());
+}

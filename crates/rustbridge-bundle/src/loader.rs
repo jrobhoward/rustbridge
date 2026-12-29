@@ -70,6 +70,9 @@ pub enum SignatureCheck<'a> {
 pub struct BundleLoader {
     archive: ZipArchive<File>,
     manifest: Manifest,
+    /// What `manifest` was parsed from, for verifying its signature. A second read of the file
+    /// could return something else, if another program changes the bundle in between.
+    manifest_json: String,
     max_file_size: u64,
 }
 
@@ -88,8 +91,9 @@ impl BundleLoader {
                 "{MANIFEST_FILE} not found in bundle"
             )));
         }
-        let manifest_json = read_entry(&mut archive, MANIFEST_FILE, MAX_MANIFEST_SIZE)?;
-        let manifest = Manifest::from_json(&into_string(manifest_json)?)?;
+        let manifest_json =
+            into_string(read_entry(&mut archive, MANIFEST_FILE, MAX_MANIFEST_SIZE)?)?;
+        let manifest = Manifest::from_json(&manifest_json)?;
 
         // Validate manifest
         manifest.validate()?;
@@ -97,6 +101,7 @@ impl BundleLoader {
         Ok(Self {
             archive,
             manifest,
+            manifest_json,
             max_file_size: DEFAULT_MAX_FILE_SIZE,
         })
     }
@@ -258,13 +263,15 @@ impl BundleLoader {
     ///
     /// Always succeeds for [`SignatureCheck::Skip`].
     pub fn verify_manifest_signature(&mut self, check: SignatureCheck<'_>) -> BundleResult<()> {
-        let keys = self.keys_for(check)?;
-        if keys.is_empty() {
-            return Ok(());
-        }
-        let manifest_data = self.read_file(MANIFEST_FILE)?;
-        for (algorithm, public_key) in &keys {
-            self.verify_file_signature(MANIFEST_FILE, &manifest_data, *algorithm, public_key)?;
+        for (algorithm, public_key) in self.keys_for(check)? {
+            let data = self.manifest_json.as_bytes();
+            verify_file_signature(
+                &mut self.archive,
+                MANIFEST_FILE,
+                data,
+                algorithm,
+                &public_key,
+            )?;
         }
         Ok(())
     }
@@ -285,7 +292,13 @@ impl BundleLoader {
         check: SignatureCheck<'_>,
     ) -> BundleResult<()> {
         for (algorithm, public_key) in self.keys_for(check)? {
-            self.verify_file_signature(library_path, library_data, algorithm, &public_key)?;
+            verify_file_signature(
+                &mut self.archive,
+                library_path,
+                library_data,
+                algorithm,
+                &public_key,
+            )?;
         }
         Ok(())
     }
@@ -316,23 +329,6 @@ impl BundleLoader {
             }
             SignatureCheck::Skip => Ok(Vec::new()),
         }
-    }
-
-    /// Verify `data` against the signature file of `algorithm` stored next to `path`.
-    fn verify_file_signature(
-        &mut self,
-        path: &str,
-        data: &[u8],
-        algorithm: Algorithm,
-        public_key: &str,
-    ) -> BundleResult<()> {
-        let sig_path = algorithm.signature_path(path);
-        let sig_data = read_entry(&mut self.archive, &sig_path, MAX_SIGNATURE_SIZE)?;
-        let signature = String::from_utf8(sig_data).map_err(|e| {
-            BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
-        })?;
-
-        verify_minisign_signature(algorithm, public_key, data, &signature)
     }
 
     /// Extract and verify a variant of the library for a platform.
@@ -416,6 +412,23 @@ impl BundleLoader {
 
         Ok(output_path)
     }
+}
+
+/// Verify `data` against the signature file of `algorithm` stored next to `path`.
+fn verify_file_signature(
+    archive: &mut ZipArchive<File>,
+    path: &str,
+    data: &[u8],
+    algorithm: Algorithm,
+    public_key: &str,
+) -> BundleResult<()> {
+    let sig_path = algorithm.signature_path(path);
+    let sig_data = read_entry(archive, &sig_path, MAX_SIGNATURE_SIZE)?;
+    let signature = String::from_utf8(sig_data).map_err(|e| {
+        BundleError::SignatureVerificationFailed(format!("Invalid signature encoding: {e}"))
+    })?;
+
+    verify_minisign_signature(algorithm, public_key, data, &signature)
 }
 
 /// Read a file from the archive, if it is not larger than `limit` bytes.

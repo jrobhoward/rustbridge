@@ -81,11 +81,13 @@ public sealed class BundleLoader : IDisposable
 
         try
         {
-            Manifest = LoadManifest();
+            // Read only once: another program could change the bundle in between
+            var manifestData = ReadManifest();
+            Manifest = ParseManifest(manifestData);
 
             if (_verifySignatures)
             {
-                VerifyManifestSignature();
+                VerifyManifestSignature(manifestData);
             }
         }
         catch
@@ -567,13 +569,16 @@ public sealed class BundleLoader : IDisposable
         }
     }
 
-    private BundleManifest LoadManifest()
+    private byte[] ReadManifest()
     {
         var manifestEntry = _zipArchive.GetEntry("manifest.json")
             ?? throw new IOException("manifest.json not found in bundle");
 
-        var manifestData = ReadZipEntry(manifestEntry, MaxManifestSize);
+        return ReadZipEntry(manifestEntry, MaxManifestSize);
+    }
 
+    private static BundleManifest ParseManifest(byte[] manifestData)
+    {
         var options = new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
@@ -644,15 +649,9 @@ public sealed class BundleLoader : IDisposable
         return System.Text.Encoding.UTF8.GetString(ReadZipEntry(sigEntry, MaxSignatureSize));
     }
 
-    private void VerifyManifestSignature()
+    private void VerifyManifestSignature(byte[] manifestData)
     {
-        var verifiers = GetVerifiers();
-
-        // Read manifest data
-        var manifestEntry = _zipArchive.GetEntry("manifest.json")!;
-        var manifestData = ReadZipEntry(manifestEntry, MaxManifestSize);
-
-        foreach (var verifier in verifiers)
+        foreach (var verifier in GetVerifiers())
         {
             if (!verifier.Verify(manifestData, ReadSignature("manifest.json", verifier)))
             {

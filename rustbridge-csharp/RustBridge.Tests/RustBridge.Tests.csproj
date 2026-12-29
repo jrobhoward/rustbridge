@@ -23,6 +23,8 @@
              Link="signed.rbp" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\minisign2_vectors.json"
              Link="minisign2_vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\crates\rustbridge-bundle\testdata\signed-swapped.rbp"
+             Link="signed-swapped.rbp" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\signed-slh-dsa.rbp"
              Link="signed-slh-dsa.rbp" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\rustbridge-bundle\testdata\schema_names.json"

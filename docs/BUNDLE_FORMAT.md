@@ -560,6 +560,9 @@ Every loader accepts and rejects the same signature files. A signature is valid 
 
 Spaces and line endings around a public key are ignored.
 
+A loader must verify the same bytes that it then uses. If it reads a file from the bundle again,
+another program may have changed it in between.
+
 ### Trust Model
 
 To know who made a bundle, the host must verify it with a public key it got from
