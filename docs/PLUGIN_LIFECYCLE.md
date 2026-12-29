@@ -359,9 +359,11 @@ it and unloads the library as usual. Python also tries again at interpreter exit
 plugin and its library stay in memory.
 
 Closing from a log callback that runs on the thread making a call (JSON handlers run on the
-calling thread) does shut the plugin down. Java/Kotlin, C# and Go then wait up to 5 seconds for
-calls in progress, which include the one making that callback, so they leave the library loaded
-and log a warning.
+calling thread) does shut the plugin down. The call can be to another plugin loaded from the same
+file, because these [share the log callback](./ARCHITECTURE.md#plugin-reload-and-multiple-instances).
+The callback is still running when the close ends, so Java/Kotlin, C# and Go leave the library
+loaded and log a warning. Go first waits 5 seconds for calls in progress, which include the one
+making that callback.
 
 To close a plugin in response to a log message, signal another thread to do it instead.
 

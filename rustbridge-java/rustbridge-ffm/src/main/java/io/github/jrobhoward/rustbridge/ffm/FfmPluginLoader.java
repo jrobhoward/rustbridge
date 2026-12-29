@@ -80,6 +80,7 @@ public class FfmPluginLoader {
 
         // Create plugin-lifetime arena for library symbols and upcall stub (shared for concurrent access)
         Arena pluginArena = Arena.ofShared();
+        CallGuard logCalls = new CallGuard();
         boolean loaded = false;
 
         try {
@@ -113,7 +114,7 @@ public class FfmPluginLoader {
             configSegment.copyFrom(MemorySegment.ofArray(configBytes));
 
             // Prepare log callback upcall
-            MemorySegment logCallbackPtr = createLogCallbackUpcall(linker, pluginArena, logCallback);
+            MemorySegment logCallbackPtr = createLogCallbackUpcall(linker, pluginArena, logCallback, logCalls);
 
             // Initialize the plugin
             MemorySegment handle;
@@ -133,15 +134,16 @@ public class FfmPluginLoader {
             }
 
             loaded = true;
-            return new FfmPlugin(pluginArena, handle, bindings, logCallback);
+            return new FfmPlugin(pluginArena, handle, bindings, logCallback, logCalls);
 
         } catch (PluginException e) {
             throw e;
         } catch (Exception e) {
             throw new PluginException("Failed to load plugin", e);
         } finally {
-            // Also runs for an Error, which would otherwise leave the library and upcall open
-            if (!loaded) {
+            // Also runs for an Error, which would otherwise leave the library and upcall open.
+            // They stay open if another plugin's call is in the log callback, which returns through the upcall
+            if (!loaded && logCalls.inProgress() == 0) {
                 pluginArena.close();
             }
         }
@@ -190,12 +192,14 @@ public class FfmPluginLoader {
      * @param linker      the native linker
      * @param pluginArena the plugin-lifetime memory arena for the upcall stub
      * @param logCallback the Java log callback (nullable)
+     * @param logCalls    counts the calls to logCallback that are running
      * @return memory segment pointing to the upcall stub, or NULL if callback is null
      */
     private static MemorySegment createLogCallbackUpcall(
             Linker linker,
             Arena pluginArena,
-            LogCallback logCallback) {
+            LogCallback logCallback,
+            CallGuard logCalls) {
 
         if (logCallback == null) {
             return MemorySegment.NULL;
@@ -218,6 +222,7 @@ public class FfmPluginLoader {
                     MethodType.methodType(
                             void.class,
                             LogCallback.class,
+                            CallGuard.class,
                             byte.class,
                             MemorySegment.class,
                             MemorySegment.class,
@@ -225,8 +230,8 @@ public class FfmPluginLoader {
                     )
             );
 
-            // Bind the LogCallback instance to the wrapper
-            MethodHandle boundHandle = wrapperHandle.bindTo(logCallback);
+            // Bind the LogCallback instance and its counter to the wrapper
+            MethodHandle boundHandle = MethodHandles.insertArguments(wrapperHandle, 0, logCallback, logCalls);
 
             // Create the upcall stub (persists in plugin arena)
             return linker.upcallStub(boundHandle, callbackDescriptor, pluginArena);
@@ -248,6 +253,7 @@ public class FfmPluginLoader {
      * errors, implement error handling within your LogCallback implementation.
      *
      * @param callback   the Java log callback
+     * @param logCalls   counts the calls to callback that are running
      * @param level      the log level (0=Trace, 1=Debug, 2=Info, 3=Warn, 4=Error)
      * @param targetPtr  pointer to null-terminated target string
      * @param messagePtr pointer to message bytes
@@ -255,12 +261,16 @@ public class FfmPluginLoader {
      */
     private static void logCallbackWrapper(
             LogCallback callback,
+            CallGuard logCalls,
             byte level,
             MemorySegment targetPtr,
             MemorySegment messagePtr,
             long messageLen) {
 
+        int slot = -1;
         try {
+            slot = logCalls.enter();
+
             // Convert level byte to LogLevel enum
             LogLevel logLevel = LogLevel.fromCode(Byte.toUnsignedInt(level));
 
@@ -295,6 +305,10 @@ public class FfmPluginLoader {
                 log.error("Error in log callback: {}", t.getMessage(), t);
             } catch (Throwable logFailure) {
                 // Nowhere left to report it; the plugin keeps running
+            }
+        } finally {
+            if (slot >= 0) {
+                logCalls.exit(slot);
             }
         }
     }

@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicLongArray;
  * and then reads the slots. All of these are volatile, so either the call sees that the
  * plugin is closed, or closing sees the call.
  * <p>
+ * Another guard counts the running calls to the plugin's log callback. It is never closed.
+ * <p>
  * This class uses no FFM API, so the Java 21 and Java 22 classes share it.
  */
 final class CallGuard {

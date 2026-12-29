@@ -241,6 +241,11 @@ runtime thread never returns. **A log callback must not wait for the thread that
 plugin** (a UI thread, or a lock held around the close): if it runs on a runtime thread, step 3
 never ends.
 
+**A log callback can still be running when it returns**, if step 4 timed out, or if the callback
+is what called `plugin_shutdown`. This includes a callback that another instance of the same
+library is making. If the host creates its callback at run time (a closure, delegate or upcall
+stub), it must count the calls that are running, and not free the callback if there are any.
+
 **Refused on a plugin thread:** called on one of the plugin's own runtime threads (for example
 from a log callback), it returns `false` at once and the plugin keeps running; the handle stays
 valid and `plugin_get_state` still reports it. Call it again from another thread. See

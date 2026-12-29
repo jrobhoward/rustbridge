@@ -841,7 +841,7 @@ tracing::info!("State: {:?}", state);  // Lock released
 
 ### Callback Safety
 
-The host may free its log callback as soon as `plugin_shutdown` returns. Before returning, shutdown joins the plugin's runtime threads, removes the callback if this instance's was the one in use, then waits up to 5 seconds for calls to it that are still running. Joining the runtime threads has no time limit, so a log callback must not wait for the thread that is closing the plugin. [`plugin_shutdown`](./FFI.md#plugin_shutdown) lists everything it waits for.
+The host may free its log callback once `plugin_shutdown` has returned, if the callback is not still running. Before returning, shutdown joins the plugin's runtime threads, removes the callback if this instance's was the one in use, then waits up to 5 seconds for calls to it that are still running. Joining the runtime threads has no time limit, so a log callback must not wait for the thread that is closing the plugin. [`plugin_shutdown`](./FFI.md#plugin_shutdown) lists everything it waits for.
 
 ## Security Considerations
 

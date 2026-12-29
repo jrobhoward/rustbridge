@@ -23,6 +23,7 @@ public sealed class NativePlugin : IPlugin
     private readonly IntPtr _handle;
     private readonly LogCallback? _logCallback;
     private readonly GCHandle? _callbackHandle;
+    private readonly CallGuard _logCalls;
     private readonly CallGuard _calls = new();
 
     /// <summary>How long <see cref="Dispose"/> waits for calls in progress to return</summary>
@@ -46,12 +47,14 @@ public sealed class NativePlugin : IPlugin
         NativeLibraryHandle library,
         IntPtr handle,
         LogCallback? logCallback,
-        GCHandle? callbackHandle)
+        GCHandle? callbackHandle,
+        CallGuard logCalls)
     {
         _library = library;
         _handle = handle;
         _logCallback = logCallback;
         _callbackHandle = callbackHandle;
+        _logCalls = logCalls;
     }
 
     /// <inheritdoc/>
@@ -328,10 +331,10 @@ public sealed class NativePlugin : IPlugin
     /// <remarks>
     /// Calls are refused from the first <c>Dispose</c> on. Calls in progress on other threads
     /// finish or fail, and the library is unloaded once they have returned; if they have not
-    /// returned within 5 seconds, the library is left loaded. A plugin refuses to stop when
-    /// <c>Dispose</c> is called on one of its own threads, for example from a log callback on a
-    /// worker: the plugin keeps running and its library stays loaded. Calling <c>Dispose</c>
-    /// again from another thread tries again.
+    /// returned within 5 seconds, or the plugin's log callback is still running, the library is
+    /// left loaded. A plugin refuses to stop when <c>Dispose</c> is called on one of its own
+    /// threads, for example from a log callback on a worker: the plugin keeps running and its
+    /// library stays loaded. Calling <c>Dispose</c> again from another thread tries again.
     /// </remarks>
     public void Dispose()
     {
@@ -366,6 +369,15 @@ public sealed class NativePlugin : IPlugin
             return;
         }
         Volatile.Write(ref _closeState, Stopped);
+
+        // plugin_shutdown waits 5 seconds for running log callbacks, except on this thread, where they
+        // cannot end before it returns. The delegate must not be freed while one is running
+        if (_logCalls.InProgress() != 0)
+        {
+            Console.Error.WriteLine(
+                "Warning: The plugin's log callback is still running after Dispose; leaving the plugin's library loaded");
+            return;
+        }
 
         // Calls in progress may still be running library code, which may call the log
         // callback: free the delegate and unload the library only once they have returned

@@ -4,6 +4,8 @@ import io.github.jrobhoward.rustbridge.*;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -12,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -254,5 +257,28 @@ class FfmPluginCloseTest {
 
         assertTrue(loadedAfterClose, "library unloaded under a call in progress");
         assertTrue(response.contains("\"slept_ms\":1500"), "unexpected response: " + response);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void close___from_log_callback_during_call___leaves_library_loaded(boolean callToAnotherPlugin) throws Exception {
+        PluginConfig config = PluginConfig.defaults().logLevel(LogLevel.DEBUG);
+        AtomicReference<FfmPlugin> pluginRef = new AtomicReference<>();
+        LogCallback callback = (level, target, message) -> {
+            if (message.contains("Handling echo request") && pluginRef.get().getState() != LifecycleState.STOPPED) {
+                pluginRef.get().close();
+            }
+        };
+        try (Plugin other = FfmPluginLoader.load(PLUGIN_PATH, config, null)) {
+            FfmPlugin plugin = (FfmPlugin) FfmPluginLoader.load(PLUGIN_PATH, config, callback);
+            pluginRef.set(plugin);
+
+            String response = (callToAnotherPlugin ? other : plugin).call("echo", "{\"message\": \"x\"}");
+
+            assertEquals("{\"message\":\"x\",\"length\":1}", response);
+            assertEquals(LifecycleState.STOPPED, plugin.getState());
+            assertTrue(plugin.isLibraryLoaded(), "library unloaded under its log callback");
+            assertEquals(response, other.call("echo", "{\"message\": \"x\"}"));
+        }
     }
 }

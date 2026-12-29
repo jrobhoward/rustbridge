@@ -16,6 +16,9 @@ namespace RustBridge.Native;
 /// operations, which are full fences, so either the call sees that the plugin is closed,
 /// or closing sees the call.
 /// </para>
+/// <para>
+/// Another guard counts the running calls to the plugin's log callback. It is never closed.
+/// </para>
 /// </summary>
 internal sealed class CallGuard
 {

@@ -12,30 +12,33 @@ public class NativePluginLifecycleTests
 {
     private const string MissingLibrary = "libnot_a_plugin.so";
 
-    [SkippableFact]
-    public void Dispose___FromLogCallbackOnCallingThread___OuterCallReturns()
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dispose___FromLogCallbackDuringCall___LeavesLibraryLoaded(bool callToAnotherPlugin)
     {
         var libraryPath = RequireLibraryPath();
-        IPlugin? plugin = null;
-        var disposedFromCallback = 0;
-        var callbackThreadId = -1;
         var config = PluginConfig.Defaults().WithLogLevel(LogLevel.Debug);
+        NativePlugin? plugin = null;
+        var callbackThreadId = -1;
         LogCallback callback = (_, _, message) =>
         {
-            if (message.Contains("Handling echo request") && Interlocked.Exchange(ref disposedFromCallback, 1) == 0)
+            if (message.Contains("Handling echo request") && callbackThreadId == -1)
             {
                 callbackThreadId = Environment.CurrentManagedThreadId;
                 plugin!.Dispose();
             }
         };
-        plugin = NativePluginLoader.Load(libraryPath, config, callback);
+        using var other = NativePluginLoader.Load(libraryPath, config);
+        plugin = (NativePlugin)NativePluginLoader.Load(libraryPath, config, callback);
 
-        var response = plugin.Call("echo", """{"message": "from callback"}""");
+        var response = (callToAnotherPlugin ? other : plugin).Call("echo", """{"message": "from callback"}""");
 
-        Assert.Equal(1, Volatile.Read(ref disposedFromCallback));
         Assert.Equal(Environment.CurrentManagedThreadId, callbackThreadId);
         Assert.Contains("from callback", response);
+        Assert.True(plugin.IsLibraryLoaded);
         Assert.Throws<ObjectDisposedException>(() => plugin.Call("echo", """{"message": "after"}"""));
+        Assert.Contains("again", other.Call("echo", """{"message": "again"}"""));
     }
 
     [SkippableFact]

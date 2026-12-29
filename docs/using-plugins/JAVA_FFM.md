@@ -185,8 +185,8 @@ try (Plugin plugin = FfmPluginLoader.load(Path.of(pluginPath), config, callback)
 `close()` refuses new calls at once and stops the plugin, which takes up to about twice
 `shutdownTimeoutMs` plus 5 seconds (see [`plugin_shutdown`](../FFI.md#plugin_shutdown) for what it waits for). It then waits
 up to 5 seconds for calls in progress on other threads before it unloads the library. If they
-have not returned by then, or the plugin refused to stop, the library stays loaded and a warning
-is logged.
+have not returned by then, the plugin's log callback is still running, or the plugin refused to
+stop, the library stays loaded and a warning is logged.
 
 ## Binary Transport (Advanced)
 

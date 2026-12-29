@@ -64,6 +64,7 @@ public static class NativePluginLoader
         }
         var library = NativeLibraryHandle.Load(libraryPath);
         GCHandle? callbackHandle = null;
+        var logCalls = new CallGuard();
 
         try
         {
@@ -78,7 +79,7 @@ public static class NativePluginLoader
             IntPtr logCallbackPtr = IntPtr.Zero;
             if (logCallback != null)
             {
-                var nativeCallback = CreateLogCallbackDelegate(logCallback);
+                var nativeCallback = CreateLogCallbackDelegate(logCallback, logCalls);
                 callbackHandle = GCHandle.Alloc(nativeCallback);
                 logCallbackPtr = Marshal.GetFunctionPointerForDelegate(nativeCallback);
             }
@@ -103,12 +104,16 @@ public static class NativePluginLoader
                 throw new PluginException("plugin_init returned null handle");
             }
 
-            return new NativePlugin(library, handle, logCallback, callbackHandle);
+            return new NativePlugin(library, handle, logCallback, callbackHandle, logCalls);
         }
         catch
         {
-            callbackHandle?.Free();
-            library.Dispose();
+            // They stay if another plugin's call is in the log callback
+            if (logCalls.InProgress() == 0)
+            {
+                callbackHandle?.Free();
+                library.Dispose();
+            }
             throw;
         }
     }
@@ -175,10 +180,11 @@ public static class NativePluginLoader
         throw new PluginException($"Unsupported operating system: {RuntimeInformation.OSDescription}");
     }
 
-    private static NativeBindings.LogCallbackDelegate CreateLogCallbackDelegate(LogCallback callback)
+    private static NativeBindings.LogCallbackDelegate CreateLogCallbackDelegate(LogCallback callback, CallGuard logCalls)
     {
         return (level, targetPtr, messagePtr, messageLen) =>
         {
+            var call = logCalls.Enter();
             try
             {
                 var logLevel = LogLevelExtensions.FromCode(level);
@@ -197,6 +203,10 @@ public static class NativePluginLoader
             {
                 // Don't let exceptions propagate back to native code
                 Console.Error.WriteLine($"Error in log callback: {ex.Message}");
+            }
+            finally
+            {
+                logCalls.Exit(call);
             }
         };
     }

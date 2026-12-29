@@ -52,6 +52,7 @@ public class FfmPlugin implements Plugin {
     private final MemorySegment handle;
     private final NativeBindings bindings;
     private final LogCallback logCallback;
+    private final CallGuard logCalls;
 
     private final CallGuard calls = new CallGuard();
     private volatile Duration closeTimeout = CLOSE_TIMEOUT;
@@ -77,12 +78,15 @@ public class FfmPlugin implements Plugin {
      * @param handle      the native plugin handle
      * @param bindings    the native function bindings
      * @param logCallback optional log callback
+     * @param logCalls    counts the calls to logCallback that are running
      */
-    FfmPlugin(@NotNull Arena pluginArena, @NotNull MemorySegment handle, @NotNull NativeBindings bindings, @Nullable LogCallback logCallback) {
+    FfmPlugin(@NotNull Arena pluginArena, @NotNull MemorySegment handle, @NotNull NativeBindings bindings,
+              @Nullable LogCallback logCallback, @NotNull CallGuard logCalls) {
         this.pluginArena = pluginArena;
         this.handle = handle;
         this.bindings = bindings;
         this.logCallback = logCallback;
+        this.logCalls = logCalls;
     }
 
     @Override
@@ -286,7 +290,8 @@ public class FfmPlugin implements Plugin {
      * <p>
      * New calls are refused at once. Calls in progress on other threads finish or fail, and
      * the library is unloaded once they have returned. If they have not returned within 5
-     * seconds, for example because one is waiting for the thread calling {@code close}, the
+     * seconds, for example because one is waiting for the thread calling {@code close}, or the
+     * plugin's log callback is still running, for example because it called {@code close}, the
      * library is left loaded and a warning is logged.
      * <p>
      * A plugin refuses to stop when {@code close} is called on one of its own threads, for
@@ -321,6 +326,13 @@ public class FfmPlugin implements Plugin {
             return;
         }
         closeState.set(STOPPED);
+
+        // plugin_shutdown waits 5 seconds for running log callbacks, except on this thread, where they
+        // cannot end before it returns. They return through the upcall stub, so it must not be freed
+        if (logCalls.inProgress() != 0) {
+            log.warn("The plugin's log callback is still running after close; leaving the plugin's library loaded");
+            return;
+        }
 
         // Calls in progress may still be running library code: unload it only once they have returned
         Duration timeout = closeTimeout;
