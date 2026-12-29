@@ -1,6 +1,7 @@
 //! Plugin loader for dynamically loading rustbridge plugins.
 
 use crate::error::{ConsumerError, ConsumerResult, library_load_error};
+use crate::extract_dir::ExtractDir;
 use crate::ffi_bindings::{
     FfiPluginHandle, PluginCallFn, PluginCallRawFn, PluginCreateFn, PluginFreeBufferFn,
     PluginGetRejectedCountFn, PluginGetStateFn, PluginInitFn, PluginSetLogLevelFn,
@@ -11,15 +12,8 @@ use crate::plugin::NativePlugin;
 use libloading::Library;
 use rustbridge_bundle::{BundleLoader, SignatureCheck};
 use rustbridge_core::PluginConfig;
-use std::ffi::OsStr;
-use std::path::{Component, Path};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use tracing::{debug, warn};
-
-/// Monotonic counter to ensure each bundle extraction gets a unique directory.
-/// This prevents SIGBUS when multiple threads extract to the same path concurrently
-/// (one thread truncates the .so file while another has it mmap'd).
-static EXTRACT_INSTANCE: AtomicU64 = AtomicU64::new(0);
 
 /// Loader for native plugins.
 ///
@@ -165,10 +159,13 @@ impl NativePluginLoader {
     /// Extracts the library for the current platform and loads it.
     ///
     /// Load a bundle once and keep the plugin open, instead of loading and closing it repeatedly.
-    /// Each call extracts the library to a new directory, `.rustbridge-cache` next to the bundle,
-    /// and the operating system may keep every copy loaded until the process exits, with its
-    /// memory and file descriptors. If you cannot avoid it, use [`Self::load_bundle_to_dir`] with
-    /// the same directory each time.
+    /// Each call extracts the library to a new directory, and the operating system may keep every
+    /// copy loaded until the process exits, with its memory and file descriptors. If you cannot
+    /// avoid it, use [`Self::load_bundle_to_dir`] with the same directory each time.
+    ///
+    /// The directory is in [`std::env::temp_dir`], and only the current user can open it. It is
+    /// deleted when the plugin is dropped, or when the process exits. On Windows, a plugin that
+    /// is still open at exit leaves it behind.
     ///
     /// # Arguments
     ///
@@ -264,6 +261,9 @@ impl NativePluginLoader {
     /// can share one copy of the library (see [`Self::load_bundle`]).
     /// Plugins open at the same time then share its log callback and log level.
     ///
+    /// Use a directory that only users you trust can write to. Anyone else who can write there
+    /// could replace the library after its signature was checked and before it is loaded.
+    ///
     /// # Arguments
     ///
     /// * `bundle_path` - Path to the .rbp bundle file
@@ -320,31 +320,16 @@ impl NativePluginLoader {
             ));
         }
 
-        // When no explicit dir is provided, each load gets a unique directory to
-        // prevent SIGBUS from concurrent threads overwriting a mmap'd file.
-        let extract_dir = match extract_dir {
-            Some(dir) => dir.to_path_buf(),
-            None => {
-                let plugin = &loader.manifest().plugin;
-                let name = cache_dir_name("plugin.name", &plugin.name)?;
-                let version = cache_dir_name("plugin.version", &plugin.version)?;
-                let instance_id = EXTRACT_INSTANCE.fetch_add(1, Ordering::Relaxed);
-                bundle_path
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join(".rustbridge-cache")
-                    .join(name)
-                    .join(version)
-                    .join(format!("{variant}-{instance_id}"))
-            }
-        };
+        if let Some(dir) = extract_dir {
+            let library = loader.extract_library_verified(platform, variant, dir, check)?;
+            return Self::load_with_config(library, config, log_callback);
+        }
 
-        let lib_path = loader.extract_library_verified(platform, variant, &extract_dir, check)?;
-
-        debug!("Extracted library to: {}", lib_path.display());
-
-        // Load the extracted library
-        Self::load_with_config(lib_path, config, log_callback)
+        let dir = ExtractDir::new()?;
+        let library = loader.extract_library_verified(platform, variant, dir.path(), check)?;
+        let mut plugin = Self::load_with_config(library, config, log_callback)?;
+        plugin.set_extract_dir(dir);
+        Ok(plugin)
     }
 
     /// Load a plugin by name, searching standard library paths.
@@ -434,25 +419,6 @@ fn library_filename(name: &str) -> String {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         format!("lib{name}.so")
-    }
-}
-
-/// A manifest field as one directory of the extraction cache, or an error if it
-/// would name another directory
-///
-/// The manifest is whatever the bundle's maker wrote, and unless the bundle is
-/// checked against a trusted key, that can be anyone. A name such as `../..` or
-/// an absolute path would otherwise extract the library outside the cache.
-fn cache_dir_name<'a>(field: &str, value: &'a str) -> ConsumerResult<&'a str> {
-    let mut components = Path::new(value).components();
-    match (components.next(), components.next()) {
-        // `components` drops a trailing separator, which the comparison catches
-        (Some(Component::Normal(name)), None) if name == OsStr::new(value) => Ok(value),
-        _ => Err(ConsumerError::Bundle(
-            rustbridge_bundle::BundleError::InvalidManifest(format!(
-                "{field} '{value}' cannot be used as a directory name"
-            )),
-        )),
     }
 }
 

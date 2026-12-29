@@ -54,6 +54,17 @@ fn main() -> ConsumerResult<()> {
 }
 ```
 
+The library is extracted to a new directory in the system's temporary directory
+(`std::env::temp_dir()`), which only the current user can open. It is deleted when the plugin is
+dropped or the process exits. A process that is killed leaves it behind, and so does a plugin that
+is still open when the process exits on Windows.
+
+If the system does not allow programs to load libraries from its temporary directory (`/tmp` mounted
+with `noexec`, for example), loading fails with `ConsumerError::LibraryLoad`. Set `TMPDIR` (`TMP` on
+Windows) to another directory, or choose one with `NativePluginLoader::load_bundle_to_dir`. Only
+users you trust should be able to write to it: anyone else could replace the library after its
+signature was checked.
+
 ### From Raw Library
 
 ```rust

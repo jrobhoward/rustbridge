@@ -12,12 +12,15 @@ published. See [docs/VERSIONING.md](./docs/VERSIONING.md) for the full versionin
 
 ### Changed
 - **CLI**: Java and Kotlin projects made by `rustbridge new` use rustbridge 2.1.1, and Kotlin projects Jackson 3.1.10
+- **Rust/Erlang**: `NativePluginLoader::load_bundle`, `load_bundle_with_config` and `load_bundle_variant_with_config`, and `rustbridge_plugin:start_link_bundle` in Erlang, extract the library to a new directory in the system's temporary directory instead of `.rustbridge-cache` next to the bundle (see Security below). It is deleted when the plugin is dropped or the process exits (on Windows, only when the plugin is dropped). Bundles can now be loaded from a read-only directory. You can delete `.rustbridge-cache` directories that earlier versions left behind. If `/tmp` is mounted with `noexec`, set `TMPDIR` to another directory, or use `load_bundle_to_dir` in Rust
+- **Rust/Erlang**: A bundle whose `plugin.name` or `plugin.version` looks like a path, such as `org/hello`, loads again. 3.1.1 refused it, because the names were part of the path that the library was extracted to
 
 ### Fixed
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) creates the subdirectory that a schema name such as `v1/messages.h` needs. It used to fail unless the subdirectory existed
 
 ### Security
 - **Java/C#/Python**: `extractSchema` (`ExtractSchema`, `extract_schema`) no longer writes outside the output directory when the manifest's name for a schema is a path such as `../../messages.h` or an absolute path. It could overwrite any file the host can write to. It now throws `IOException`, or `PluginException` in Python. On every OS, a name is refused if it has an empty, `.` or `..` part, a `:` or a NUL character. A bundle checked against a trusted key was not affected, unless the key's owner made it so. The other packages do not extract schemas
+- **Rust/Erlang**: Another user of the computer can no longer replace a bundle's library between the check of its signature and loading it, if they can write to the directory that the bundle is in. The library was extracted to a predictable path there, `.rustbridge-cache/<name>/<version>/release-0`, and then loaded from it, so even a host that checks bundles against a trusted key could load a library that its owner did not sign
 
 ## 2026-12-28 — Java/Kotlin 2.1.1
 

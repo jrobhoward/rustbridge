@@ -419,7 +419,7 @@ In Rust, Java/Kotlin, C#, Python and Go, each load from a bundle extracts the li
 | File descriptors | 2 | 2 | 2 | 2 | 2 | - |
 | Thread-local storage keys | 1 | 1 | 1 | 1 | 1 | - |
 | Loaded copies of the library | 1 | 1 | 1 | 1 | 1 | - |
-| Extracted copies on disk | 1, kept after exit | 1, until exit | 1, until exit | 1, until exit | - | - |
+| Extracted copies on disk | - | 1, until exit | 1, until exit | 1, until exit | - | - |
 
 On macOS the thread-local storage key is the dynamic linker's: dyld creates one for each library with thread-local variables that it loads, whichever host loads it. It was counted with the Rust host.
 

@@ -1,6 +1,7 @@
 //! Native plugin wrapper for calling plugins loaded via FFI.
 
 use crate::error::{ConsumerError, ConsumerResult};
+use crate::extract_dir::ExtractDir;
 use crate::ffi_bindings::{
     FfiBuffer, FfiPluginHandle, PluginCallFn, PluginCallRawFn, PluginFreeBufferFn,
     PluginGetRejectedCountFn, PluginGetStateFn, PluginSetLogLevelFn, PluginShutdownFn, RbResponse,
@@ -62,6 +63,10 @@ pub struct NativePlugin {
 
     /// The log callback, kept until the plugin has shut down.
     log_slot: ManuallyDrop<Option<LogSlot>>,
+
+    /// Where the library was extracted to, if it came from a bundle. Fields are
+    /// dropped after `drop` has run, so this deletes it once it is unloaded.
+    extract_dir: Option<ExtractDir>,
 }
 
 impl std::fmt::Debug for NativePlugin {
@@ -110,7 +115,13 @@ impl NativePlugin {
             free_buffer_fn,
             rb_response_free_fn,
             log_slot: ManuallyDrop::new(log_slot),
+            extract_dir: None,
         }
+    }
+
+    /// Delete this directory once the plugin has been dropped.
+    pub(crate) fn set_extract_dir(&mut self, dir: ExtractDir) {
+        self.extract_dir = Some(dir);
     }
 
     /// Make a JSON call to the plugin.

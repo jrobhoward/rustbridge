@@ -65,6 +65,7 @@
 #![cfg_attr(not(test), warn(clippy::undocumented_unsafe_blocks))]
 
 mod error;
+mod extract_dir;
 mod ffi_bindings;
 mod loader;
 mod log_callback;

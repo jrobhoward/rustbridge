@@ -90,6 +90,11 @@ end,
 
 Signatures are verified by default. Without a `trusted_public_key`, loading fails with error 204.
 
+The library is extracted to a new directory in the system's temporary directory, which only the
+current user can open, and deleted when the plugin stops. If `/tmp` is mounted with `noexec`, the
+library cannot be loaded from there: set the environment variable `TMPDIR` to another directory
+before starting Erlang. Only users you trust should be able to write to it.
+
 ### Under a Supervisor
 
 Use `rustbridge_sup` to manage plugin lifecycles within an OTP supervision tree:
