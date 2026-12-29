@@ -5,6 +5,7 @@
 
 use crate::buffer::FfiBuffer;
 use crate::handle::PluginHandleManager;
+use rustbridge_core::drop_contained;
 use std::any::Any;
 use std::panic;
 
@@ -54,6 +55,9 @@ where
             h.mark_failed();
             tracing::warn!("Plugin handle {} marked as failed due to panic", handle_id);
         }
+
+        // Dropping the payload can panic too
+        drop_contained(panic_info);
 
         // Return error buffer with InternalError code (11)
         FfiBuffer::error(11, &panic_msg)

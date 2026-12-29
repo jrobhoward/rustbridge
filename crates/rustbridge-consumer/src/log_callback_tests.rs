@@ -76,6 +76,20 @@ fn LogSlot___callback_panics___does_not_abort() {
 
 #[test]
 #[serial]
+fn LogSlot___callback_panic_payload_panics_on_drop___does_not_abort() {
+    struct PanicsOnDrop;
+    impl Drop for PanicsOnDrop {
+        fn drop(&mut self) {
+            panic!("drop panic");
+        }
+    }
+    let slot = LogSlot::new(Arc::new(|_, _, _| std::panic::panic_any(PanicsOnDrop))).unwrap();
+
+    log(slot.ffi_callback(), "message");
+}
+
+#[test]
+#[serial]
 fn LogSlot___all_slots_in_use___returns_none_until_one_is_free() {
     let (callback, _) = recorder();
     let mut slots: Vec<LogSlot> = (0..SLOT_COUNT)

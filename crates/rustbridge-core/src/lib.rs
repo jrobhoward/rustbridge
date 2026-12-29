@@ -9,11 +9,14 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod contained_drop;
 mod error;
 mod lifecycle;
 mod plugin;
 
 pub use config::{PluginConfig, PluginMetadata};
+#[doc(hidden)]
+pub use contained_drop::drop_contained;
 pub use error::{PluginError, PluginResult};
 pub use lifecycle::LifecycleState;
 #[doc(hidden)]

@@ -117,7 +117,10 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
                     let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
                     Box::into_raw(boxed) as *mut ::std::ffi::c_void
                 })
-                .unwrap_or(::std::ptr::null_mut())
+                .unwrap_or_else(|payload| {
+                    ::rustbridge::__private::drop_contained(payload);
+                    ::std::ptr::null_mut()
+                })
             }
 
             /// FFI entry point - creates a new plugin instance with provided config
@@ -156,7 +159,10 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
                         Err(_) => ::std::ptr::null_mut(),
                     }
                 })
-                .unwrap_or(::std::ptr::null_mut())
+                .unwrap_or_else(|payload| {
+                    ::rustbridge::__private::drop_contained(payload);
+                    ::std::ptr::null_mut()
+                })
             }
         }
     } else {
@@ -172,7 +178,10 @@ pub fn rustbridge_entry(input: TokenStream) -> TokenStream {
                     let boxed: Box<Box<dyn ::rustbridge::Plugin>> = Box::new(plugin);
                     Box::into_raw(boxed) as *mut ::std::ffi::c_void
                 })
-                .unwrap_or(::std::ptr::null_mut())
+                .unwrap_or_else(|payload| {
+                    ::rustbridge::__private::drop_contained(payload);
+                    ::std::ptr::null_mut()
+                })
             }
         }
     };

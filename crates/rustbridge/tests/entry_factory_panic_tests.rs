@@ -10,6 +10,15 @@ use rustbridge::prelude::*;
 #[derive(Default)]
 struct PanickingPlugin;
 
+/// The constructor's panic payload, which panics again when it is dropped.
+struct PanicsOnDrop;
+
+impl Drop for PanicsOnDrop {
+    fn drop(&mut self) {
+        panic!("drop panic");
+    }
+}
+
 #[async_trait]
 impl Plugin for PanickingPlugin {
     async fn on_start(&self, _ctx: &PluginContext) -> PluginResult<()> {
@@ -32,7 +41,7 @@ impl Plugin for PanickingPlugin {
 
 impl PluginFactory for PanickingPlugin {
     fn create_configured(_config: &PluginConfig) -> PluginResult<Self> {
-        panic!("constructor panic");
+        std::panic::panic_any(PanicsOnDrop);
     }
 }
 

@@ -5,10 +5,12 @@ use crate::limiter::RequestLimiter;
 use crate::registry::{Ref, Registry};
 use parking_lot::{Mutex, RwLock};
 use rustbridge_core::{
-    LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult,
+    LifecycleState, Plugin, PluginConfig, PluginContext, PluginError, PluginResult, drop_contained,
 };
 use rustbridge_logging::CallbackRegistration;
 use rustbridge_runtime::{AsyncBridge, AsyncRuntime, RuntimeConfig};
+use std::mem::ManuallyDrop;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -75,10 +77,31 @@ impl Default for PluginHandleManager {
     }
 }
 
+/// A plugin whose `Drop` does not unwind if it panics
+///
+/// The last thread that uses a handle drops its plugin. That thread can be in a call to
+/// another plugin, which would fail, or already be unwinding, which would abort the host.
+struct ContainedPlugin(ManuallyDrop<Box<dyn Plugin>>);
+
+impl Deref for ContainedPlugin {
+    type Target = dyn Plugin;
+
+    fn deref(&self) -> &Self::Target {
+        &**self.0
+    }
+}
+
+impl Drop for ContainedPlugin {
+    fn drop(&mut self) {
+        // SAFETY: self.0 is not used after this
+        drop_contained(unsafe { ManuallyDrop::take(&mut self.0) });
+    }
+}
+
 /// Handle to an initialized plugin instance
 pub struct PluginHandle {
     /// The plugin implementation
-    plugin: Box<dyn Plugin>,
+    plugin: ContainedPlugin,
     /// Plugin context (state, config)
     context: PluginContext,
     /// Async runtime
@@ -130,7 +153,7 @@ impl PluginHandle {
         let context = PluginContext::new(config);
 
         Ok(Self {
-            plugin,
+            plugin: ContainedPlugin(ManuallyDrop::new(plugin)),
             context,
             runtime,
             bridge,

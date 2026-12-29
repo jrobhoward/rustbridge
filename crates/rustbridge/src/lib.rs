@@ -119,7 +119,7 @@ pub mod ffi_exports {
 /// Used by the code that `rustbridge_entry!` generates. Not a public API.
 #[doc(hidden)]
 pub mod __private {
-    pub use rustbridge_core::DeferredPlugin;
+    pub use rustbridge_core::{DeferredPlugin, drop_contained};
 }
 
 /// Prelude module for convenient imports.

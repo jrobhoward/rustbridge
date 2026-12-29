@@ -5,7 +5,7 @@
 //! function that calls the callback in that slot.
 
 use crate::ffi_bindings::LogCallback;
-use rustbridge_core::LogLevel;
+use rustbridge_core::{LogLevel, drop_contained};
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -97,10 +97,14 @@ unsafe extern "C" fn trampoline<const SLOT: usize>(
     message_len: usize,
 ) {
     // A panic must not unwind into the plugin
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    let result = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the caller upholds the same requirements
         unsafe { forward(SLOT, level, target, message, message_len) }
     }));
+    if let Err(payload) = result {
+        // Dropping it can panic too
+        drop_contained(payload);
+    }
 }
 
 /// Forward a log message to the callback in a slot.

@@ -8,9 +8,18 @@ use rustbridge::prelude::*;
 
 struct PanickingPlugin;
 
+/// The constructor's panic payload, which panics again when it is dropped.
+struct PanicsOnDrop;
+
+impl Drop for PanicsOnDrop {
+    fn drop(&mut self) {
+        panic!("drop panic");
+    }
+}
+
 impl Default for PanickingPlugin {
     fn default() -> Self {
-        panic!("constructor panic");
+        std::panic::panic_any(PanicsOnDrop);
     }
 }
 
