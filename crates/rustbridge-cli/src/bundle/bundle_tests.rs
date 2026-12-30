@@ -36,6 +36,19 @@ fn create_bundle(dir: &TempDir, platform: &str, schema: &str, sbom: &str) -> Str
     output
 }
 
+/// Create a bundle whose library does not match its checksum in the manifest
+fn create_changed_bundle(dir: &TempDir, platform: Platform) -> String {
+    let library_path = format!("lib/{}/release/libtest.so", platform.as_str());
+    let mut manifest = Manifest::new("test-plugin", "1.0.0");
+    manifest.add_platform(platform, &library_path, &"0".repeat(64));
+    let output = dir.path().join("changed.rbp");
+    BundleBuilder::new(manifest)
+        .add_bytes(&library_path, b"changed".to_vec())
+        .write(&output)
+        .unwrap();
+    output.to_string_lossy().to_string()
+}
+
 fn output_path(dir: &TempDir) -> String {
     dir.path().join("output.rbp").to_string_lossy().to_string()
 }
@@ -65,6 +78,36 @@ fn slim___exclude_docs___has_no_notices_entry() {
 
     let loader = BundleLoader::open(&output).unwrap();
     assert_eq!(loader.manifest().get_notices(), None);
+}
+
+#[test]
+fn slim___library_does_not_match_checksum___returns_error_and_writes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let input = create_changed_bundle(&dir, Platform::LinuxX86_64);
+    let output = output_path(&dir);
+
+    let result = slim(&input, &output, None, vec!["release".into()], false, &[]);
+
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("Checksum mismatch"), "{message}");
+    assert!(!Path::new(&output).exists());
+}
+
+#[test]
+fn combine___library_does_not_match_checksum___returns_error_and_writes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let inputs = [
+        create_bundle(&dir, "linux-x86_64", "{}", "sbom"),
+        create_changed_bundle(&dir, Platform::LinuxAarch64),
+    ];
+    let output = output_path(&dir);
+
+    let result = combine(&inputs, &output, &[], "ignore");
+
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("Checksum mismatch"), "{message}");
+    assert!(message.contains(&inputs[1]), "{message}");
+    assert!(!Path::new(&output).exists());
 }
 
 #[test]

@@ -604,6 +604,9 @@ MALFORMED = [
             ("lib/", "either"),
             ("lib/a\0b.so", "fails"),
             ("a\0/b.so", "either"),
+            # On Windows, joining "C:escaped.so" to a directory gives a path outside it
+            ("C:escaped.so", "fails"),
+            ("lib/C:escaped.so", "fails"),
         ]
     ),
     # Schemas
@@ -629,6 +632,12 @@ MALFORMED = [
         "jni library is 'lib/..'",
         {f"{JNI_VARIANT}/library": "lib/.."},
         files={"lib/..": LIBRARY},
+        uses="bridge",
+    ),
+    malformed(
+        "jni library is 'lib/C:escaped.so'",
+        {f"{JNI_VARIANT}/library": "lib/C:escaped.so"},
+        files={"lib/C:escaped.so": LIBRARY},
         uses="bridge",
     ),
     # Signatures

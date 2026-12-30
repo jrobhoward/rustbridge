@@ -578,7 +578,8 @@ has found.
 # loom: every interleaving and memory ordering of small cases (also in CI)
 RUSTFLAGS="--cfg rustbridge_loom" cargo test -p rustbridge-ffi --lib --release loom
 
-# Miri: undefined behaviour in the FFI and runtime code, and in whole plugin lifetimes (also in CI)
+# Miri: undefined behaviour in the FFI and runtime code, and in whole plugin lifetimes (also in CI).
+# On macOS, add `--target aarch64-unknown-linux-gnu` to both: Miri does not support kqueue
 cargo +nightly miri test -p rustbridge-ffi -p rustbridge-runtime --lib
 MIRIFLAGS=-Zmiri-ignore-leaks cargo +nightly miri test -p rustbridge-ffi \
   --test binary_handler_lifetime_tests --test drop_panic_tests \

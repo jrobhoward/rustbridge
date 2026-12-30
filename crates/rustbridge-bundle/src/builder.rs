@@ -395,6 +395,19 @@ impl BundleBuilder {
             )));
         }
 
+        // Loaders do not extract libraries with such paths
+        let mut variants = self
+            .manifest
+            .platforms
+            .values()
+            .flat_map(|platform| platform.variants.values());
+        if let Some(variant) = variants.find(|variant| variant.library.contains(':')) {
+            return Err(BundleError::InvalidManifest(format!(
+                "library path must not contain ':': {}",
+                variant.library
+            )));
+        }
+
         // Loaders do not extract schemas with other names
         if let Some(name) = self.schema_names().find(|name| !is_valid_schema_name(name)) {
             return Err(BundleError::InvalidManifest(format!(

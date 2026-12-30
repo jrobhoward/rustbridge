@@ -195,7 +195,7 @@ Each variant contains:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `library` | Yes | Relative path to the library within the bundle |
+| `library` | Yes | Relative path to the library within the bundle. New bundles cannot contain, and loaders do not extract, a library whose path has a `:` |
 | `checksum` | Yes | SHA256 checksum (format: `sha256:hexdigest`) |
 | `build` | No | Build metadata (flexible JSON object) |
 | `build_info` | No | Variant-level build info (v1.1, overrides top-level) |

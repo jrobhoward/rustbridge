@@ -42,7 +42,8 @@ class TestNativeLibrary:
 
         library = NativeLibrary(path)
 
-        assert Path(library._lib._name) == hello_plugin_path.parent / path
+        # Windows removes the ".." from the path
+        assert Path(library._lib._name).resolve() == hello_plugin_path.resolve()
 
     def test_init___path_with_nul___raises_plugin_exception(
         self, hello_plugin_path: Path, skip_if_no_plugin: None

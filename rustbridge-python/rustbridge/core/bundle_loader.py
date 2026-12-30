@@ -858,7 +858,9 @@ class BundleLoader:
     def _output_path(library_path: str, dest_dir: Path) -> Path:
         """Get the path in dest_dir to extract a library to."""
         name = Path(library_path).name
-        if name in ("", ".."):
+        # On Windows, joining a name such as "D:plugin.dll" gives a path outside dest_dir. The
+        # rule is the same on every OS
+        if name in ("", "..") or ":" in library_path:
             raise PluginException(f"Not the path of a file: {library_path}")
         return dest_dir / name
 

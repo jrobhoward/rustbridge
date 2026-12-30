@@ -622,8 +622,9 @@ jobs:
         working-directory: crates/rustbridge-bundle
         run: |
           python3 fuzz/seeds.py
+          # The prebuilt cargo-fuzz is a musl program, and would build for musl by default
           for target in bundle manifest signature; do
-            cargo fuzz run "$target" -- -max_total_time=60 -timeout=10
+            cargo fuzz run --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=60 -timeout=10
           done
 
       - name: Fuzz the Go loader

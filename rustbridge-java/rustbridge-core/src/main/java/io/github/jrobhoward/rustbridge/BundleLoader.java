@@ -345,11 +345,13 @@ public class BundleLoader implements AutoCloseable {
 
     /**
      * Get the file name of a path from the manifest.
+     * <p>
+     * A path with a colon is refused, on every OS: on Windows, "C:plugin.dll" is a path on a drive.
      */
     private static Path fileName(String path) throws IOException {
         try {
             Path fileName = Paths.get(path).getFileName();
-            if (fileName != null && !fileName.equals(Path.of(".")) && !fileName.equals(Path.of(".."))) {
+            if (path.indexOf(':') < 0 && fileName != null && !fileName.equals(Path.of(".")) && !fileName.equals(Path.of(".."))) {
                 return fileName;
             }
         } catch (InvalidPathException e) {

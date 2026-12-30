@@ -303,8 +303,8 @@ pub use rustbridge::ffi_exports::*;
 ### Java: "IllegalCallerException" or "A restricted method ... has been called"
 
 Allow native access. Without it, Java 21 to 25 print the warning and work; with
-`--illegal-native-access=deny`, which a future Java release will make the default, loading throws
-`IllegalCallerException`:
+`--illegal-native-access=deny`, which a future Java release will make the default, loading fails with
+`PluginException: Failed to load plugin`, caused by an `IllegalCallerException`:
 
 ```kotlin
 tasks.withType<JavaExec> {

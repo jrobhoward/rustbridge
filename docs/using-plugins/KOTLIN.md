@@ -73,7 +73,7 @@ tasks.withType<JavaExec> {
 }
 ```
 
-> **Important**: Java 21 requires `--enable-preview`; without it, loading fails with `UnsupportedClassVersionError`. `--enable-native-access=ALL-UNNAMED` allows FFM to call native code: without it, Java 21 to 25 print a warning and the calls work, and with `--illegal-native-access=deny` (a future default) loading fails with `IllegalCallerException`. A fat JAR must keep `Multi-Release: true` in its manifest; see [Fat JARs](./JAVA_FFM.md#fat-jars).
+> **Important**: Java 21 requires `--enable-preview`; without it, loading fails with `UnsupportedClassVersionError`. `--enable-native-access=ALL-UNNAMED` allows FFM to call native code: without it, Java 21 to 25 print a warning and the calls work, and with `--illegal-native-access=deny` (a future default) loading fails with a `PluginException` caused by `IllegalCallerException`. A fat JAR must keep `Multi-Release: true` in its manifest; see [Fat JARs](./JAVA_FFM.md#fat-jars).
 
 ## The rustbridge-kotlin Module
 

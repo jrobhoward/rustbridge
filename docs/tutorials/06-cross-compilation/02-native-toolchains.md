@@ -135,7 +135,8 @@ command is found first.
 
 ## Combining Platform Bundles
 
-After building on each platform, combine into one bundle:
+After building on each platform, combine into one bundle. If you don't have a signing key yet, create one first with
+`rustbridge keygen` ([Chapter 5](../05-production-bundles/01-code-signing.md)):
 
 ```bash
 rustbridge bundle combine \

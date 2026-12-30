@@ -390,13 +390,17 @@ impl BundleLoader {
 
         self.verify_library_signature(&library_path, &contents, check)?;
 
-        // Create output directory
-        fs::create_dir_all(output_dir)?;
-
-        // Determine output filename
+        // Determine output filename. On Windows, joining a name such as "C:plugin.dll" gives a
+        // path outside the output directory. The rule is the same on every OS
         let file_name = Path::new(&library_path)
             .file_name()
-            .ok_or_else(|| BundleError::InvalidManifest("Invalid library path".to_string()))?;
+            .filter(|_| !library_path.contains(':'))
+            .ok_or_else(|| {
+                BundleError::InvalidManifest(format!("Invalid library path: {library_path:?}"))
+            })?;
+
+        // Create output directory
+        fs::create_dir_all(output_dir)?;
 
         let output_path = output_dir.join(file_name);
 

@@ -166,15 +166,17 @@ class SynchronizedPlugin:
                 )
                 return future
 
-        completion: Future[str] = Future()
-        work_item = PluginWorkItem(
-            type_tag=type_tag,
-            request=request,
-            completion=completion,
-        )
+            completion: Future[str] = Future()
+            work_item = PluginWorkItem(
+                type_tag=type_tag,
+                request=request,
+                completion=completion,
+            )
 
-        # This blocks if queue is full - that's the backpressure!
-        self._work_queue.put(work_item)
+            # This blocks if queue is full - that's the backpressure!
+            # It holds the lock, so that shutdown() can't end the queue before this item is in it.
+            # The worker must not take the lock, because it has to make room in the queue.
+            self._work_queue.put(work_item)
 
         return completion
 
@@ -210,35 +212,23 @@ class SynchronizedPlugin:
     def _worker_loop(self) -> None:
         """Worker thread main loop."""
         while True:
-            try:
-                work_item = self._work_queue.get(timeout=0.1)
-            except queue.Empty:
-                with self._lock:
-                    if self._shutdown and self._work_queue.empty():
-                        break
-                continue
+            work_item = self._work_queue.get()
 
+            # shutdown() adds None after the last request
             if work_item is None:
                 break
 
             try:
+                # Skip a request that was cancelled while it was in the queue
+                if not work_item.completion.set_running_or_notify_cancel():
+                    continue
+
                 response = self._plugin.call(work_item.type_tag, work_item.request)
                 work_item.completion.set_result(response)
             except Exception as e:
                 work_item.completion.set_exception(e)
             finally:
                 self._work_queue.task_done()
-
-        # Fail any remaining items
-        while True:
-            try:
-                work_item = self._work_queue.get_nowait()
-                if work_item is not None:
-                    work_item.completion.set_exception(
-                        RuntimeError("SynchronizedPlugin has been shut down")
-                    )
-            except queue.Empty:
-                break
 
     def shutdown(self, wait: bool = True, timeout: float = 5.0) -> None:
         """Shutdown the wrapper."""

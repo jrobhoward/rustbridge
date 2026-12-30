@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use minisign::SecretKeyBox;
+use rustbridge_bundle::builder::verify_sha256;
 use rustbridge_bundle::{BundleBuilder, BundleLoader, Manifest, Platform, SigningKey};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -316,7 +317,12 @@ pub fn combine(
         }
 
         // Read the library file from this bundle
-        let lib_contents = loaders[entry.bundle_idx].read_file(&entry.library_path)?;
+        let lib_contents = read_library(
+            &mut loaders[entry.bundle_idx],
+            &bundle_paths[entry.bundle_idx],
+            &entry.library_path,
+            &entry.checksum,
+        )?;
 
         // Determine archive path in combined bundle
         let file_name = Path::new(&entry.library_path)
@@ -421,6 +427,26 @@ pub fn combine(
     Ok(())
 }
 
+/// Read a library of a bundle, and check that it matches its checksum in the manifest
+///
+/// Otherwise the new bundle would be signed with a library that no loader accepts.
+/// This does not show who made the bundle: its signatures are not checked.
+fn read_library(
+    loader: &mut BundleLoader,
+    bundle_path: &str,
+    library_path: &str,
+    checksum: &str,
+) -> Result<Vec<u8>> {
+    let contents = loader.read_file(library_path)?;
+    if !verify_sha256(&contents, checksum) {
+        anyhow::bail!(
+            "Checksum mismatch for {library_path} in {bundle_path}: \
+             the library is not the one that the bundle was made with"
+        );
+    }
+    Ok(contents)
+}
+
 /// Read all schema files of a bundle, to compare them with those of another
 ///
 /// Line endings are normalized, because Git can check out the same file with
@@ -504,7 +530,12 @@ pub fn slim(
             }
 
             // Read and copy the library
-            let lib_contents = loader.read_file(&variant_info.library)?;
+            let lib_contents = read_library(
+                &mut loader,
+                input_path,
+                &variant_info.library,
+                &variant_info.checksum,
+            )?;
             let file_name = Path::new(&variant_info.library)
                 .file_name()
                 .with_context(|| format!("No file name in library path: {}", variant_info.library))?

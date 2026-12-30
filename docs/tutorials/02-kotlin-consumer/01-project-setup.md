@@ -140,7 +140,7 @@ Key points:
 - **rustbridge-ffm**: Uses FFM (Foreign Function & Memory API) for native access (Java 21+)
 - **jackson-module-kotlin**: For JSON serialization
 - **needsPreview**: On Java 21, FFM is a preview feature, so the build adds `--enable-preview`. Java 22 and later don't need it
-- **--enable-native-access**: Required JVM flag for FFM
+- **--enable-native-access**: Allows native access. Without it, current Java versions print a warning, and a future one will refuse to load the plugin
 - **stdout.encoding**: Makes text such as `µs` print correctly through Gradle on Windows
 
 ## Build the Project

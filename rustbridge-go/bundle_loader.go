@@ -300,6 +300,11 @@ func (bl *BundleLoader) extractVariant(bundlePath, destDir, variant string) (str
 		}
 	}
 
+	// On Windows, a name such as "C:plugin.dll" is a path on a drive. The rule is the same on every OS
+	if strings.Contains(libraryPath, ":") {
+		return "", fmt.Errorf("not the path of a file: %q", libraryPath)
+	}
+
 	// Write to destination
 	libFilename := filepath.Base(libraryPath)
 	outputPath := filepath.Join(destDir, libFilename)

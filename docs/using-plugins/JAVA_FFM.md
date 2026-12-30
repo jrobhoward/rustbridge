@@ -289,7 +289,8 @@ Java 21 has only a preview of FFM, so it needs `--enable-preview`. Without it, l
 `--enable-native-access=ALL-UNNAMED` allows the library to call native code. Without it, Java 21
 to 25 print a warning ("A restricted method in java.lang.foreign.SymbolLookup has been called")
 and the calls work. With `--illegal-native-access=deny`, which a future Java release will make the
-default, loading fails with `IllegalCallerException`. Pass it on every version.
+default, loading fails with a `PluginException` caused by `IllegalCallerException`. Pass it on
+every version.
 
 **Java 21:**
 ```bash

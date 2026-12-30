@@ -5,3 +5,6 @@ Cargo.lock
 .idea/
 .vscode/
 *.rbp
+
+# Secret signing keys
+*.key
